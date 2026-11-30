@@ -26,7 +26,7 @@ var lucideIcons string
 // and held to the package by TestLucideList_IsCurrent).
 var lucideNames = func() map[string]struct{} {
 	m := map[string]struct{}{}
-	for _, n := range strings.Fields(lucideIcons) {
+	for n := range strings.FieldsSeq(lucideIcons) {
 		m[n] = struct{}{}
 	}
 	return m
