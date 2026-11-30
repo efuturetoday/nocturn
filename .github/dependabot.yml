@@ -72,3 +72,17 @@ updates:
       - mobile
     commit-message:
       prefix: build(mobile)
+    # Packages that only work at one shared version arrive as ONE pull request: a bump of
+    # @angular/core alone cannot install beside the @angular/common it leaves behind (npm ERESOLVE),
+    # and the same holds for Ionic's and Capacitor's families. Majors stay apart, since each is a
+    # migration of its own.
+    groups:
+      angular:
+        patterns: ['@angular/*', '@angular-devkit/*', '@schematics/angular']
+        update-types: [minor, patch]
+      ionic:
+        patterns: ['@ionic/*']
+        update-types: [minor, patch]
+      capacitor:
+        patterns: ['@capacitor/*']
+        update-types: [minor, patch]
