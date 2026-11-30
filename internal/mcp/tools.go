@@ -8,17 +8,38 @@ import (
 	"strings"
 
 	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/internal/extension"
 )
 
-// Connect performs the MCP handshake (initialize + notifications/initialized)
-// through the gated transport.
+// Connect performs the MCP handshake (initialize + notifications/initialized).
+// It is setup traffic: scanned and credential-injected like any message, but
+// not gated, and confined to the server's own host (see the package doc).
 func (c *Conn) Connect(ctx context.Context) error {
 	c.log.Debug("mcp connect", "url", c.server.URL)
-	if err := c.client.Initialize(ctx); err != nil {
+	if err := c.client.Initialize(setup(ctx)); err != nil {
 		return fmt.Errorf("mcp: connect %s: %w", c.server.Name, err)
 	}
 	return nil
 }
+
+// Tool is one of a server's tools, as the workspace folds it in: the model-facing tool, and what the
+// permission tree needs to know of it.
+type Tool struct {
+	agentkit.Tool
+	// Remote is the server's own name for the tool, which target mappings are keyed by.
+	Remote string
+	// ReadOnly is the server's annotations.readOnlyHint: its claim, which picks a default and nothing
+	// else.
+	ReadOnly bool
+	// Target is the mapping in force (the owner's, else the publisher's); zero when there is none,
+	// and the tool is then decided whole.
+	Target extension.Target
+	// Proposed is a mapping read off the input schema for a tool without one (extension.Propose). It
+	// is never applied.
+	Proposed extension.Target
+}
+
+var _ agentkit.Tool = (*Tool)(nil)
 
 // Tools lists the server's tools (paginated tools/list) and maps each onto an
 // agentkit tool. The exposed name is "<server>_<sanitized>": MCP tool names are
@@ -28,15 +49,21 @@ func (c *Conn) Connect(ctx context.Context) error {
 // ORIGINAL name (the server expects "github.create_issue", not the alias). The
 // input schema comes from the server (already ingress-redacted at the transport)
 // and must parse to an object schema (fail closed — it is handed to the model
-// verbatim). Every call runs tools/call through the gated transport, so a remote
-// tool is unreachable without clearing the gate.
-func (c *Conn) Tools(ctx context.Context) ([]agentkit.Tool, error) {
-	infos, err := c.client.ListTools(ctx)
+// verbatim). Listing is setup traffic and not gated; every call of a returned
+// tool runs tools/call on the caller's context through the gated transport, so a
+// remote tool is unreachable without clearing the gate.
+//
+// A tool with a target mapping reads every target out of a call's arguments before the call is sent
+// and puts each to the gate under its exposed name (extension.Target.Check); a call whose mapped
+// arguments cannot be read is refused, and what goes to the server is the arguments as they were
+// checked.
+func (c *Conn) Tools(ctx context.Context) ([]Tool, error) {
+	infos, err := c.client.ListTools(setup(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("mcp: list %s: %w", c.server.Name, err)
 	}
 	c.log.Debug("mcp tools listed", "count", len(infos))
-	out := make([]agentkit.Tool, 0, len(infos))
+	out := make([]Tool, 0, len(infos))
 	seen := map[string]bool{}
 	for _, info := range infos {
 		clean := sanitizeName(info.Name)
@@ -65,17 +92,30 @@ func (c *Conn) Tools(ctx context.Context) ([]agentkit.Tool, error) {
 		}
 
 		original := info.Name // capture per iteration; the wire name, not the alias
+		target, inputSchema := c.targetOf(original), info.InputSchema
 		t, err := agentkit.NewTool(exposed, info.Description, func(ctx context.Context, args string) (string, error) {
 			if args != "" && !json.Valid([]byte(args)) {
 				return "", errors.New("invalid arguments: not valid JSON")
 			}
-			return c.client.CallTool(ctx, original, json.RawMessage(args)) // owner + gating happen in transport
+			body := json.RawMessage(args)
+			if target.Mapped() {
+				checked, err := target.Check(ctx, exposed, body, inputSchema)
+				if err != nil {
+					return "", err
+				}
+				body = checked
+			}
+			return c.client.CallTool(ctx, original, body) // owner + gating happen in transport
 		}, agentkit.WithSchema(schema))
 		if err != nil {
 			// agentkit's own name regex is the backstop; a sanitized name that still fails is a bug.
 			return nil, fmt.Errorf("mcp: %s: tool %q: %w", c.server.Name, info.Name, err)
 		}
-		out = append(out, t)
+		mt := Tool{Tool: t, Remote: original, ReadOnly: info.Annotations.ReadOnlyHint, Target: target}
+		if !target.Mapped() {
+			mt.Proposed, _ = extension.Propose(inputSchema)
+		}
+		out = append(out, mt)
 	}
 	return out, nil
 }

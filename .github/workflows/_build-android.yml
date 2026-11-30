@@ -23,6 +23,13 @@ on:
         required: false
         default: true
         type: boolean
+    secrets:
+      GOOGLE_SERVICES_JSON:
+        description: >
+          The Firebase project's google-services.json. With it the APK registers for FCM and the
+          daemon can wake it (NOCTURN_FCM_CREDENTIALS); without it the APK builds the same and is
+          simply not woken while closed.
+        required: false
 
 permissions:
   contents: read
@@ -89,6 +96,16 @@ jobs:
           paths: mobile/android/app/capacitor.build.gradle mobile/android/capacitor.settings.gradle
           name: capacitor
           hint: npx cap sync android
+
+      # Firebase is configured by a file Gradle reads at build time; the google-services plugin is
+      # applied only when it exists (app/build.gradle). Written from a secret on the runner, never
+      # committed: it names one Firebase project, and a fork builds without it.
+      - name: Configure Firebase for push
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        if: env.GOOGLE_SERVICES_JSON != ''
+        working-directory: mobile/android/app
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
 
       # Debug-signed, and that is not an oversight: assembleRelease without a signing config produces
       # an APK Android refuses to install at all, which is worse than one it installs with a warning.

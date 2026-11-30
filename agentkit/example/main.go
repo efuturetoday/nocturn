@@ -12,7 +12,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"strconv"
@@ -23,8 +25,11 @@ import (
 	"github.com/efuturetoday/nocturn/agentkit/gate"
 	"github.com/efuturetoday/nocturn/agentkit/openai"
 	"github.com/efuturetoday/nocturn/agentkit/runtime"
-	"github.com/efuturetoday/nocturn/agentkit/tools"
 )
+
+// netKind is the gate Kind resolve_host checks with the host as Target. A consumer names its own
+// Kinds; the gate knows none.
+const netKind = "net"
 
 func main() {
 	loadDotEnv(".env")
@@ -64,9 +69,9 @@ func main() {
 
 	// notify_user (name) and the "net" host axis ask the human, remembered for the session; every
 	// other tool runs free. Each Ask states its Recall explicitly — that is the whole point of the gate.
-	policy := gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+	policy := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 		switch a.Kind {
-		case "notify_user", tools.NetAxis:
+		case "notify_user", netKind:
 			return gate.AskWith(gate.RecallSession)
 		default:
 			return gate.Allowed()
@@ -119,7 +124,7 @@ func main() {
 		}
 	}()
 
-	fmt.Printf("agentkit chat (model %q) — tools: current_time, add, http_get, poet, notify_user · skill: haiku · /quit\n", model)
+	fmt.Printf("agentkit chat (model %q) — tools: current_time, add, resolve_host, poet, notify_user · skill: haiku · /quit\n", model)
 	for {
 		fmt.Print("\n> ")
 		line, err := stdin.ReadString('\n')
@@ -133,7 +138,7 @@ func main() {
 		if line == "/quit" || line == "/exit" {
 			return
 		}
-		sess.Submit(line)
+		sess.Submit(agentkit.Input{Text: line})
 		select {
 		case <-turnDone:
 		case <-ctx.Done():
@@ -269,10 +274,39 @@ func buildTools(llm agentkit.LLM) (agentkit.ToolSet, error) {
 	}
 	poetTool := agentkit.AgentTool(poet, llm, nil)
 
-	// http_get self-gates the target host on the "net" axis.
-	httpTool := tools.HTTPGet()
+	// resolve_host reaches a target, so besides the name check every call gets, it checks the gate on
+	// that target itself: Kind "net", Target the host. What a remembered pattern covers is the grant
+	// store's; MemGrants matches exactly ("*" any). A policy with richer target semantics offers its
+	// own widenings with its Ask, e.g. "*.example.com" over subdomains.
+	resolveTool, err := agentkit.NewTool("resolve_host", "Resolve a hostname to its IP addresses.",
+		func(ctx context.Context, args string) (string, error) {
+			var in struct {
+				Host string `json:"host"`
+			}
+			if err := json.Unmarshal([]byte(args), &in); err != nil {
+				return "", fmt.Errorf("invalid arguments: %w", err)
+			}
+			if in.Host == "" {
+				return "", errors.New("missing required field: host")
+			}
+			if err := gate.Check(ctx, gate.Action{Kind: netKind, Target: in.Host}); err != nil {
+				return "", err
+			}
+			addrs, err := net.DefaultResolver.LookupHost(ctx, in.Host)
+			if err != nil {
+				return "", err
+			}
+			return strings.Join(addrs, ", "), nil
+		},
+		agentkit.WithSchema(agentkit.Object(
+			agentkit.Prop("host", agentkit.String("the hostname to resolve, e.g. example.com")),
+		).Require("host")),
+	)
+	if err != nil {
+		return nil, err
+	}
 
-	return agentkit.NewToolSet(timeTool, addTool, notifyTool, httpTool, poetTool)
+	return agentkit.NewToolSet(timeTool, addTool, notifyTool, resolveTool, poetTool)
 }
 
 // buildSkills defines one progressive-disclosure skill the model can load on demand.

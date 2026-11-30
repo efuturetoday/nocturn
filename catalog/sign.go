@@ -122,7 +122,7 @@ func sign(key ed25519.PrivateKey, name string) error {
 	msg := library.SignedStatement(library.Signed{
 		ID:         it.ID,
 		SHA256:     it.SHA256,
-		ListingSHA: library.ListingDigest(it.Title, it.Description, it.Homepage, it.Tags),
+		ListingSHA: library.ListingDigest(it.Listing()),
 		Serial:     it.Serial,
 	})
 	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(key, msg))

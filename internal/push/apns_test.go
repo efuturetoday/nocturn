@@ -112,12 +112,36 @@ func newTestAPNS(t *testing.T, stub http.Handler, cfg APNSConfig) *APNS {
 func TestAPNSFromEnv_UnsetKeyReturnsNilNil(t *testing.T) {
 	t.Setenv("NOCTURN_APNS_KEY", "") // unset — push is simply off
 
-	a, err := APNSFromEnv()
+	a, err := APNSFromEnv(nil)
 	if err != nil {
 		t.Fatalf("err = %v, want nil", err)
 	}
 	if a != nil {
 		t.Fatalf("APNS = %v, want nil", a)
+	}
+}
+
+// NOCTURN_APNS_PRODUCTION takes a boolean as it is usually written, .env.example's 1 among them, and
+// refuses anything else rather than quietly using the sandbox.
+func TestAPNSFromEnv_ProductionTakesTheUsualSpellings(t *testing.T) {
+	_, keyPEM := newTestKey(t)
+	t.Setenv("NOCTURN_APNS_KEY", keyPEM)
+	for value, want := range map[string]string{
+		"1": apnsHostProd, "true": apnsHostProd, "yes": apnsHostProd, "TRUE": apnsHostProd,
+		"0": apnsHostSandbox, "false": apnsHostSandbox, "no": apnsHostSandbox, "": apnsHostSandbox,
+	} {
+		t.Setenv("NOCTURN_APNS_PRODUCTION", value)
+		a, err := APNSFromEnv(nil)
+		if err != nil {
+			t.Fatalf("NOCTURN_APNS_PRODUCTION=%q: %v", value, err)
+		}
+		if a.host != want {
+			t.Errorf("NOCTURN_APNS_PRODUCTION=%q: host %q, want %q", value, a.host, want)
+		}
+	}
+	t.Setenv("NOCTURN_APNS_PRODUCTION", "live")
+	if _, err := APNSFromEnv(nil); err == nil || !strings.Contains(err.Error(), "NOCTURN_APNS_PRODUCTION") {
+		t.Errorf("an unreadable value was taken: %v", err)
 	}
 }
 

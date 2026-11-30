@@ -1,0 +1,95 @@
+# The app's protocol types are generated from Go, which is their one definition (ADR-27):
+#
+#   go install github.com/gzuidhof/tygo@v0.2.21
+#   tygo generate
+#
+# internal/view is what a surface shows, internal/serve the messages that carry it. The output is
+# committed and CI fails on drift. The app's hand-written nocturn-protocol.ts re-exports both and adds
+# only what Go cannot say: the unions over `type` and `cmd`.
+type_mappings:
+  time.Time: string
+
+packages:
+  - path: github.com/efuturetoday/nocturn/internal/view
+    output_path: mobile/src/app/core/protocol/generated/view.ts
+    enum_style: union
+    exclude_files: [roles.go]
+    type_mappings:
+      form.Schema: form.Schema
+    frontmatter: |
+      import type * as form from './form';
+
+  # The form a person fills in (a widget template's parameters, a plugin's settings), as the app's
+  # form renderer reads it.
+  - path: github.com/efuturetoday/nocturn/internal/form
+    output_path: mobile/src/app/core/protocol/generated/form.ts
+    enum_style: union
+
+  # What a widget's view and controls draw: the model of each view kind and control kind
+  # (internal/widget), which view.Widget carries as `model`. Only the files that define models.
+  - path: github.com/efuturetoday/nocturn/internal/widget
+    output_path: mobile/src/app/core/protocol/generated/widget.ts
+    enum_style: union
+    include_files: [decor.go, view_stat.go, view_list.go, view_countdown.go, view_status.go, view_chart.go, control_choice.go, control_drill.go, control_action.go]
+    # A chart's model is a rich-output block, the type the transcript carries.
+    type_mappings:
+      agentkit.Block: view.Block
+    frontmatter: |
+      import type * as view from './view';
+
+  - path: github.com/efuturetoday/nocturn/internal/serve
+    output_path: mobile/src/app/core/protocol/generated/serve.ts
+    enum_style: union
+    # A view a message carries is the generated view's type, imported below.
+    type_mappings:
+      view.Account: view.Account
+      view.Agent: view.Agent
+      view.Audio: view.Audio
+      view.AgentRequest: view.AgentRequest
+      view.Block: view.Block
+      view.ApprovalEntry: view.ApprovalEntry
+      view.CallFile: view.CallFile
+      view.Cell: view.Cell
+      view.Chat: view.Chat
+      view.Device: view.Device
+      view.Effort: view.Effort
+      view.Grant: view.Grant
+      view.Image: view.Image
+      view.InboxItem: view.InboxItem
+      view.Join: view.Join
+      view.LibraryEntry: view.LibraryEntry
+      view.LibraryCategory: view.LibraryCategory
+      view.MCPServer: view.MCPServer
+      view.Message: view.Message
+      view.MessageContext: view.MessageContext
+      view.ModelPreset: view.ModelPreset
+      view.Platform: view.Platform
+      view.PermissionRule: view.PermissionRule
+      view.PermissionTree: view.PermissionTree
+      view.Plugin: view.Plugin
+      view.PluginSettings: view.PluginSettings
+      view.Skill: view.Skill
+      view.SSHHost: view.SSHHost
+      view.SSHKey: view.SSHKey
+      view.Mailbox: view.Mailbox
+      view.SourceProvider: view.SourceProvider
+      view.SecretSource: view.SecretSource
+      view.ToolNode: view.ToolNode
+      view.VoiceNotes: view.VoiceNotes
+      view.WorkAnswer: view.WorkAnswer
+      view.WorkCollection: view.WorkCollection
+      view.WorkItem: view.WorkItem
+      view.WorkRevision: view.WorkRevision
+      view.WorkStatus: view.WorkStatus
+      view.WorkType: view.WorkType
+      view.Workspace: view.Workspace
+      view.Widget: view.Widget
+      view.WidgetPin: view.WidgetPin
+      view.WidgetRequest: view.WidgetRequest
+      view.WidgetTemplate: view.WidgetTemplate
+      view.Profile: view.Profile
+    frontmatter: |
+      import type * as view from './view';
+      import type { ServerEvent } from '../nocturn-protocol';
+    # What is not protocol: the daemon's functional options and the voice notes' transcriber port.
+    exclude_files: [options.go, voicenote.go]

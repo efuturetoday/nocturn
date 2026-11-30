@@ -1,0 +1,37 @@
+:host {
+  --n-cell-width: 74px;
+  --n-cell-gap: 7px;
+  --n-cell-color: var(--n-text);
+  --n-cell-detail-color: var(--n-text-muted);
+  --n-cell-lock-color: var(--n-text-muted);
+
+  /* A column of fixed width with the LED at its left edge, so the LEDs of a list stand on one
+     vertical line whatever the word (ALLOW, ASK, OFF); a longer word or a detail widens it. */
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--n-cell-gap);
+  min-width: var(--n-cell-width);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--n-cell-color);
+}
+:host(.default) {
+  --n-cell-color: var(--n-text-faint);
+}
+/* The lock stands outside the column, left of the LED, so a locked row's LED keeps the line. */
+.lock {
+  width: 13px;
+  height: 13px;
+  margin-inline-start: calc(-13px - var(--n-cell-gap));
+  color: var(--n-cell-lock-color);
+}
+.detail {
+  font-weight: 400;
+  letter-spacing: var(--n-track-0);
+  text-transform: none;
+  color: var(--n-cell-detail-color);
+}

@@ -1,0 +1,31 @@
+:host {
+  display: block;
+}
+:host:empty {
+  display: none;
+}
+/* The way out of the demo: an underlined word at the strip's end, its target 44px each way. */
+.connect {
+  position: relative;
+  flex: none;
+  color: var(--n-text);
+  font: var(--n-type-sub);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.connect::before {
+  content: '';
+  position: absolute;
+  inset: 50% -12px auto;
+  height: 44px;
+  min-width: 44px;
+  transform: translateY(-50%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .connect:hover {
+    color: var(--n-text-muted);
+  }
+}
+.connect:active {
+  color: var(--n-text-muted);
+}

@@ -14,6 +14,11 @@ import (
 // ErrNone is returned when a file has no --- delimited frontmatter block.
 var ErrNone = errors.New("frontmatter: none found (expected a leading --- block)")
 
+// ErrUnterminated is returned when a file opens a --- block and never closes it. It wraps ErrNone, so
+// a caller that only asks "is there frontmatter?" gets no; one that must not guess (an agent, whose
+// frontmatter sets its budget) can tell a broken block from a missing one.
+var ErrUnterminated = fmt.Errorf("frontmatter: the --- block is never closed: %w", ErrNone)
+
 // maxBytes caps the YAML block BEFORE parsing — a bomb guard (alias expansion / oversized input) so
 // a malformed or hostile file cannot make the parser do unbounded work. Frontmatter is a handful of
 // scalar fields; 16 KB is generous.
@@ -31,34 +36,50 @@ type Meta struct {
 // a typed struct), and everything after is the body. A missing block returns ErrNone (the caller
 // decides whether that is fatal); a YAML syntax error is likewise returned.
 func Parse(src []byte) (Meta, string, error) {
+	var m Meta
+	body, err := Decode(src, &m)
+	if err != nil {
+		return Meta{}, "", err
+	}
+	return m, body, nil
+}
+
+// Decode is Parse for a caller with fields of its own: it splits src the same way, caps the block
+// the same way, and decodes it into v (a pointer to a struct). It returns the body. ErrNone means no
+// block; ErrUnterminated (which is also ErrNone) means one that never closes.
+func Decode(src []byte, v any) (string, error) {
+	fm, body, err := split(src)
+	if err != nil {
+		return "", err
+	}
+	if len(fm) > maxBytes {
+		return "", fmt.Errorf("frontmatter: exceeds %d bytes", maxBytes)
+	}
+	if err := yaml.Unmarshal(fm, v); err != nil {
+		return "", fmt.Errorf("frontmatter: invalid YAML: %w", err)
+	}
+	return string(body), nil
+}
+
+// split cuts src into the YAML between the opening and closing delimiter lines and the body after.
+func split(src []byte) (fm, body []byte, err error) {
 	rest, ok := bytes.CutPrefix(src, []byte("---\n"))
 	if !ok {
 		// Tolerate a leading BOM / CRLF opener before giving up.
-		if trimmed := bytes.TrimLeft(src, "\ufeff\r\n \t"); bytes.HasPrefix(trimmed, []byte("---")) {
-			if r, ok2 := cutFirstLine(trimmed); ok2 {
-				rest = r
-			} else {
-				return Meta{}, "", ErrNone
-			}
-		} else {
-			return Meta{}, "", ErrNone
+		trimmed := bytes.TrimLeft(src, "\ufeff\r\n \t")
+		if !bytes.HasPrefix(trimmed, []byte("---")) {
+			return nil, nil, ErrNone
+		}
+		if rest, ok = cutFirstLine(trimmed); !ok {
+			return nil, nil, ErrUnterminated
 		}
 	}
-
 	// Find the closing delimiter: a line that is exactly "---" (or "..." per YAML).
-	fm, body, ok := splitAtCloser(rest)
+	fm, body, ok = splitAtCloser(rest)
 	if !ok {
-		return Meta{}, "", ErrNone
+		return nil, nil, ErrUnterminated
 	}
-	if len(fm) > maxBytes {
-		return Meta{}, "", fmt.Errorf("frontmatter: exceeds %d bytes", maxBytes)
-	}
-
-	var m Meta
-	if err := yaml.Unmarshal(fm, &m); err != nil {
-		return Meta{}, "", fmt.Errorf("frontmatter: invalid YAML: %w", err)
-	}
-	return m, string(body), nil
+	return fm, body, nil
 }
 
 // Render is Parse's inverse: it emits a `---` delimited block for m followed by body. Producing the

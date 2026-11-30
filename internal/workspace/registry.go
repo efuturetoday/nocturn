@@ -47,28 +47,41 @@ type Registry struct {
 	onClose func(*Workspace)
 }
 
-// NewRegistry opens every workspace under root — each subdirectory is one, by name — and always
-// includes DefaultWorkspace so a fresh install and the terminal have somewhere to be.
+// Names is the workspaces under root, sorted: each subdirectory is one, by name, except a
+// dot-directory.
 //
-// Dot-directories are skipped, which is not a detail: Delete moves a workspace into <root>/.trash,
-// and without the skip the next start would open the trash as a workspace, complete with its own
-// vault and schedulers.
+// The skip is not a detail: Delete moves a workspace into <root>/.trash, and without it the next
+// start would open the trash as a workspace, complete with its own vault and schedulers, and
+// `nocturn ls` would list it.
+func Names(root string) ([]string, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
+}
+
+// NewRegistry opens every workspace under root (Names) and always includes DefaultWorkspace so a
+// fresh install and the terminal have somewhere to be.
 func NewRegistry(h Host, root string) (*Registry, error) {
 	r := &Registry{host: h, root: root, spaces: map[string]*Workspace{}}
 
-	entries, err := os.ReadDir(root)
+	names, err := Names(root)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		ws, err := Open(h, e.Name(), filepath.Join(root, e.Name()))
+	for _, name := range names {
+		ws, err := Open(h, name, filepath.Join(root, name))
 		if err != nil {
 			return nil, err
 		}
-		r.spaces[e.Name()] = ws
+		r.spaces[name] = ws
 	}
 	if _, ok := r.spaces[DefaultWorkspace]; !ok {
 		ws, err := Open(h, DefaultWorkspace, filepath.Join(root, DefaultWorkspace))

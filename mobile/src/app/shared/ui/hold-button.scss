@@ -1,0 +1,68 @@
+:host {
+  --n-hold-height: var(--n-size-btn);
+  --n-hold-bg: var(--n-accent);
+  --n-hold-color: var(--n-on-accent);
+  --n-hold-bar: var(--n-allow);
+  --n-hold-bar-color: var(--n-on-allow);
+  --n-hold-duration: 1500ms;
+  --n-hold-radius: var(--n-radius);
+
+  display: flex;
+  min-width: 0;
+}
+button {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: var(--n-hold-height);
+  padding: 0 var(--n-space-4);
+  border: var(--n-line) solid var(--n-hold-bg);
+  border-radius: var(--n-hold-radius);
+  background: var(--n-hold-bg);
+  color: var(--n-hold-color);
+  font: var(--n-type-btn);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+/* Disabled as every button is: no fill, a rule-strong outline, faint ink. */
+button:disabled {
+  border-color: var(--n-rule-strong);
+  background: transparent;
+  color: var(--n-text-faint);
+  cursor: default;
+}
+/* The fill: the whole button, from the left edge, under the label. */
+.bar {
+  position: absolute;
+  inset: 0;
+  background: var(--n-hold-bar);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+/* The label stands over the fill (later in the flow and positioned, so it paints above it). */
+.label {
+  position: relative;
+}
+/* Grows over the hold time; a release drops the class and with it the transition, so it empties at
+   once. Reduced motion keeps the fill: it is the only sign of progress, and it does not move the page.
+   The label takes the allow colour's ink as the hold begins, so it reads over the fill (in both
+   themes the accent's and the allow colour's inks are the same lightness). */
+.holding .bar {
+  transform: scaleX(1);
+  transition: transform var(--n-hold-duration) linear;
+}
+.holding .label {
+  color: var(--n-hold-bar-color);
+}
+/* Under a resting pointer (a desktop) the inverted key takes a step towards its pressed dim. */
+@media (hover: hover) and (pointer: fine) {
+  button:hover:not(:disabled) {
+    border-color: var(--n-accent-hover);
+    background: var(--n-accent-hover);
+  }
+}

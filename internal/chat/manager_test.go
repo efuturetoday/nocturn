@@ -58,7 +58,7 @@ func TestManager_TurnSurvivesWithoutViewer_AndOpenShares(t *testing.T) {
 	})
 
 	id := chat.NewID()
-	m.Submit(id, "hi")
+	m.Submit(id, agentkit.Input{Text: "hi"})
 	sess := m.Open(id)
 
 	// Open returns the same live session (shared) — a second open never spins a duplicate.

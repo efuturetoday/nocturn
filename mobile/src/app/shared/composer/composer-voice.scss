@@ -1,0 +1,26 @@
+/* The composer's line for a voice note on its way, beside composer.scss (one component, two
+   stylesheets, so each stays inside the component-style budget). A cap key and a sentence, the
+   log's shape; failed, the key is danger and the two keys to send it again or throw it away follow. */
+.voice-status {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  margin: 0 var(--n-space-1) var(--n-space-2);
+  font: var(--n-type-log);
+  color: var(--n-text-muted);
+}
+.voice-status .cap {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.voice-status.failed .cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--n-text);
+}
+.voice-status .text {
+  flex: 1;
+}

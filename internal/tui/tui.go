@@ -21,7 +21,6 @@ import (
 	tui "github.com/grindlemire/go-tui"
 
 	"github.com/efuturetoday/nocturn/internal/tui/logring"
-	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
 // ErrNoTerminal is returned when stdin or stdout is not a terminal. The chat is the one nocturn
@@ -44,7 +43,7 @@ type Deps struct {
 // taken first and the workspace is opened behind it. The Opener is also where the feed is attached
 // and the agent schedulers are started, in that order: the chat manager snapshots its event sink
 // when a session's pump starts, so a session opened before Attach would never emit.
-type Opener func(context.Context) (*workspace.Workspace, error)
+type Opener func(context.Context) (Workspace, error)
 
 // Run draws the chat until the user quits or ctx is cancelled, opening the workspace behind the
 // first frame. It closes the workspace on the way out.

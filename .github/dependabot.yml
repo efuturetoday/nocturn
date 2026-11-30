@@ -45,23 +45,11 @@ updates:
       - /agentkit/gemini
       - /agentkit/openai
       - /agentkit/runtime
-      - /agentkit/tools
       - /agentkit/example
     schedule:
       interval: weekly
     commit-message:
       prefix: build
-
-  - package-ecosystem: npm
-    directory: /docs
-    schedule:
-      interval: monthly
-    labels:
-      - dependencies
-      - javascript
-      - docs
-    commit-message:
-      prefix: build(docs)
 
   - package-ecosystem: npm
     directory: /mobile

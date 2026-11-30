@@ -1,244 +1,89 @@
-/* Nocturn global styles. The theme (colors, stepped scale) lives in theme/variables.css,
-   generated from the docs brand palette. Dark-only brand — the vars sit on :root so the app
-   always wears the nocturnal look regardless of the system setting.
+/* Global styles. Loaded last (angular.json), after Ionic's CSS and the theme in src/theme/:
+   0-fonts, 1-primitives, 2-semantic (+ the generated 2-derived), 3-ionic, 4-ionic-parts. Like every
+   style under src/ outside layers 1 to 3, this file reads --n-* tokens only (stylelint.config.mjs).
 
-   NOTE: pages keep their OPAQUE themed background (--ion-background-color) so Ionic's page
-   transitions work — a transparent ion-content lets the leaving + entering pages bleed
-   through mid-slide. The nebula backdrop is applied per-page (Discover), not globally.
+   Pages keep the OPAQUE themed background (--ion-background-color): a transparent ion-content lets
+   the leaving and the entering page bleed through each other during Ionic's page transition.
 
-   The theme (theme/variables.css) is loaded LAST via angular.json's styles array — it must
-   come after Ionic's core.css so its :root brand colours override Ionic's defaults. */
+   BREAKPOINTS ARE IONIC'S (0/576/768/992/1200). No width media query in src/app: columns come from
+   ion-col size-sm/md/lg/xl, showing and hiding from ion-hide-*-up|down, anything fluid from a
+   min()/clamp(). src/app/layout-invariant.spec.ts holds that. */
 
-/* Force the dark colour scheme so native form controls / scrollbars match the theme. */
-:root {
-  color-scheme: dark;
-
-  /* The app's reading measure. Every column of content — the chat transcript, the composer, the
-     inset list cards, the approval sheet — stops here and centres. Without it a pinned sidebar or a
-     tablet stretches a two-line row across 1200px and the eye loses the left edge on the way back.
-     One token so the surfaces cannot drift apart. */
-  --nocturn-measure: 660px;
-
-  /* BREAKPOINTS ARE IONIC'S (0/576/768/992/1200). No width media query in src/app: columns come from
-     ion-col size-sm/md/lg/xl, showing and hiding from ion-hide-*-up|down, anything fluid from a
-     min()/clamp(). A shared token is impossible — a custom property cannot be read inside @media and
-     component styles are inline strings, not SCSS — so src/app/layout-invariant.spec.ts holds it.
-     Container widths beyond the measure are Ionic's too: <ion-grid fixed> reads --ion-grid-width-*,
-     so a surface wider than 660px is widened HERE, once. */
-
-  /* How much of the bottom edge is occupied right now — by the home indicator, or by the keyboard
-     once it is up. Anything anchored to the bottom sits on THIS instead of on the safe-area inset,
-     and then rides the keyboard without needing to know anything about it. max(), so it needs no
-     open/closed state: --kb-height is 0px while the keyboard is down, and larger than the inset
-     whenever it is up. */
-  --nocturn-bottom-inset: max(var(--ion-safe-area-bottom, 0px), var(--kb-height, 0px));
-
-  /* Spacing anchors on Ionic's: --ion-padding is what every .ion-padding* utility and every
-     component's default inset is built from. Ionic ships no scale, though — only this one value and
-     --ion-margin — so the steps are named here, once, derived from it. A rule says `var(--space-2)`
-     instead of doing arithmetic in place, and changing the anchor moves everything together. */
-  --ion-padding: 16px;
-  --ion-margin: 16px;
-
-  --space-1: calc(var(--ion-padding) / 4); /* 4px */
-  --space-2: calc(var(--ion-padding) / 2); /* 8px */
-  --space-3: calc(var(--ion-padding) * 0.75); /* 12px */
-  --space-4: var(--ion-padding); /* 16px */
-  --space-6: calc(var(--ion-padding) * 1.5); /* 24px */
-  --space-8: calc(var(--ion-padding) * 2); /* 32px */
-  --space-12: calc(var(--ion-padding) * 3); /* 48px */
+html {
+  background: var(--n-bg);
 }
 
-/* Safe areas: ion-header/ion-toolbar (top) and ion-footer (bottom) apply their insets
-   automatically once the viewport opts in with viewport-fit=cover (see index.html). The
-   landscape side-notch inset is added as MARGIN so it never clobbers a page's own
-   ion-padding / --padding-* (which live on ::part(scroll)). */
+body {
+  font: var(--n-type-body);
+  color: var(--n-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* A pointer says what it can act on: everything that takes a click shows the hand, what is disabled
+   the arrow. A component that is pressable in its own way (a row, a log line, a key) says so in its
+   own style, as does one that answers nothing (a still log line). Each also answers a resting
+   pointer under @media (hover: hover) and (pointer: fine) (a-spec "Hover and pressed"). */
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+a[href],
+summary,
+label[for] {
+  cursor: pointer;
+}
+button:disabled,
+[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Keyboard focus: a 2px outline in the focus role, offset 2px. Pointer focus draws nothing. */
+:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+
+/* Safe areas: ion-header/ion-toolbar (top) and ion-footer (bottom) apply their insets once the
+   viewport opts in with viewport-fit=cover (index.html). The landscape side inset is added as MARGIN
+   so it never clobbers a page's own --padding-*. */
 ion-content {
-  margin-left: var(--ion-safe-area-left, 0);
-  margin-right: var(--ion-safe-area-right, 0);
+  margin-left: var(--n-safe-left);
+  margin-right: var(--n-safe-right);
 }
 
-/* Segments are a switch between views, and the app has one look for "this one is selected": a solid
-   primary fill with contrast text, the same as the Library's filter chips. Ionic's default is a
-   tinted bar or an underline indicator, neither of which reads as selected on this background.
-   Styled globally so every segment matches instead of each page inventing one. */
-ion-segment {
-  --background: var(--ion-background-color-step-100);
-  max-width: min(var(--nocturn-measure), calc(100% - var(--space-8)));
-  margin: var(--space-2) auto 0;
-  padding: var(--space-1);
-  border-radius: 999px;
-  /* Ionic gives the bar a mode min-height of its own; the pills decide the height here. */
-  min-height: 0;
-}
-/* A scrollable bar sizes its buttons to their text. The host is the scroller, so padding on it
-   scrolls away at the end and the last pill collides with the rounded edge — the inset belongs on
-   the first and last button instead. */
-ion-segment.segment-scrollable {
-  padding-inline: 0;
-  /* The host IS the scroller, so it shows a scrollbar under the pills unless both engines are told
-     not to. */
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-ion-segment.segment-scrollable::-webkit-scrollbar {
-  display: none;
-}
-ion-segment.segment-scrollable ion-segment-button {
-  --padding-start: var(--space-3);
-  --padding-end: var(--space-3);
-  min-width: auto;
-}
-ion-segment.segment-scrollable ion-segment-button:first-of-type {
-  margin-inline-start: var(--space-1);
-}
-ion-segment.segment-scrollable ion-segment-button:last-of-type {
-  margin-inline-end: var(--space-1);
-}
-ion-segment-button {
-  --background: transparent;
-  --background-checked: var(--ion-color-primary);
-  --background-hover: transparent;
-  --color: var(--ion-color-medium);
-  --color-checked: var(--ion-color-primary-contrast);
-  /* The md indicator is a separate underline element; the fill above already says which is on. */
-  --indicator-color: transparent;
-  --indicator-box-shadow: none;
-  /* No tint or ripple on press and focus: they land ON the primary fill and read as a smear. The
-     keyboard still gets a ring below. */
-  --background-focused: transparent;
-  --background-focused-opacity: 0;
-  --background-hover-opacity: 0;
-  --ripple-color: transparent;
-  --border-radius: 999px;
-  --padding-top: 0;
-  --padding-bottom: 0;
-  /* A tab bar is chrome, not content: the pill is only as tall as its label needs. */
-  min-height: var(--space-6);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-}
-/* What actually sets the pill's height: Ionic gives a label-only button
-   `::slotted(ion-label) { margin-top: 12px; margin-bottom: 12px }`. The label is ours, in the light
-   DOM, so a document rule reaches it and wins over the slotted one. */
-ion-segment-button ion-label {
-  margin-block: var(--space-1);
-}
-
-/* Ionic separates its buttons with a hairline ::before — a second way of saying what the fill
-   already says, and it cuts through the pills. !important because Ionic's own rule carries a mode
-   class and so outranks a plain element selector. */
-ion-segment-button::before {
-  display: none !important;
-}
-ion-segment-button:focus-visible {
-  outline: 2px solid var(--ion-color-primary-tint);
-  outline-offset: 1px;
-  border-radius: 999px;
-}
-
-/* ion-list-header ships a fixed light-mode --color (~#262626) on its host that the label inherits →
-   dark-on-dark in our custom dark palette. Ionic sets it with a mode-class selector that outranks a
-   plain `ion-list-header` rule, so !important is needed to re-point the host var to the theme text. */
-ion-list-header {
-  --color: var(--ion-text-color) !important;
-}
-
-/* Inset-list cards: balance vertical breathing. Ionic makes the list-header top-heavy — a 40px
-   min-height AND a ~29px label margin-top — while the last item hugs the card's bottom edge. Zero
-   those out and pad the card symmetrically so top and bottom breathe equally. Scoped to inset lists
-   so non-inset pages (Home) are untouched. */
-/* Mode classes in the selector, matching Ionic's own `.list-md.list-inset { margin: 16px }`. Ionic's
-   stylesheets load AFTER this file (see angular.json), so an equally specific rule loses and the
-   card stays pinned to the left edge of a wide pane instead of centring. */
+/* Lists are rules, not cards: an inset list keeps its gutter and stops at the reading measure, with
+   no fill and no radius. Mode classes in the selector match Ionic's own `.list-md.list-inset`. */
 ion-list.list-md.list-inset,
 ion-list.list-ios.list-inset {
-  /* The measure, but never at the cost of the gutter: min() keeps the card inset from the screen
-     edge on a phone and centres it once there is room to spare. */
-  max-width: min(var(--nocturn-measure), calc(100% - var(--space-8)));
+  max-width: min(var(--n-measure), calc(100% - 2 * var(--n-gutter)));
   margin-inline: auto;
-}
-ion-list.list-inset {
-  padding-block: var(--space-3);
-  /* State the radius rather than inherit it: Ionic's md inset list rounds by 2px and its ios one by
-     8px, so the same card reads as a rectangle on one platform and a card on the other. */
-  border-radius: 0.5rem;
-}
-ion-list.list-inset ion-list-header {
-  min-height: 0;
-}
-ion-list.list-inset ion-list-header ion-label {
-  margin-top: 0;
-  margin-bottom: var(--space-2);
+  border-radius: 0;
+  background: transparent;
 }
 
-/* Roomier rows: Ionic's 44px ios default packs a two-line row (name + sub) tight. Give items more
-   breathing, and drop the LAST row's hairline so a card never ends on a divider Ionic's own
-   last-child removal misses.
-   Two things about the selector are load-bearing. The child combinators: a swipeable row is an
-   ion-item wrapped in an ion-item-sliding, which makes it the only ion-item among ITS siblings, so a
-   DESCENDANT rule matches every row in the list and erases all the dividers. And :last-child rather
-   than :last-of-type: a list may mix plain rows with swipeable ones, and :last-of-type would pick
-   the last of EACH kind — two rows losing their divider, neither necessarily the last one. */
-ion-list.list-inset ion-item {
-  --min-height: 3.5rem;
-}
-ion-list.list-inset > ion-item:last-child,
-ion-list.list-inset > ion-item-sliding:last-child > ion-item {
-  --inner-border-width: 0;
+/* A text area has no resize grip anywhere: a field grows with what is written (field-sizing where
+   the WebView has it) and scrolls past its cap. */
+textarea {
+  resize: none;
 }
 
-/* Display face (Space Grotesk) for the app's OWN headings + wordmark only. Body text and rendered
-   user/markdown content keep the native system stack — fast, platform-native, no webfont on the
-   reading path. The variable font ships one woff2 (weights 300–700), self-hosted, no CDN. */
-:root {
-  --font-display: 'Space Grotesk Variable', var(--ion-font-family, -apple-system, 'Segoe UI', sans-serif);
-}
-
-ion-title,
-ion-list-header ion-label {
-  font-family: var(--font-display);
-  letter-spacing: -0.01em;
-}
-
-/* Lucide icons. Each one is an <svg class="lucide lucide-…"> rendered by a directive imported per
-   icon (@lucide/angular) — no icon registry, no loader, no runtime fetch.
-
-   An SVG is display:inline by default, so it sits on the TEXT BASELINE and takes part in the line
-   box: inside an ion-item, ion-button or ion-toolbar that shows up as a few px of phantom descender
-   under the glyph, a row that stops centring, and a slot="start" icon riding high. Taking it out of
-   the line box is the whole fix — and it has to be global, because the icon is a child of a
-   component that did not declare it (Ionic supplies the slot, we supply the svg).
-
-   Ionic's own spacing rules are written for `ion-icon`, so the slot gaps are re-stated here. */
+/* Icons (@lucide/angular): 1.5px stroke, square caps, out of the line box. An SVG is inline by
+   default and sits on the text baseline, which shows up as phantom descender space inside an
+   ion-item, ion-button or ion-toolbar. */
 svg.lucide {
   display: block;
   line-height: 0;
   flex-shrink: 0;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }
 ion-item > svg.lucide[slot='start'] {
-  margin-inline-end: var(--space-4);
+  margin-inline-end: var(--n-gutter);
 }
 ion-item > svg.lucide[slot='end'] {
-  margin-inline-start: var(--space-4);
+  margin-inline-start: var(--n-gutter);
 }
 
-/* The composer's field must not set the pill's height — the SEND DISC should, so the disc looks
-   nestled in rather than adrift in a tall box. Ionic gives its native input a fixed 44px for touch
-   reasons, 4px taller than the 40px disc, which leaves 7.5px of air above and below it. The pill's
-   own padding is the touch target here, so the field can collapse to its text.
-   Global, not scoped: ion-input is a SCOPED component, so the <input> it creates is a real DOM
-   descendant but carries none of our _ngcontent attributes — a component style cannot reach it. */
-ion-input.composer-input input.native-input {
-  height: auto;
-  min-height: 0;
-}
-
-/* An icon slotted into an Ionic button is the topmost hit target, and an <svg> is one — so the
-   click lands on a <path> and the button never sees it (the menu button silently did nothing).
-   ion-icon avoids this by setting pointer-events: none on itself; a plain svg has to be told. */
+/* An icon slotted into an Ionic button is the topmost hit target, so the click lands on a <path> and
+   the button never sees it. ion-icon sets pointer-events: none on itself; a plain svg has to be told. */
 ion-menu-button svg.lucide,
 ion-button svg.lucide,
 ion-fab-button svg.lucide,
@@ -246,97 +91,110 @@ ion-item[button] svg.lucide {
   pointer-events: none;
 }
 
-/* The composer following the keyboard.
-   Driven by `--kb-height` and the `kb-open` class that KeyboardService writes on <html> at
-   keyboardWillShow — i.e. at the START of the iOS animation, which is the only moment early enough
-   to be in sync (every Capacitor resize mode lands ~200ms after it finishes).
+/* The composer's field grows with what is written up to six lines, then scrolls. Global, not scoped:
+   ion-textarea is a SCOPED component, so a component style cannot reach the <textarea> it creates.
+   Its wrapper sets line-height: normal, which would make a line a different height on every font;
+   the line is the composer's (shared/composer/composer.scss). */
+app-composer ion-textarea.composer-field .native-wrapper {
+  max-height: calc(var(--n-comp-line) * var(--n-comp-lines));
+}
+app-composer ion-textarea.composer-field .native-wrapper::after,
+app-composer ion-textarea.composer-field textarea.native-textarea {
+  line-height: var(--n-comp-line);
+}
+/* Past six lines the text scrolls. Ionic hides an auto-growing textarea's overflow with a selector of
+   four scoping classes, which nothing short of !important outranks from here. */
+app-composer ion-textarea.composer-field textarea.native-textarea {
+  overflow-y: auto !important;
+}
 
-   ONE animated property. The lift is the keyboard height MINUS the home-indicator inset, so the
-   footer's own inset band ends up parked behind the keys instead of sitting between the pill and
-   them: visually the inset is swallowed, mechanically nothing about it changes, and there is no
-   second property that could desync from the first. It also makes a fill strip below the footer
-   unnecessary — the inset band is the fill.
-
-   Gated behind the class rather than emitting translateY(0) when closed: a permanent transform
-   promotes the element to its own compositor layer for the whole life of the page. NO will-change,
-   for the same reason. */
+/* The composer following the keyboard: driven by --n-kb-height and the `kb-open` class that
+   KeyboardService writes on <html> at keyboardWillShow — the start of the iOS animation, the only
+   moment early enough to be in sync. One animated property, gated behind the class so a permanent
+   transform does not promote the footer to its own layer for the whole life of the page. */
 ion-footer.composer-bar {
   transition: transform 0.25s ease-out;
 }
 html.kb-open ion-footer.composer-bar {
-  transform: translateY(calc(-1 * max(0px, var(--kb-height, 0px) - var(--ion-safe-area-bottom, 0px))));
+  transform: translateY(calc(-1 * max(0px, var(--n-kb-height, 0px) - var(--n-safe-bottom))));
 }
 
-/* The hero has no footer to lift — its lockup is vertically centred, and on a short screen the keys
-   reach into the pill. Centring inside a box shortened at the bottom by the keyboard moves the centre
-   up by exactly HALF that height, so that is the offset. A transform, not padding: the artwork must
-   not be re-laid-out (the mascot is sized in vh and the backdrop is absolutely positioned), and this
-   way it rides the same curve as the composer opposite.
-
-   Global rather than in home.page.ts because the class it keys off lives on <html>, which a
-   component's scoped styles cannot reach without :host-context. */
-app-home .stage {
-  transition: transform 0.25s ease-out;
-}
-html.kb-open app-home .stage {
-  transform: translateY(calc(var(--kb-height, 0px) / -2));
-}
-
-/* Ionic puts the home-indicator inset on the LAST toolbar of a footer itself, toggled by its own
-   keyboard controller (@ionic/core components/footer/footer.ios.css, `.footer-toolbar-padding`).
-   Footer styles are unencapsulated, so that selector reaches the toolbar inside app-composer and the
-   inset was being applied twice — 68px of dead space under the pill on a notch device. Ours is the
-   one that stays, because it is the one the transform above is netted against. */
-ion-footer.composer-bar.footer-toolbar-padding ion-toolbar:last-of-type {
-  padding-bottom: 0;
-}
-
-/* Syntax highlighting: highlight.js emits `.hljs-*` class spans (see shared/highlight.ts); colour
-   them from the theme here (global — the highlighted HTML is bound via [innerHTML], so scoped
-   component styles can't reach it). A minimal token set, no imported hljs theme. */
+/* Syntax highlighting (shared/highlight.ts emits .hljs-* spans, bound via [innerHTML], so scoped
+   styles cannot reach them). Colour means state in this app, so code is told apart by ink weight
+   and style instead of by hue. */
 .hljs-comment,
 .hljs-quote {
-  color: var(--ion-color-medium);
+  color: var(--n-text-faint);
   font-style: italic;
 }
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-built_in,
-.hljs-literal {
-  color: #c586c0;
+.hljs-literal,
+.hljs-title,
+.hljs-section,
+.hljs-name {
+  color: var(--n-text);
+  font-weight: 600;
 }
 .hljs-string,
 .hljs-attr,
-.hljs-template-tag {
-  color: #6a9955;
-}
+.hljs-template-tag,
 .hljs-number,
 .hljs-symbol,
-.hljs-bullet {
-  color: #b5cea8;
-}
-.hljs-title,
-.hljs-section,
-.hljs-function .hljs-title,
-.hljs-name {
-  color: #4ec9b0;
-}
+.hljs-bullet,
 .hljs-attribute,
 .hljs-variable,
-.hljs-property {
-  color: #9cdcfe;
-}
+.hljs-property,
 .hljs-type,
-.hljs-class .hljs-title {
-  color: #4fc1ff;
-}
 .hljs-meta,
 .hljs-tag {
-  color: var(--ion-color-medium);
+  color: var(--n-text-muted);
 }
 .hljs-emphasis {
   font-style: italic;
 }
 .hljs-strong {
-  font-weight: 700;
+  font-weight: 600;
+}
+
+/* Bracketed groups (a-spec, "Section head"). A section opens with its head's rule in rule-group, and
+   the same line closes it under its last row, so a group reads as one object without a card; the
+   hairlines between its rows stay faint. Global, because the line belongs to the siblings and not to
+   any one component: the last row of a run of rows draws its own bottom rule in rule-group, and a head
+   that follows a row draws its top edge in rule-group over that row's hairline. */
+n-row:last-of-type {
+  --n-row-rule: var(--n-rule-group);
+}
+n-log-line:last-of-type {
+  --n-log-rule-end: var(--n-rule-group);
+}
+/* Log lines that follow one another share one hairline. */
+n-log-line + n-log-line {
+  --n-log-top: 0;
+}
+:is(n-row, n-log-line) + n-section-head {
+  margin-top: calc(-1 * var(--n-line));
+  border-top: var(--n-line) solid var(--n-rule-group);
+}
+/* One line, never two. What follows a head, a row or a log line starts on their line: a note and a fact
+   table (n-fact directly, or the first of a wrapper's) draw no rule of their own above, which would run
+   a few px under the head's rule or touch the row's hairline. A note under a note shares its line, as
+   log lines do. */
+:is(n-section-head, n-row, n-log-line, n-note) + n-note {
+  --n-note-open: none;
+}
+:is(n-section-head, n-row) + n-fact,
+:is(n-section-head, n-row) + * > n-fact:first-child {
+  --n-fact-open: none;
+}
+
+/* A pane: a component whose root is an ion-content, framed under a page header. An ion-content
+   needs a parent with a height to scroll inside. */
+.n-pane {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
 }

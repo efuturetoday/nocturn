@@ -1,0 +1,103 @@
+<n-search class="search" placeholder="Search the Library" label="Search the Library" [(value)]="query" />
+<n-select class="kinds" size="sm" [options]="kindChoices" [(value)]="kind" label="What it is" />
+@if (chosenKind(); as k) {
+  <p class="meaning"><app-kind-glyph [kind]="k" />{{ kindInfo[k].meaning }}</p>
+} @else {
+  <p class="meaning">
+    <button type="button" class="ask" (click)="explaining.set(true)">What is a skill, a plugin, an MCP server?</button>
+  </p>
+}
+<div class="chips" role="radiogroup" aria-label="Shelves">
+  @for (c of chips(); track c.id) {
+    <button
+      type="button"
+      role="radio"
+      class="chip"
+      [class.on]="shelf() === c.id"
+      [attr.aria-checked]="shelf() === c.id"
+      (click)="choose(c.id)"
+    >
+      {{ c.label }}
+    </button>
+  }
+</div>
+
+@if (library.unavailable(); as why) {
+  <n-state kind="error" title="The catalog could not be reached." [text]="why" (retry)="retry()" />
+} @else if (library.loading() && !library.catalog()) {
+  <n-state kind="loading" [rows]="3" />
+} @else if (home()) {
+  @if (featured().length) {
+    <n-section-head label="Featured" />
+    <div class="spotlight" role="list" aria-label="Featured">
+      @for (e of featured(); track e.id) {
+        <app-library-card
+          role="listitem"
+          featured
+          [entry]="e"
+          [installed]="isInstalled(e.id)"
+          (open)="open.emit(e.id)"
+        />
+      }
+    </div>
+  }
+  @for (s of shelves(); track s.id) {
+    <n-section-head
+      [label]="s.label"
+      [link]="s.entries.length > shelfCards ? 'All ' + s.entries.length : undefined"
+      [count]="s.entries.length"
+      (follow)="choose(s.id)"
+    />
+    <div class="grid" role="list" [attr.aria-label]="s.label">
+      @for (e of s.entries.slice(0, shelfCards); track e.id) {
+        <app-library-card role="listitem" [entry]="e" [installed]="isInstalled(e.id)" (open)="open.emit(e.id)" />
+      }
+    </div>
+  } @empty {
+    @if (chosenKind(); as k) {
+      <n-state
+        kind="empty"
+        [count]="0"
+        [title]="'No ' + kindInfo[k].plural.toLowerCase() + ' yet'"
+        text="The catalog offers none of these yet."
+      />
+    } @else {
+      <n-state kind="empty" [count]="0" title="The catalog is empty" text="The catalog offers none of these yet." />
+    }
+  }
+} @else {
+  <n-section-head [label]="resultsLabel()" [count]="results().length" />
+  <div class="grid" role="list" [attr.aria-label]="resultsLabel()">
+    @for (e of results(); track e.id) {
+      <app-library-card role="listitem" [entry]="e" [installed]="isInstalled(e.id)" (open)="open.emit(e.id)" />
+    }
+  </div>
+  @if (!results().length) {
+    <n-state kind="empty" [count]="0" title="Nothing matches" text="Nothing in the Library matches that." />
+  }
+}
+
+<n-row action name="Add an MCP server by address" interactive (click)="addByAddress.emit()" />
+@if (library.version(); as v) {
+  <p class="note">Catalog {{ v }} · pull down to refresh. Installs land in {{ ws() }}.</p>
+}
+
+<ion-modal
+  [isOpen]="explaining()"
+  [handle]="false"
+  [breakpoints]="sheet.breakpoints"
+  [initialBreakpoint]="sheet.initialBreakpoint"
+  [cssClass]="sheet.cssClass"
+  (didDismiss)="explaining.set(false)"
+>
+  <ng-template>
+    <n-sheet heading="What’s what" dismissLabel="Close" (dismiss)="explaining.set(false)">
+      <p class="lead">Everything in the Library is one of three kinds. They differ in what they may do on their own.</p>
+      @for (k of kindOrder; track k) {
+        <n-row interactive [sub]="kindInfo[k].meaning" wrap (click)="show(k)">
+          <app-kind-label name [kind]="k" />
+        </n-row>
+      }
+    </n-sheet>
+  </ng-template>
+</ion-modal>

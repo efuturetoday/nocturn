@@ -1,0 +1,77 @@
+:host {
+  --n-strip-pad: 10px 16px;
+  --n-strip-rule: var(--n-rule);
+  --n-strip-label: var(--n-text-faint);
+
+  display: block;
+  border-bottom: var(--n-line) solid var(--n-strip-rule);
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--n-text-muted);
+}
+/* A strip in a state says it with its LED; the label stays in ink. */
+:host(:is(.grant, .pairing, .error)) {
+  --n-strip-label: var(--n-text-muted);
+}
+.line {
+  display: flex;
+  gap: 10px;
+  padding: var(--n-strip-pad);
+}
+n-led {
+  margin-top: 4px;
+}
+.body {
+  flex: 1;
+  min-width: 0;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--n-gap);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-strip-label);
+}
+.end {
+  color: var(--n-text-muted);
+  white-space: nowrap;
+}
+.ident {
+  font: var(--n-type-value);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--n-text);
+  margin-top: 3px;
+}
+.text:empty {
+  display: none;
+}
+/* Compact: one line, 36px, the LED, label and sentence centred on it, the action at the end. */
+:host(.compact) .line {
+  align-items: center;
+  min-height: 36px;
+  padding-block: 0;
+}
+:host(.compact) n-led {
+  margin-top: 0;
+}
+:host(.compact) .body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+:host(.compact) .head {
+  flex: none;
+}
+:host(.compact) .text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.text ::ng-deep b {
+  color: var(--n-text);
+  font-weight: 500;
+}

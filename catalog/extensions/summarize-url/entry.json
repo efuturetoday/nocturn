@@ -5,5 +5,9 @@
     "web",
     "reading"
   ],
+  "category": "reading",
+  "publisher": "nocturn",
+  "pitch": "Any web page, summarized faithfully.",
+  "example": "Summarize this page for me.",
   "serial": 1
 }

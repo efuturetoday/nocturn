@@ -1,0 +1,42 @@
+:host {
+  display: block;
+}
+.field {
+  padding-bottom: var(--n-space-4);
+}
+.field.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--n-space-2);
+}
+.field.inline .hint,
+.field.inline .why {
+  flex-basis: 100%;
+}
+.label {
+  display: block;
+  padding-bottom: var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.field.inline .label {
+  padding-bottom: 0;
+}
+.req {
+  margin-left: 2px;
+  color: var(--n-text-muted);
+}
+.hint,
+.why {
+  margin: var(--n-space-2) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}
+/* What is wrong is said in ink, beside the field's danger outline. */
+.why {
+  color: var(--n-text-muted);
+}

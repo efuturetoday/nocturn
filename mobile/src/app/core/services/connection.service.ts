@@ -8,6 +8,9 @@ export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'rec
 /** A registered server-event listener; call the returned fn to unsubscribe. */
 type EventListener = (event: ServerEvent) => void;
 
+/** A binary frame from the daemon: speech, the only thing on this socket that is not JSON. */
+type BinaryListener = (frame: ArrayBuffer) => void;
+
 const BACKOFF_BASE_MS = 500;
 const BACKOFF_CAP_MS = 30_000;
 
@@ -32,6 +35,7 @@ export class ConnectionService {
   private attempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly listeners = new Set<EventListener>();
+  private readonly binaryListeners = new Set<BinaryListener>();
 
   private readonly _state = signal<ConnectionState>('disconnected');
   /** The live connection state (drives UI + consumer resync effects). */
@@ -54,6 +58,12 @@ export class ConnectionService {
   onEvent(fn: EventListener): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Register a listener for binary frames (voice audio). Returns an unsubscribe fn. */
+  onBinary(fn: BinaryListener): () => void {
+    this.binaryListeners.add(fn);
+    return () => this.binaryListeners.delete(fn);
   }
 
   private token = '';
@@ -109,6 +119,13 @@ export class ConnectionService {
     }
   }
 
+  /** Send a binary frame (microphone audio). Dropped if the socket is not open, like a command. */
+  sendBinary(frame: ArrayBuffer): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(frame);
+    }
+  }
+
   private open(): void {
     this._state.set(this.attempt === 0 ? 'connecting' : 'reconnecting');
     let ws: SocketLike;
@@ -120,6 +137,7 @@ export class ConnectionService {
       this.scheduleReconnect();
       return;
     }
+    ws.binaryType = 'arraybuffer';
     this.ws = ws;
 
     ws.onopen = () => {
@@ -147,6 +165,10 @@ export class ConnectionService {
   }
 
   private dispatch(data: unknown): void {
+    if (data instanceof ArrayBuffer) {
+      for (const fn of this.binaryListeners) fn(data);
+      return;
+    }
     if (typeof data !== 'string') return;
     let event: ServerEvent;
     try {

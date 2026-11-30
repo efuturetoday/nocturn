@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/agentkit/gate"
 )
 
 // maxResultChars bounds one search result set. Generous, because the point of retrieval is to put
@@ -77,7 +78,8 @@ func (s *Store) Tools() ([]agentkit.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []agentkit.Tool{search}, nil
+	// It reads the index (the query goes to the embedder, as configured) and changes nothing.
+	return []agentkit.Tool{gate.WithReadOnly(search)}, nil
 }
 
 // render turns results into what the model reads.

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/efuturetoday/nocturn/internal/auth"
+	"github.com/efuturetoday/nocturn/internal/view"
 )
 
 // maxPendingJoins is how many unconfirmed join requests the daemon will hold at once.
@@ -17,29 +18,60 @@ import (
 // cannot turn the pairing screen into a wall of noise.
 const maxPendingJoins = 8
 
+// The bodies of the pairing routes. They are HTTP rather than WebSocket messages because a device
+// asking to pair has no bearer yet, and so no socket.
+
+// PairRequest redeems the bootstrap code for the first device (POST /pair).
+type PairRequest struct {
+	Credential string        `json:"credential"`
+	Name       string        `json:"name"`
+	Platform   view.Platform `json:"platform,omitempty"`
+}
+
+// JoinRequest asks to join a household that already has a device (POST /join).
+type JoinRequest struct {
+	Name     string        `json:"name"`
+	Platform view.Platform `json:"platform,omitempty"`
+}
+
+// JoinResponse names the join and says how many devices can show its code — none means nobody is
+// there to relay it, which a device should say rather than wait.
+type JoinResponse struct {
+	JoinID    string `json:"joinId"`
+	Reachable int    `json:"reachable"`
+}
+
+// JoinConfirmRequest redeems a join with the code a person relayed (POST /join/confirm).
+type JoinConfirmRequest struct {
+	JoinID string `json:"joinId"`
+	Code   string `json:"code"`
+}
+
+// BearerResponse hands a new device its bearer, shown once: the answer to a pair, a confirmed join
+// and an enrolment alike.
+type BearerResponse struct {
+	Bearer string `json:"bearer"`
+}
+
 // handlePair redeems the bootstrap code for the FIRST device's bearer.
 func handlePair(w http.ResponseWriter, r *http.Request, devices *auth.Store, log *slog.Logger) {
-	var req struct {
-		Credential string `json:"credential"`
-		Name       string `json:"name"`
-		Platform   string `json:"platform"`
-	}
+	var req PairRequest
 	if !decode(w, r, &req) {
 		return
 	}
-	class, ok := classFor(req.Platform)
+	class, ok := classFor(string(req.Platform))
 	if !ok {
 		log.Warn("pair refused: unrecognised platform", "platform", req.Platform, "remote", r.RemoteAddr)
 		http.Error(w, "unrecognised platform", http.StatusBadRequest)
 		return
 	}
-	bearer, err := devices.Pair(req.Credential, req.Name, req.Platform, class)
+	bearer, err := devices.Pair(req.Credential, req.Name, string(req.Platform), class)
 	if err != nil {
 		pairError(w, r, log, "pair rejected", req.Name, err)
 		return
 	}
 	log.Info("device paired", "name", req.Name)
-	writeJSON(w, map[string]string{"bearer": bearer})
+	writeJSON(w, BearerResponse{Bearer: bearer})
 }
 
 // handleJoin records a second device's request, returning a joinId — never the code. The code is
@@ -47,17 +79,14 @@ func handlePair(w http.ResponseWriter, r *http.Request, devices *auth.Store, log
 // every such device that is connected, so an admin device shows the request live instead of only on
 // its next connect.
 func handleJoin(w http.ResponseWriter, r *http.Request, devices *auth.Store, hub *hub, log *slog.Logger) {
-	var req struct {
-		Name     string `json:"name"`
-		Platform string `json:"platform"`
-	}
+	var req JoinRequest
 	if !decode(w, r, &req) {
 		return
 	}
 	// Refuse here rather than at confirm time. The platform arrives on this leg, so this is where an
 	// unrecognised one can still be reported to the device that sent it; failing at /join/confirm would
 	// strand a human who had already relayed a code.
-	if _, ok := classFor(req.Platform); !ok {
+	if _, ok := classFor(string(req.Platform)); !ok {
 		log.Warn("join refused: unrecognised platform", "platform", req.Platform, "remote", r.RemoteAddr)
 		http.Error(w, "unrecognised platform", http.StatusBadRequest)
 		return
@@ -68,7 +97,7 @@ func handleJoin(w http.ResponseWriter, r *http.Request, devices *auth.Store, hub
 	// standing there: the join they just started is the one that survives.
 	devices.CapJoins(maxPendingJoins)
 
-	id := devices.Join(req.Name, req.Platform)
+	id := devices.Join(req.Name, string(req.Platform))
 
 	// How many devices can actually SEE the code. The join list is gated on `enrol`, so a household
 	// whose only enrol-capable device is asleep has nowhere to display it — and a client that was told
@@ -76,20 +105,16 @@ func handleJoin(w http.ResponseWriter, r *http.Request, devices *auth.Store, hub
 	// the number and let the client say something true.
 	reachable := hub.countMatching(func(c *conn) bool { return c.can.enrol })
 	log.Info("join requested", "name", req.Name, "reachable", reachable)
-	writeJSON(w, map[string]any{"joinId": id, "reachable": reachable})
+	writeJSON(w, JoinResponse{JoinID: id, Reachable: reachable})
 
 	// Only to connections that may enrol: the list carries the codes, so the push has to be gated
 	// exactly as the join.list request is.
-	hub.broadcastTo(func(c *conn) bool { return c.can.enrol },
-		JoinListResult{Type: "join.list", Joins: devices.PendingJoins()})
+	hub.broadcastTo(func(c *conn) bool { return c.can.enrol }, joinList(view.Joins(devices)))
 }
 
 // handleJoinConfirm redeems a joinId and its relayed code for a new device's bearer.
 func handleJoinConfirm(w http.ResponseWriter, r *http.Request, devices *auth.Store, log *slog.Logger) {
-	var req struct {
-		JoinID string `json:"joinId"`
-		Code   string `json:"code"`
-	}
+	var req JoinConfirmRequest
 	if !decode(w, r, &req) {
 		return
 	}
@@ -107,7 +132,7 @@ func handleJoinConfirm(w http.ResponseWriter, r *http.Request, devices *auth.Sto
 		return
 	}
 	log.Info("device joined")
-	writeJSON(w, map[string]string{"bearer": bearer})
+	writeJSON(w, BearerResponse{Bearer: bearer})
 }
 
 // handleEnrol brings a new device into the household, on behalf of the device that asks.
@@ -129,31 +154,73 @@ func handleEnrol(w http.ResponseWriter, r *http.Request, devices *auth.Store, lo
 		return
 	}
 	var req struct {
-		Name  string     `json:"name"`
-		Class auth.Class `json:"class"`
+		Name  string `json:"name"`
+		Class string `json:"class"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
+	class := auth.Class(req.Class)
 
 	mine := capabilitiesOf(caller.Class)
-	if !mine.enrol || !mine.covers(capabilitiesOf(req.Class)) {
+	if !mine.enrol || !mine.covers(capabilitiesOf(class)) {
 		log.Warn("enrolment refused", "remote", r.RemoteAddr,
-			"caller", caller.Class, "requested", req.Class)
+			"caller", caller.Class, "requested", class)
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 
-	bearer, err := devices.Mint(req.Name, req.Class)
+	bearer, err := devices.Mint(req.Name, class)
 	if err != nil {
 		log.Error("enrolment failed", "name", req.Name, "err", err)
 		http.Error(w, "could not enrol", http.StatusInternalServerError)
 		return
 	}
-	log.Info("device enrolled", "name", req.Name, "class", req.Class, "by", caller.Name)
+	log.Info("device enrolled", "name", req.Name, "class", class, "by", caller.Name)
 	// Shown once. From here only the hash exists, so a lost bearer means enrolling again rather than
 	// recovering it.
-	writeJSON(w, map[string]string{"bearer": bearer})
+	writeJSON(w, BearerResponse{Bearer: bearer})
+}
+
+// handleAgentEnrol mints the credential of a remote agent — an MCP client such as Claude — on behalf
+// of a caller that may open the household from nothing (bootstrap: the local command line, whose
+// bearer is a 0600 file beside the vault). It is `nocturn mcp-client add`'s only endpoint.
+//
+// Its own route rather than POST /devices, because the command line does not enrol: a device that
+// could would make the household look like it needs no pairing code (householdCanEnrol). An app or a
+// browser, which do enrol and cover an agent, mint one through POST /devices like any device.
+//
+// The bearer is shown once. What it opens is /mcp, and only the tools the workspace exposes there,
+// each call asked of a person the first time (capabilitiesOf, ClassAgent).
+func handleAgentEnrol(w http.ResponseWriter, r *http.Request, devices *auth.Store, log *slog.Logger) {
+	caller, ok := devices.Lookup(bearerOf(r))
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if !capabilitiesOf(caller.Class).bootstrap {
+		log.Warn("agent enrolment refused", "remote", r.RemoteAddr, "caller", caller.Class)
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		http.Error(w, "name the agent", http.StatusBadRequest)
+		return
+	}
+	bearer, err := devices.Mint(req.Name, agentClass())
+	if err != nil {
+		log.Error("agent enrolment failed", "name", req.Name, "err", err)
+		http.Error(w, "could not enrol", http.StatusInternalServerError)
+		return
+	}
+	log.Info("agent enrolled", "name", req.Name, "by", caller.Name)
+	writeJSON(w, BearerResponse{Bearer: bearer})
 }
 
 // handleArm mints a fresh bootstrap pairing code on behalf of a caller that may open the door.

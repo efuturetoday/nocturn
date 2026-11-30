@@ -3,7 +3,6 @@ name: morning-briefing
 tools: [http_read, knowledge_search, notify]
 when: "0 7 * * *"
 effort: low
-autonomy: guarded
 ---
 Every morning at seven, put together a short briefing.
 

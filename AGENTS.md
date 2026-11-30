@@ -22,7 +22,7 @@ Nothing here is loaded automatically. Open the file that matches the work.
 | `internal/tui/**`, any `*.gsx` | `.agents/docs/pitfalls.md` |
 | `mobile/**`, `internal/webui/**` | skills `angular-developer`, `ionic-angular` |
 | `mobile/` native side — Capacitor config, plugins, APNs | skills `capacitor-angular`, `capacitor-app-development`, `capacitor-push-notifications` |
-| `docs/**` | `docs/AGENTS.md`, `docs/CONVENTIONS.md` |
+| `docs/**`, `README.md` | skill `documentation`, `docs/AGENTS.md`, `docs/CONVENTIONS.md` |
 | any Go file, before committing | `.agents/docs/conventions.md` |
 | build, generators, catalog, hooks | `.agents/docs/workflow.md` |
 | "why is it like this?" | `ADRS.md` — the decisions, distilled, and nowhere else |
@@ -37,7 +37,7 @@ cmd/nocturn        the binary: process spine, workspace open, `serve` daemon
 internal/…         nocturn: the security boundary, persistence, composition
 agentkit/…         the engine + gate/runtime/openai/tools/gemini (separate modules)
 mobile/            the companion app (Angular + Capacitor, iOS) — the second device
-docs/              the docs site (Astro/Starlight), schema-validated
+docs/              the documentation, plain Markdown by Diátaxis type; docs/public is the Pages site (catalog.json)
 catalog/           the published catalog's source, one folder per installable thing
 sdk/_template/     the starting point for a plugin
 media/             Remotion explainers — outside go.work, never linked
@@ -50,7 +50,8 @@ media/             Remotion explainers — outside go.work, never linked
 git config core.hooksPath .githooks   # once per clone — the two commit gates
 
 # `./...` is scoped to the CURRENT module; go.work does not fold the others in. Loop them, as CI does:
-for m in . agentkit agentkit/{gate,openai,tools,runtime,gemini}; do (cd $m && go build ./... && go vet ./... && go test -race ./...); done
+for m in . agentkit agentkit/{gate,openai,runtime,gemini}; do (cd $m && go build ./... && go vet ./... && go test -race ./...); done
+find . -name '*.go' -not -name '*_gsx.go' -not -path './mobile/*' -not -path './docs/*' -not -path './media/*' | xargs gopls check -severity=hint   # CI fails on any finding
 gofmt -l cmd internal agentkit        # must print nothing
 (cd docs && npm run build)            # validates the tool and gate-kind YAML against its schema
 ```
@@ -79,9 +80,10 @@ only `internal/` or `cmd/` has to account for the documentation. Details in
 ## Open
 
 1. **More tools** (calendar) — a small gated tool in `internal/tools` serves model, script and plugin
-   at once. `exec` stays deliberately unbuilt: ADR-7's bucket C is the only escape hatch and never the
-   default.
-2. **agentkit extraction** into its own repository.
+   at once; a new gate Kind is a `kinds.Spec` beside its constant and one line in `gateKindSpecs`
+   (ADR-22). `exec` stays deliberately unbuilt: ADR-7's bucket C is the only escape hatch and never
+   the default.
+2. **agentkit extraction** into its own repository — deferred, with the reasons, in ADR-24.
 3. **Attenuation** for skills and plugins, beyond today's entry signing.
 4. **Keychain backend** for `secret`, instead of process memory.
 5. **Hardening**: append-only audit sink, metrics.

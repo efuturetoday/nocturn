@@ -1,0 +1,16 @@
+:host {
+  --n-track-color: var(--n-rule);
+  --n-track-fill: var(--n-allow);
+
+  display: block;
+  height: var(--n-line-mark);
+  background: var(--n-track-color);
+}
+:host(.ink) {
+  --n-track-fill: var(--n-text);
+}
+i {
+  display: block;
+  height: 100%;
+  background: var(--n-track-fill);
+}

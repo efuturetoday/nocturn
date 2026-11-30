@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,10 +61,10 @@ func (l *scriptedLLM) lastToolResult(t *testing.T) string {
 	t.Helper()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for i := len(l.convs) - 1; i >= 0; i-- {
-		for j := len(l.convs[i]) - 1; j >= 0; j-- {
-			if l.convs[i][j].Role == agentkit.RoleTool {
-				return l.convs[i][j].Content
+	for _, v := range slices.Backward(l.convs) {
+		for _, m := range slices.Backward(v) {
+			if m.Role == agentkit.RoleTool {
+				return m.Content
 			}
 		}
 	}
@@ -107,7 +108,7 @@ func newSelfGatingTool(t *testing.T, name, axis, out string) (agentkit.Tool, *to
 	rec := &toolRec{}
 	tool, err := agentkit.NewTool(name, "self-gating test tool",
 		func(ctx context.Context, _ string) (string, error) {
-			if err := gate.Check(ctx, gate.Action{Kind: axis}, nil); err != nil {
+			if err := gate.Check(ctx, gate.Action{Kind: axis}); err != nil {
 				return "", err
 			}
 			rec.work.Store(true)
@@ -154,16 +155,16 @@ func toolset(t *testing.T, tools ...agentkit.Tool) agentkit.ToolSet {
 
 // --- New: gating wiring ------------------------------------------------------
 
-// TestNew_GateWrapsTools_WhenPolicySet pins that a configured Policy makes New WrapAll the tools
-// (so a Deny surfaces as the tool result and the underlying tool never runs) and that a nil Grants
-// defaults to an in-memory store that actually remembers an approval across calls.
-func TestNew_GateWrapsTools_WhenPolicySet(t *testing.T) {
+// TestNew_GatesToolNames_WhenPolicySet pins that a configured Policy gates every call on its tool
+// name (so a Deny surfaces as the tool result and the underlying tool never runs) and that a nil
+// Grants defaults to an in-memory store that actually remembers an approval across calls.
+func TestNew_GatesToolNames_WhenPolicySet(t *testing.T) {
 	t.Parallel()
 
-	t.Run("wraps tools and surfaces Deny", func(t *testing.T) {
+	t.Run("gates by name and surfaces Deny", func(t *testing.T) {
 		t.Parallel()
 		tool, rec := newRecordingTool(t, "danger", "DID-RUN")
-		policy := gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+		policy := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 			if a.Kind == "danger" {
 				return gate.Denied()
 			}
@@ -186,14 +187,14 @@ func TestNew_GateWrapsTools_WhenPolicySet(t *testing.T) {
 			t.Errorf("tool result = %q, want it to carry the gate denial", got)
 		}
 		if rec.ran.Load() {
-			t.Error("wrapped tool ran despite a Deny policy — WrapAll not applied")
+			t.Error("tool ran despite a Deny policy — the name check did not apply")
 		}
 	})
 
 	t.Run("nil Grants defaults to a remembering store", func(t *testing.T) {
 		t.Parallel()
 		tool, rec := newRecordingTool(t, "notify", "sent")
-		policy := gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+		policy := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 			if a.Kind == "notify" {
 				return gate.AskWith(gate.RecallSession)
 			}
@@ -247,7 +248,7 @@ func TestNew_NoGate_ToolsUngated(t *testing.T) {
 func TestNew_GrantsProvided_NotOverwritten(t *testing.T) {
 	t.Parallel()
 	tool, rec := newRecordingTool(t, "notify", "sent")
-	policy := gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+	policy := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 		if a.Kind == "notify" {
 			return gate.AskWith(gate.RecallSession)
 		}
@@ -279,7 +280,7 @@ func TestNew_GrantsProvided_NotOverwritten(t *testing.T) {
 func TestRuntime_Once_InstallsGateOnCtx(t *testing.T) {
 	t.Parallel()
 	tool, rec := newSelfGatingTool(t, "fetch", "net", "FETCHED")
-	policy := gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+	policy := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 		if a.Kind == "net" {
 			return gate.Denied()
 		}
@@ -302,9 +303,9 @@ func TestRuntime_Once_InstallsGateOnCtx(t *testing.T) {
 	}
 }
 
-// TestRuntime_Once_NoGate_NoInstall pins the inverse: with no gate configured, prepare leaves ctx
-// untouched, a tool's own gate.Check finds no machinery (open), and it runs freely.
-func TestRuntime_Once_NoGate_NoInstall(t *testing.T) {
+// TestRuntime_Once_NoGate_FailsClosed pins the inverse: with no gate configured, prepare installs
+// nothing, a tool's own gate.Check finds no machinery and denies, and the tool does no work.
+func TestRuntime_Once_NoGate_FailsClosed(t *testing.T) {
 	t.Parallel()
 	tool, rec := newSelfGatingTool(t, "fetch", "net", "FETCHED")
 	llm := &scriptedLLM{steps: []agentkit.Step{callStep("c1", "fetch", "{}"), answerStep("ok")}}
@@ -313,11 +314,30 @@ func TestRuntime_Once_NoGate_NoInstall(t *testing.T) {
 	if _, err := rt.Once(context.Background(), "go"); err != nil {
 		t.Fatalf("Once: %v", err)
 	}
+	if rec.work.Load() {
+		t.Error("no gate configured — the self-check should deny, but the tool did its work")
+	}
+	if got := llm.lastToolResult(t); !strings.Contains(got, "no permission machinery installed") {
+		t.Errorf("tool result = %q, want the unconfigured denial", got)
+	}
+}
+
+// TestRuntime_Once_WithoutGate_Runs: WithoutGate is the explicit way to run ungated; the tool's own
+// check passes and it runs.
+func TestRuntime_Once_WithoutGate_Runs(t *testing.T) {
+	t.Parallel()
+	tool, rec := newSelfGatingTool(t, "fetch", "net", "FETCHED")
+	llm := &scriptedLLM{steps: []agentkit.Step{callStep("c1", "fetch", "{}"), answerStep("ok")}}
+	rt := runtime.New(llm, runtime.WithTools(toolset(t, tool)), runtime.WithoutGate())
+
+	if _, err := rt.Once(context.Background(), "go"); err != nil {
+		t.Fatalf("Once: %v", err)
+	}
 	if !rec.work.Load() {
-		t.Error("no gate configured — self-check should be open and the tool should run")
+		t.Error("WithoutGate — the tool should run")
 	}
 	if got := llm.lastToolResult(t); got != "FETCHED" {
-		t.Errorf("tool result = %q, want %q (no gating)", got, "FETCHED")
+		t.Errorf("tool result = %q, want %q", got, "FETCHED")
 	}
 }
 
@@ -364,13 +384,12 @@ func TestRuntime_Session_WiresToolsAndSkills(t *testing.T) {
 	llm := &scriptedLLM{steps: []agentkit.Step{answerStep("hi")}}
 	rt := runtime.New(llm, runtime.WithTools(toolset(t, tool)), runtime.WithSkills(skills))
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	sess := rt.Session(ctx)
 	defer sess.Close()
 
 	sub := sess.Subscribe()
-	sess.Submit("hello")
+	sess.Submit(agentkit.Input{Text: "hello"})
 	waitTurnEnd(t, sub)
 
 	names := map[string]bool{}
@@ -409,4 +428,125 @@ func keys(m map[string]bool) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// denyKind is a policy that denies one Kind and allows everything else.
+func denyKind(kind string) gate.Policy {
+	return gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
+		if a.Kind == kind {
+			return gate.Denied()
+		}
+		return gate.Allowed()
+	})
+}
+
+// A caller's own tool set, passed as an extra session option, replaces the runtime's set. It used to
+// replace the gated one with an ungated one; the name check rides the ctx now, so it still applies.
+func TestRuntime_CallerToolSetIsGated(t *testing.T) {
+	t.Parallel()
+	tool, rec := newRecordingTool(t, "danger", "DID-RUN")
+	llm := &scriptedLLM{steps: []agentkit.Step{callStep("c1", "danger", "{}"), answerStep("ok")}}
+	rt := runtime.New(llm, runtime.WithGate(denyKind("danger"), nil, nil))
+
+	if _, err := rt.Once(context.Background(), "go", agentkit.WithTools(toolset(t, tool))); err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+	if rec.ran.Load() {
+		t.Fatal("a tool from the caller's own set ran despite a Deny policy")
+	}
+	if got := llm.lastToolResult(t); !strings.Contains(got, "gate: denied") {
+		t.Errorf("tool result = %q, want the gate denial", got)
+	}
+}
+
+// A sub-agent gets its tools as a raw set (AgentTool). Its calls run under the parent's ctx, so the
+// parent's name check applies to them too.
+func TestRuntime_SubAgentToolsAreGated(t *testing.T) {
+	t.Parallel()
+	tool, rec := newRecordingTool(t, "danger", "DID-RUN")
+	// One script serves both: the parent calls the sub-agent, the sub-agent calls danger and
+	// answers, then the parent answers.
+	llm := &scriptedLLM{steps: []agentkit.Step{
+		callStep("p1", "helper", `{"input":"do it"}`),
+		callStep("s1", "danger", "{}"),
+		answerStep("sub done"),
+		answerStep("ok"),
+	}}
+	sub := agentkit.AgentTool(agentkit.Agent{Name: "helper", Instructions: "help"}, llm, toolset(t, tool))
+	rt := runtime.New(llm,
+		runtime.WithTools(toolset(t, sub)),
+		runtime.WithGate(denyKind("danger"), nil, nil),
+	)
+
+	if _, err := rt.Once(context.Background(), "go"); err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+	if rec.ran.Load() {
+		t.Fatal("the sub-agent's tool ran despite a Deny policy")
+	}
+}
+
+// WithResultFilter reaches every tool result of a session, a sub-agent's included, before the model
+// sees it.
+func TestRuntime_ResultFilterReachesSubAgents(t *testing.T) {
+	t.Parallel()
+	tool, _ := newRecordingTool(t, "leak", "token=S3CR3T")
+	llm := &scriptedLLM{steps: []agentkit.Step{
+		callStep("p1", "helper", `{"input":"do it"}`),
+		callStep("s1", "leak", "{}"),
+		answerStep("sub done"),
+		answerStep("ok"),
+	}}
+	sub := agentkit.AgentTool(agentkit.Agent{Name: "helper", Instructions: "help"}, llm, toolset(t, tool))
+	rt := runtime.New(llm,
+		runtime.WithTools(toolset(t, sub)),
+		runtime.WithoutGate(),
+		runtime.WithResultFilter(func(_ context.Context, _ string, out string, err error) (string, error) {
+			return strings.ReplaceAll(out, "S3CR3T", "[REDACTED]"), err
+		}),
+	)
+	if _, err := rt.Once(context.Background(), "go"); err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+	var seen bool
+	for i := range llm.steps {
+		for _, m := range llm.convAt(i) {
+			if strings.Contains(m.Content, "S3CR3T") {
+				t.Fatalf("the model saw an unfiltered result at step %d: %q", i, m.Content)
+			}
+			seen = seen || strings.Contains(m.Content, "token=[REDACTED]")
+		}
+	}
+	if !seen {
+		t.Fatal("the sub-agent's tool result never reached the model, so the test proves nothing")
+	}
+}
+
+// TestRuntime_WithContext_ReachesThePolicy pins that what WithContext puts on a session's ctx is on
+// the ctx every gate check of that session runs under.
+func TestRuntime_WithContext_ReachesThePolicy(t *testing.T) {
+	t.Parallel()
+	type holderKey struct{}
+	tool, _ := newSelfGatingTool(t, "fetch", "net", "FETCHED")
+	var seen atomic.Int32
+	policy := gate.PolicyFunc(func(ctx context.Context, a gate.Action) gate.Ruling {
+		if ctx.Value(holderKey{}) == "someone" {
+			seen.Add(1)
+		}
+		return gate.Allowed()
+	})
+	llm := &scriptedLLM{steps: []agentkit.Step{callStep("c1", "fetch", "{}"), answerStep("ok")}}
+	rt := runtime.New(llm,
+		runtime.WithTools(toolset(t, tool)),
+		runtime.WithGate(policy, nil, nil),
+		runtime.WithContext(func(ctx context.Context) context.Context {
+			return context.WithValue(ctx, holderKey{}, "someone")
+		}),
+	)
+	if _, err := rt.Once(context.Background(), "go"); err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+	if n := seen.Load(); n != 2 { // the name check and the tool's own
+		t.Fatalf("policy saw the value on %d checks, want 2", n)
+	}
 }

@@ -1,0 +1,101 @@
+@if (voice.open()) {
+  <div class="voice" [class.above]="above()" role="dialog" aria-modal="true" aria-label="Voice">
+    <header class="head">
+      <button n-key tone="bare" type="button" aria-label="Back to the chat" (click)="end()">
+        <svg lucideChevronLeft [size]="20" [strokeWidth]="1.5" />
+      </button>
+      <div class="title">
+        <h1 class="name">Voice</h1>
+        <div class="sub">{{ sub() }}</div>
+      </div>
+    </header>
+
+    @if (voice.failure(); as message) {
+      @if (!conn.connected()) {
+        <n-strip kind="offline" label="Offline"
+          >Voice needs the connection to {{ workspace() || 'your daemon' }}.</n-strip
+        >
+      }
+      <n-page-body end="none" class="body failed">
+        <n-state kind="error" title="Voice stopped." [text]="message" (retry)="retry()" />
+      </n-page-body>
+    } @else {
+      <n-page-body end="none" class="body">
+        <div class="readout" [class.held]="waiting()" role="status" aria-live="polite">
+          <span class="state"><i class="square" [class]="square()" aria-hidden="true"></i>{{ word() }}</span>
+          <span class="level">{{ readout() }}</span>
+        </div>
+
+        <n-scope [mode]="scopeMode()" [source]="sample" />
+        <div class="ticks" aria-hidden="true">
+          <span>−4 s</span><span>−3</span><span>−2</span><span>−1</span><span>now</span>
+        </div>
+
+        @if (question(); as a) {
+          <section class="ask" role="alertdialog" aria-labelledby="voice-ask">
+            <h2 id="voice-ask" class="q">{{ questionText() }}</h2>
+            <p class="qm">
+              Voice
+              @if (a.tool) {
+                · <code>{{ a.tool }}</code>
+              }
+              @if (a.secret) {
+                · secret <code>{{ a.secret }}</code>
+              }
+              @if (a.args) {
+                · {{ a.args }}
+              }
+            </p>
+            <n-answer class="answer" (deny)="voice.answer(false)" (allow)="voice.answer(true)" />
+          </section>
+        } @else {
+          <n-meter class="meter" [level]="level()" [segments]="segments" readout="Level" />
+        }
+
+        <div class="transcript" aria-live="polite" aria-label="Transcript">
+          @if (voice.heard(); as h) {
+            <p class="line heard">
+              {{ h.text }} <span class="tail">{{ h.tail }}</span
+              ><i class="caret" aria-hidden="true"></i>
+            </p>
+          }
+          @for (line of recent(); track line.id) {
+            <p class="line">{{ line.text }}</p>
+          }
+          @if (!voice.heard() && !recent().length) {
+            @if (phase() === 'connecting') {
+              <n-state kind="loading" [rows]="2" />
+            } @else {
+              <n-state kind="empty" title="Nothing said yet" text="What you say and the answers appear here." />
+            }
+          }
+        </div>
+      </n-page-body>
+    }
+
+    <nav class="keys" aria-label="Voice">
+      <n-page-body end="none" class="vkeys">
+        <button
+          n-key
+          class="vk"
+          type="button"
+          [tone]="voice.muted() ? 'lit' : 'plain'"
+          [attr.aria-pressed]="voice.muted()"
+          [disabled]="!voice.active()"
+          (click)="voice.toggleMute()"
+        >
+          <svg lucideMicOff [size]="20" [strokeWidth]="1.5" />
+          <span>Mute</span>
+        </button>
+        <button n-key class="vk" type="button" (click)="type()">
+          <svg lucideKeyboard [size]="20" [strokeWidth]="1.5" />
+          <span>Type</span>
+        </button>
+        <button n-key class="vk" tone="inverted" type="button" (click)="end()">
+          <svg lucideX [size]="20" [strokeWidth]="1.5" />
+          <span>End</span>
+        </button>
+      </n-page-body>
+    </nav>
+  </div>
+}

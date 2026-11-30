@@ -1,0 +1,24 @@
+:host {
+  display: block;
+}
+.missing {
+  margin: var(--n-space-2) 0;
+}
+.form {
+  padding-top: var(--n-space-4);
+}
+/* A credential stands as a field of the form does: its label in cap above, its line under it. */
+.credential {
+  padding-top: var(--n-space-4);
+}
+.form + .credential {
+  padding-top: var(--n-space-6);
+}
+.label {
+  display: block;
+  padding-bottom: var(--n-space-1);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}

@@ -5,7 +5,7 @@
  * `chat-snapshot` builders all share them.
  */
 
-import type { ApprovalOption } from '../protocol/nocturn-protocol';
+import type { ApprovalOption, Audio, Block, Image, MessageContext } from '../protocol/nocturn-protocol';
 
 /** A rendered tool call — live (streamed, has phase/err) or from a snapshot (finished). */
 export interface ToolView {
@@ -20,12 +20,23 @@ export interface ToolView {
   parentId?: number; // the enclosing call's id (live) — lets the parked branch be walked to its ancestors
   startedAt?: number; // ms epoch when the call started (live only) — drives the ticking timer WHILE running
   durationMs?: number; // final wall-clock (server-measured): set on the end frame + restored from a snapshot
+  /** What the call showed the person (a chart, a table, a diagram, a page): set on its end, and
+      restored from a snapshot. Untrusted model output, drawn by `app-block`. */
+  blocks?: Block[];
 }
 
 /** A rendered conversation message: user text, or an assistant turn with reasoning + tools. */
 export interface ChatMessageView {
   role: 'user' | 'assistant';
   content: string;
+  /** The pictures the message carries, by the ref they are fetched by: the owner's, sent with it, or
+      on an answer the ones its tools made (an image tool's). */
+  images?: Image[];
+  /** The recording a voice note was spoken as; `content` is then its transcript. */
+  audio?: Audio;
+  /** What the message carried for the model beside the words (an item it is about, an agent run's
+      task): shown as a chip by its label (`aboutOf`), never as the owner's text. */
+  context?: MessageContext;
   thinking: string; // dim reasoning, assistant only
   tools: ToolView[];
   error?: string;
@@ -38,6 +49,7 @@ export interface PendingApproval {
   frame?: number; // the tool call this approval is for — its tool-frame freezes its timer
   id: string;
   chatId?: string; // the chat/agent run whose turn raised this — for provenance (absent = not chat-scoped)
+  tool?: string; // the tool asking — an answer is remembered for that tool, not for the whole kind
   kind: string;
   target?: string;
   options: ApprovalOption[];

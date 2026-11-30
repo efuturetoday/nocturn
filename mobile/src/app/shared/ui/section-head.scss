@@ -1,0 +1,57 @@
+:host {
+  --n-sh-color: var(--n-text-muted);
+  --n-sh-rule: var(--n-rule-group);
+  --n-sh-count-color: var(--n-text-faint);
+  --n-sh-space-top: var(--n-section-gap);
+  --n-sh-space-bottom: var(--n-section-head-gap);
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--n-sh-space-top) 0 var(--n-sh-space-bottom);
+  color: var(--n-sh-color);
+  font: var(--n-type-section);
+  letter-spacing: var(--n-track-section);
+  text-transform: uppercase;
+}
+:host(:first-child) {
+  /* The first section sits under the header or a strip, which already give it room. */
+  --n-sh-space-top: var(--n-space-6);
+}
+.label {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.rule {
+  flex: 1;
+  border-top: var(--n-line) solid var(--n-sh-rule);
+}
+.count {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  color: var(--n-sh-count-color);
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  .link:hover {
+    color: var(--n-text-muted);
+  }
+}
+.link:active {
+  color: var(--n-text-muted);
+}
+.link {
+  min-height: 44px;
+  padding: 0;
+  margin-block: -15px;
+  border: 0;
+  background: none;
+  color: var(--n-text);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}

@@ -1,0 +1,210 @@
+<n-page-header
+  [heading]="title()"
+  [sub]="sub()"
+  back="/app/extensions"
+  [mono]="title() === id()"
+  [readout]="standing()?.word"
+  [led]="standing()?.state ?? 'allow'"
+  [ledHollow]="!!standing()?.hollow"
+/>
+
+<ion-content>
+  <n-page-body end="foot">
+    @if (missing()) {
+      @if (library.unavailable(); as why) {
+        <n-state kind="error" title="The catalog could not be reached." [text]="why" (retry)="retry()" />
+      } @else if (library.loading()) {
+        <n-state kind="loading" [rows]="3" />
+      } @else {
+        <n-state
+          kind="empty"
+          count="?"
+          title="No such extension"
+          text="Nothing installed or in the Library goes by that name."
+        />
+      }
+    } @else if (product(); as e) {
+      <app-library-product [entry]="e" [shelf]="shelf()" />
+    } @else {
+      @if (description()) {
+        <p class="lead">{{ description() }}</p>
+      }
+
+      @if (item(); as i) {
+        @if (todo().length) {
+          <n-section-head label="Left to do" />
+        }
+        @for (t of todo(); track t.text) {
+          @if (t.action === 'credential') {
+            <!-- The missing token is said once, as a row that opens its sheet; the Server's Token fact says how it stands. -->
+            <n-row interactive [name]="t.text" wrap (click)="tokenOpen.set(true)" />
+          } @else if (t.action; as need) {
+            <n-row [name]="t.text" wrap>
+              @if (t.details) {
+                <details below class="details">
+                  <summary>Details</summary>
+                  <p>{{ t.details }}</p>
+                </details>
+              }
+              <button
+                n-button
+                kind="amber"
+                small
+                type="button"
+                [disabled]="!online() || (need === 'sign-in' && accounts.busy())"
+                (click)="act(need)"
+              >
+                {{ need === 'sign-in' ? (accounts.connecting() === i.id ? 'Signing in…' : 'Sign in') : 'Retry' }}
+              </button>
+            </n-row>
+          } @else {
+            <n-note tone="ask" class="todo">{{ t.text }}</n-note>
+          }
+        }
+      }
+
+      @if (serverUrl(); as url) {
+        <n-section-head label="Server" />
+        <div class="facts">
+          <n-fact label="Address" [value]="url" />
+          @if (token(); as tk) {
+            <n-fact label="Token">
+              <app-credential
+                word="Token"
+                [title]="tk.title"
+                [hosts]="serverHosts()"
+                [consumer]="tk.consumer"
+                [suggest]="tk.consumer"
+                [current]="tk.current"
+                [set]="tk.set"
+                [unusable]="tk.unusable"
+                [(open)]="tokenOpen"
+              />
+            </n-fact>
+          }
+          @if (account(); as a) {
+            <n-fact
+              label="Account"
+              [note]="a.connected ? 'Its token stays on the machine running Nocturn.' : undefined"
+            >
+              <span class="state"
+                ><n-led
+                  [state]="a.connected ? 'allow' : 'ask'"
+                />{{ a.connected ? 'signed in' : 'not signed in' }}</span
+              >
+            </n-fact>
+          }
+        </div>
+      }
+
+      @if (hasTools()) {
+        <n-section-head label="Tools" [count]="toolCount()" />
+        @if (tools(); as list) {
+          @for (t of list; track t.key) {
+            @if (t.node; as node) {
+              <n-row
+                mono
+                nav
+                [name]="t.name"
+                [sub]="t.sub"
+                [attr.aria-label]="t.name + ': chat ' + t.cell.word"
+                (click)="openTool(node)"
+              >
+                @if (t.warn) {
+                  <span below class="warn">{{ t.warn }}</span>
+                }
+                <n-led-cell
+                  [state]="t.cell.state"
+                  [word]="t.cell.word"
+                  [variant]="t.cell.variant"
+                  [detail]="t.cell.detail"
+                />
+              </n-row>
+            } @else {
+              <n-row mono [name]="t.name" [attr.aria-label]="t.name + ': chat ' + t.cell.word">
+                <n-led-cell [state]="t.cell.state" [word]="t.cell.word" [variant]="t.cell.variant" />
+              </n-row>
+            }
+          }
+          @if (item()) {
+            <n-row
+              nav
+              name="Who else may use them"
+              sub="The cells are Chat’s; voice, agents and devices are in the permission tree"
+              wrap
+              (click)="openTree()"
+            />
+          }
+        } @else if (toolsWhy() === 'loading') {
+          <n-state kind="loading" [rows]="3" />
+        } @else if (toolsWhy() === 'error') {
+          <n-state
+            kind="error"
+            title="The permission tree could not be read."
+            [text]="perms.error() ?? undefined"
+            (retry)="perms.refresh()"
+          />
+        } @else if (toolsWhy(); as why) {
+          <n-note>{{ why }}</n-note>
+        }
+      }
+
+      @if (hasSkill()) {
+        <n-section-head label="Skill" [ident]="skillIdent()" />
+        <n-row name="SKILL.md" mono [sub]="skillNote()">
+          <button n-button small type="button" [attr.aria-expanded]="reading()" (click)="readSkill()">
+            {{ reading() ? 'Hide' : 'Read' }}
+          </button>
+        </n-row>
+        @if (reading()) {
+          <div class="skill">
+            @if (skillText(); as text) {
+              <app-markdown [text]="text" />
+            } @else {
+              <n-state kind="loading" [rows]="2" />
+            }
+          </div>
+        }
+      }
+
+      @if (kinds().includes('plugin')) {
+        <app-template-requests [id]="id() ?? ''" />
+      }
+
+      @if (item()?.plugin; as p) {
+        <app-plugin-settings [plugin]="p.name" [title]="title()" />
+      }
+
+      @if (item(); as i) {
+        @if (switchable()) {
+          <n-section-head label="Installed" />
+          <!-- The row names what the switch does; the switch's own word says where it stands. -->
+          <n-row name="Use this skill" sub="Off keeps the folder; the assistant stops seeing it" wrap>
+            <n-toggle [checked]="i.skill!.enabled" (checkedChange)="setOn($event)" label="Use this skill" />
+          </n-row>
+        }
+      }
+    }
+  </n-page-body>
+</ion-content>
+
+@if (!missing()) {
+  <div class="foot">
+    <n-page-body end="none">
+      @if (item()) {
+        <n-row [name]="'Remove from ' + ws()" sub="Asks first; you can install it again from the Library">
+          <button n-button small kind="destructive" type="button" [disabled]="!online()" (click)="remove()">
+            Remove
+          </button>
+        </n-row>
+      } @else {
+        <button n-button kind="primary" block type="button" [disabled]="installing() || !online()" (click)="install()">
+          {{ installing() ? 'Installing…' : 'Install into ' + ws() }}
+        </button>
+      }
+      @if (!online()) {
+        <p class="why">Waiting for the connection; this needs the daemon.</p>
+      }
+    </n-page-body>
+  </div>
+}

@@ -1,0 +1,79 @@
+/* An option is a row (row.scss): the list reaches over its container's gutter (--n-row-bleed, the
+   gutter unless a container without one sets 0) and each option takes it back as padding, so the
+   whole line is the target and lights when pressed, while its box, its text and its hairline (drawn
+   over a transparent border, inset by the bleed) stay on the gutter. */
+:host {
+  display: block;
+  margin-inline: calc(-1 * var(--n-row-bleed, var(--n-gutter)));
+}
+button {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-3);
+  width: 100%;
+  min-height: var(--n-size-row);
+  padding: 0 var(--n-row-bleed, var(--n-gutter));
+  border: 0;
+  border-bottom: var(--n-line) solid transparent;
+  background: linear-gradient(var(--n-rule), var(--n-rule)) center bottom /
+    calc(100% - 2 * var(--n-row-bleed, var(--n-gutter))) var(--n-line) no-repeat border-box;
+  color: var(--n-text);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* Hovered (a desktop), the option takes the quieter hover fill; pressed, it lights at once, as a key
+   does, and lets go over the short duration. */
+@media (hover: hover) and (pointer: fine) {
+  button:hover:not(:disabled) {
+    background-color: var(--n-hover);
+  }
+}
+button:active:not(:disabled) {
+  background-color: var(--n-fill);
+  transition: none;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: var(--n-line) solid var(--n-rule-strong);
+}
+.on .box {
+  border-color: var(--n-text);
+}
+.on .box::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: var(--n-text);
+}
+.text {
+  flex: 1;
+  min-width: 0;
+}
+.name {
+  display: block;
+  font: var(--n-type-tab);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/* An identifier (a workspace's name) is set as written, in Mono. */
+.name.ident {
+  font: var(--n-type-id);
+  letter-spacing: var(--n-track-0);
+  text-transform: none;
+}
+.sub {
+  display: block;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}

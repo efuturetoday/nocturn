@@ -1,0 +1,13 @@
+/* The frame fills the box; its height is the page's own, clamped. Not encapsulated (the frame is
+   made by hand), so every rule is scoped under the element's name. */
+n-sandbox-frame {
+  display: block;
+  min-height: 120px;
+}
+n-sandbox-frame > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}

@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/internal/extension"
+	"github.com/efuturetoday/nocturn/internal/permtree"
 	"github.com/efuturetoday/nocturn/internal/sandbox"
 	"github.com/efuturetoday/nocturn/internal/script"
 	"github.com/efuturetoday/nocturn/internal/secret"
@@ -47,6 +49,9 @@ type Plugin struct {
 	timeout time.Duration
 	workDir string // /work mount for cross-call state (may be "")
 
+	// context is what every call hands the code beside its arguments (extend.go); nil hands none.
+	context func() Context
+
 	// A KindJS plugin runs on the process-wide shared QuickJS engine; a KindWASM plugin owns its own
 	// engine, compiled lazily on first call and closed on Close. mu guards built.
 	mu    sync.Mutex
@@ -81,8 +86,18 @@ func (p *Plugin) Tools() ([]agentkit.Tool, error) {
 		if err != nil {
 			return nil, fmt.Errorf("plugin %q tool %q: %w", p.manifest.Name, td.Name, err)
 		}
-		t, err := agentkit.NewTool(p.manifest.Name+"_"+td.Name, td.Description,
+		exposed := p.manifest.Name + "_" + td.Name
+		t, err := agentkit.NewTool(exposed, td.Description,
 			func(ctx context.Context, args string) (string, error) {
+				if td.Target.Mapped() {
+					// Every target is read and decided here, host-side, before the guest runs; what
+					// the guest gets is the arguments as they were checked.
+					checked, err := td.Target.Check(ctx, exposed, []byte(args), td.Parameters)
+					if err != nil {
+						return "", err
+					}
+					args = string(checked)
+				}
 				return p.run(ctx, td.Name, args)
 			},
 			agentkit.WithSchema(schema),
@@ -93,6 +108,54 @@ func (p *Plugin) Tools() ([]agentkit.Tool, error) {
 		out = append(out, t)
 	}
 	return out, nil
+}
+
+// Target is the target mapping the manifest declares for one of the plugin's tools, by its own name
+// (not the exposed <plugin>_<tool>); the zero Target when it declares none.
+func (p *Plugin) Target(tool string) extension.Target {
+	for _, td := range p.manifest.Tools {
+		if td.Name == tool {
+			return td.Target
+		}
+	}
+	return extension.Target{}
+}
+
+// ReadOnly reports whether the manifest declares one of the plugin's tools, by its own name, as one
+// that only reads (readOnly in plugin.json).
+func (p *Plugin) ReadOnly(tool string) bool {
+	for _, td := range p.manifest.Tools {
+		if td.Name == tool {
+			return td.ReadOnly
+		}
+	}
+	return false
+}
+
+// Proposals are the target mappings read off the input schemas of the plugin's tools that declare
+// none (extension.Propose), by tool name. They are never applied: they are for the owner to see and
+// accept.
+func (p *Plugin) Proposals() map[string]extension.Target {
+	out := map[string]extension.Target{}
+	for _, td := range p.manifest.Tools {
+		if td.Target.Mapped() {
+			continue
+		}
+		if t, ok := extension.Propose(td.Parameters); ok {
+			out[td.Name] = t
+		}
+	}
+	return out
+}
+
+// Uses lists the base tools the plugin's guest may call — its cage — sorted.
+func (p *Plugin) Uses() []string {
+	names := make([]string, 0, len(p.dispatch))
+	for name := range p.dispatch {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // Close releases a KindWASM plugin's own engine if it was built (no-op for KindJS / an uncalled
@@ -134,10 +197,11 @@ func (p *Plugin) run(ctx context.Context, toolName, args string) (string, error)
 	// another owner's token, even at a shared host.
 	ctx = secret.WithOwner(ctx, Owner(p.manifest.Name))
 
+	cc := p.callContext()
 	if p.kind == KindWASM {
-		return p.runGuest(ctx, wasmStdin(toolName, args))
+		return p.runGuest(ctx, wasmStdin(toolName, args, cc))
 	}
-	src := script.Prelude() + "\n" + string(p.artifact) + jsBootstrap(toolName, args)
+	src := script.Prelude() + "\n" + string(p.artifact) + jsBootstrap(toolName, args, cc)
 	return p.runGuest(ctx, []byte(src))
 }
 
@@ -182,7 +246,9 @@ func (p *Plugin) dispatchCall(ctx context.Context, req []byte) ([]byte, error) {
 	if args == "" {
 		args = "{}"
 	}
-	out, err := p.dispatch.Call(ctx, c.Tool, args)
+	// What the guest calls is the plugin's own code at work, for whoever called the plugin: it is
+	// decided in the plugin's column and in theirs.
+	out, err := p.dispatch.Call(permtree.WithExtension(ctx, p.manifest.Name), c.Tool, args)
 	if err != nil {
 		return nil, p.explain(err)
 	}
@@ -216,25 +282,32 @@ func (p *Plugin) explain(err error) error {
 	return err
 }
 
-// wasmStdin is the {"tool","args"} request fed on stdin to a wasm guest.
-func wasmStdin(toolName, args string) []byte {
+// wasmStdin is the {"tool","args","context"} request fed on stdin to a wasm guest.
+func wasmStdin(toolName, args string, cc Context) []byte {
 	b, _ := json.Marshal(struct {
-		Tool string          `json:"tool"`
-		Args json.RawMessage `json:"args"`
-	}{Tool: toolName, Args: rawArgs(args)})
+		Tool    string          `json:"tool"`
+		Args    json.RawMessage `json:"args"`
+		Context Context         `json:"context"`
+	}{Tool: toolName, Args: rawArgs(args), Context: cc})
 	return b
 }
 
-// jsBootstrap runs the plugin source, then dispatches the named tool and prints its result. tool +
-// args are embedded as sanitized JSON literals.
-func jsBootstrap(toolName, args string) string {
+// jsBootstrap runs the plugin source, then dispatches the named tool and prints its result. tool,
+// args and the call's context (its settings and granted profile) are embedded as JSON literals the
+// host marshalled.
+func jsBootstrap(toolName, args string, cc Context) string {
 	name, _ := json.Marshal(toolName)
 	argsLit := string(rawArgs(args))
+	ctxLit, err := json.Marshal(cc)
+	if err != nil {
+		ctxLit = []byte(`{"settings":{},"profile":{}}`)
+	}
 	// Top-level await so a rejection (e.g. a denied action) fails the run instead of a swallowed
 	// unhandled rejection.
 	return "\n;await (async () => {\n" +
 		"  const __args = " + argsLit + ";\n" +
-		"  const __out = await globalThis.plugin.tools[" + string(name) + "](__args);\n" +
+		"  const __ctx = " + string(ctxLit) + ";\n" +
+		"  const __out = await globalThis.plugin.tools[" + string(name) + "](__args, __ctx);\n" +
 		"  print(typeof __out === \"string\" ? __out : JSON.stringify(__out));\n" +
 		"})();\n"
 }

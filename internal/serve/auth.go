@@ -6,14 +6,16 @@ import (
 	"errors"
 	"time"
 
-	"github.com/efuturetoday/nocturn/internal/workspace"
+	"github.com/efuturetoday/nocturn/internal/mcp"
+	"github.com/efuturetoday/nocturn/internal/view"
 )
 
 // This file is the app-driven half of MCP OAuth. The daemon runs the whole spec flow (discovery,
-// dynamic registration, token exchange, storage) in workspace.MCPAuth; the companion app only opens a
+// dynamic registration, token exchange, storage) in mcp.Auth; the companion app only opens a
 // consent URL in the external system browser and relays back the single-use, PKCE-bound authorization
 // code. The token is minted, held, and refreshed here and NEVER travels to the app, the model, or the
 // guest — the app catches the deep-link redirect to appRedirect and lifts code+state from its query.
+// Once the code is exchanged the workspace reloads, so the server connects with its new token.
 
 // appRedirect is the fixed redirect the companion app registers and returns on. It is a custom-scheme
 // deep link (RFC 8252 native-app redirect): the consent page opens in the SYSTEM browser — so the
@@ -37,7 +39,7 @@ var errVaultLocked = errors.New("vault locked — unlock it on the daemon to con
 // watch for. The client lifts code+state from the deep-link redirect and returns them as auth.callback
 // with the same id.
 type AuthOpen struct {
-	Type           string `json:"type"`
+	Type           string `json:"type" tstype:"'auth.open'"`
 	ID             string `json:"id"`
 	Server         string `json:"server"`
 	URL            string `json:"url"`
@@ -48,7 +50,7 @@ type AuthOpen struct {
 // its AuthOpen by id once a session exists; a failure during auth.begin (before an id is minted)
 // carries only the server, so the client clears that server's in-flight state either way.
 type AuthDone struct {
-	Type   string `json:"type"`
+	Type   string `json:"type" tstype:"'auth.done'"`
 	ID     string `json:"id,omitempty"`
 	Server string `json:"server,omitempty"`
 	OK     bool   `json:"ok"`
@@ -57,30 +59,30 @@ type AuthDone struct {
 
 // AuthAccounts lists the workspace's connectable MCP accounts and whether each is already connected.
 type AuthAccounts struct {
-	Type     string              `json:"type"`
-	Ws       string              `json:"ws"`
-	Accounts []workspace.Account `json:"accounts"`
+	Type     string         `json:"type" tstype:"'auth.accounts'"`
+	Ws       string         `json:"ws"`
+	Accounts []view.Account `json:"accounts"`
 }
 
 // ── client → server ──────────────────────────────────────────────────────────
 
-// AuthList requests the connectable-accounts listing for a workspace.
-type AuthList struct {
-	Cmd string `json:"cmd"`
+// AuthListCmd requests the connectable-accounts listing for a workspace.
+type AuthListCmd struct {
+	Cmd string `json:"cmd" tstype:"'auth.list'"`
 	Ws  string `json:"ws"`
 }
 
-// AuthBegin starts connecting an account: the discover-mode MCP server by name, with optional scopes.
-type AuthBegin struct {
-	Cmd    string   `json:"cmd"`
+// AuthBeginCmd starts connecting an account: the discover-mode MCP server by name, with optional scopes.
+type AuthBeginCmd struct {
+	Cmd    string   `json:"cmd" tstype:"'auth.begin'"`
 	Ws     string   `json:"ws"`
 	Server string   `json:"server"`
 	Scopes []string `json:"scopes,omitempty"`
 }
 
-// AuthCallback relays the intercepted authorization code back to finish a session begun by AuthBegin.
-type AuthCallback struct {
-	Cmd   string `json:"cmd"`
+// AuthCallbackCmd relays the intercepted authorization code back to finish a session begun by AuthBeginCmd.
+type AuthCallbackCmd struct {
+	Cmd   string `json:"cmd" tstype:"'auth.callback'"`
 	Ws    string `json:"ws"`
 	ID    string `json:"id"`
 	Code  string `json:"code"`
@@ -94,7 +96,7 @@ type AuthCallback struct {
 func (c *conn) auth(ctx context.Context, cmd string, data []byte) {
 	switch cmd {
 	case "auth.list":
-		var m AuthList
+		var m AuthListCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad auth.list")
 			return
@@ -103,10 +105,10 @@ func (c *conn) auth(ctx context.Context, cmd string, data []byte) {
 		if !ok {
 			return
 		}
-		c.send(ctx, AuthAccounts{Type: "auth.accounts", Ws: m.Ws, Accounts: acc.List()})
+		c.send(ctx, authAccounts(m.Ws, view.Accounts(acc.List())))
 
 	case "auth.begin":
-		var m AuthBegin
+		var m AuthBeginCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad auth.begin")
 			return
@@ -129,9 +131,13 @@ func (c *conn) auth(ctx context.Context, cmd string, data []byte) {
 		}()
 
 	case "auth.callback":
-		var m AuthCallback
+		var m AuthCallbackCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad auth.callback")
+			return
+		}
+		w, ok := c.workspace(ctx, m.Ws)
+		if !ok {
 			return
 		}
 		acc, ok := c.accounts(ctx, m.Ws)
@@ -146,6 +152,7 @@ func (c *conn) auth(ctx context.Context, cmd string, data []byte) {
 				return
 			}
 			c.send(ctx, AuthDone{Type: "auth.done", ID: m.ID, OK: true})
+			c.signedIn(w)
 		}()
 
 	default:
@@ -153,9 +160,27 @@ func (c *conn) auth(ctx context.Context, cmd string, data []byte) {
 	}
 }
 
+// signedIn makes a token just stored take effect: the token sources are wired by a discovery pass,
+// so until the workspace reloads the server is still "needs auth" and its tools are missing. The
+// reload runs every server's handshake, so this runs off the read loop (auth.callback's goroutine),
+// and what it found is broadcast to every device, as an MCP change is.
+func (c *conn) signedIn(w extensions) {
+	if err := w.Reload(); err != nil {
+		c.log.Error("reloading the workspace after a sign-in", "ws", w.Name(), "err", err)
+		return
+	}
+	c.hub.broadcast(mcpList(w))
+}
+
+// authAccounts renders a workspace's connectable accounts for the wire. A workspace with none sends
+// null, as mcp.Auth.List leaves it.
+func authAccounts(ws string, accounts []view.Account) AuthAccounts {
+	return AuthAccounts{Type: "auth.accounts", Ws: ws, Accounts: accounts}
+}
+
 // accounts resolves a workspace and its MCP OAuth orchestrator, writing an error and returning false
 // if the workspace is unknown or its vault is locked (no orchestrator).
-func (c *conn) accounts(ctx context.Context, ws string) (*workspace.MCPAuth, bool) {
+func (c *conn) accounts(ctx context.Context, ws string) (*mcp.Auth, bool) {
 	w, ok := c.workspace(ctx, ws)
 	if !ok {
 		return nil, false

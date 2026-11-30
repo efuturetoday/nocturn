@@ -1,11 +1,11 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { ConnectionService } from './connection.service';
 import { WorkspaceService } from './workspace.service';
-import type { GrantInfo } from '../protocol/nocturn-protocol';
+import type { Grant } from '../protocol/nocturn-protocol';
 
 /**
- * GrantService mirrors the ACTIVE workspace's standing approvals — the permissions the gate no
- * longer asks about.
+ * GrantService mirrors the ACTIVE workspace's chat rules — the rules of the permission tree's chat
+ * columns, what a chat may do without asking again.
  *
  * Every other control-plane service answers "what is this workspace made of". This one answers what
  * it may DO without asking again, which is where authority quietly accumulates: the gate asks on a
@@ -20,18 +20,21 @@ export class GrantService {
   private readonly conn = inject(ConnectionService);
   private readonly workspaces = inject(WorkspaceService);
 
-  private readonly _grants = signal<GrantInfo[]>([]);
-  /** The active workspace's standing approvals, sorted by the daemon (kind, then target). */
+  private readonly _grants = signal<Grant[]>([]);
+  /** The active workspace's chat rules, sorted by the daemon (node, target, then chat). */
   readonly grants = this._grants.asReadonly();
 
-  /** The ones written down, which are the ones that outlive a restart — and accumulate. */
-  readonly durableCount = computed(() => this._grants().filter((g) => g.durable).length);
+  /** The ones without an expiry, which are the ones that accumulate. */
+  readonly durableCount = computed(() => this._grants().filter((g) => !g.until).length);
 
   constructor() {
     this.conn.onEvent((e) => {
-      if (e.type !== 'grant.list') return;
+      if (e.type !== 'grant.list' && e.type !== 'permission.changed') return;
       if (e.ws !== this.workspaces.active()) return;
-      this._grants.set(e.items);
+      // The grants are the tree's chat columns: an edit of the tree (a timed grant ended on the
+      // Permissions page) changes them, and the daemon only says that the tree changed.
+      if (e.type === 'permission.changed') this.list(e.ws);
+      else this._grants.set(e.items);
     });
 
     // Clear first: a permission from the previous workspace shown against this one is a wrong
@@ -52,9 +55,9 @@ export class GrantService {
   }
 
   /** Take one back. The next action of that shape asks again. */
-  forget(kind: string, target: string): void {
+  forget(g: Grant): void {
     const ws = this.workspaces.active();
     if (!ws) return;
-    this.conn.send({ cmd: 'grant.forget', ws, kind, target });
+    this.conn.send({ cmd: 'grant.forget', ws, node: g.node, target: g.target, chat: g.chat });
   }
 }

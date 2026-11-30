@@ -1,6 +1,12 @@
 package mail
 
 import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"strings"
 	"testing"
 )
@@ -160,7 +166,9 @@ func TestPlainTextLimitSpansEveryPart(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("Content-Type: multipart/mixed; boundary=xx\n\n")
 	for range 20 {
-		b.WriteString("--xx\nContent-Type: text/plain; charset=utf-8\n\n" + strings.Repeat("b", 500) + "\n")
+		b.WriteString("--xx\nContent-Type: text/plain; charset=utf-8\n\n")
+		b.WriteString(strings.Repeat("b", 500))
+		b.WriteString("\n")
 	}
 	b.WriteString("--xx--\n")
 	got, err := plainText(crlf(b.String()), 1000)
@@ -208,5 +216,183 @@ func TestPlainTextZeroLimit(t *testing.T) {
 	}
 	if got != "" {
 		t.Errorf("got %q, want empty", got)
+	}
+}
+
+// plainText is the body walkParts gathers, for the tests above.
+func plainText(raw []byte, limit int) (string, error) {
+	text, _, err := walkParts(raw, limit, "", nil)
+	return text, err
+}
+
+// withFiles is a message with a text body, a PDF its sender marked as an attachment, an inline
+// picture that carries a file name, and an HTML alternative that is no attachment.
+var withFiles = crlf(`From: chef@firma.de
+To: ich@firma.de
+Subject: Rechnung
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=utf-8
+
+Anbei die Rechnung.
+--alt
+Content-Type: text/html; charset=utf-8
+
+<p>Anbei die Rechnung.</p>
+--alt--
+--outer
+Content-Type: application/pdf; name="rechnung.pdf"
+Content-Disposition: attachment; filename*=UTF-8''Rechnung%20M%C3%A4rz.pdf
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQgZmFrZQ==
+--outer
+Content-Type: image/png; name="logo.png"
+Content-Disposition: inline
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgo=
+--outer--
+`)
+
+// TestWalkPartsListsAttachments: the body is the plain part, and every file is listed with its
+// decoded name, its type and its decoded size; the HTML alternative is not a file.
+func TestWalkPartsListsAttachments(t *testing.T) {
+	text, atts, err := walkParts(withFiles, 1000, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "Anbei die Rechnung.") || strings.Contains(text, "<p>") {
+		t.Errorf("text = %q", text)
+	}
+	want := []Received{
+		{ID: "1", Name: "Rechnung März.pdf", MIME: "application/pdf", Size: 13},
+		{ID: "2", Name: "logo.png", MIME: "image/png", Size: 8},
+	}
+	if len(atts) != len(want) {
+		t.Fatalf("attachments = %+v, want %+v", atts, want)
+	}
+	for i := range want {
+		if atts[i] != want[i] {
+			t.Errorf("attachment %d = %+v, want %+v", i, atts[i], want[i])
+		}
+	}
+}
+
+// TestWalkPartsOpensOne: asked for one ID, the walk hands that attachment's decoded bytes over.
+func TestWalkPartsOpensOne(t *testing.T) {
+	var got []byte
+	_, _, err := walkParts(withFiles, 0, "1", func(r io.Reader) (err error) {
+		got, err = io.ReadAll(r)
+		return err
+	})
+	if err != nil || string(got) != "%PDF-1.4 fake" {
+		t.Errorf("opened %q, %v", got, err)
+	}
+}
+
+// scriptedIMAP answers one client with raw as the message of every UID: just enough IMAP for the
+// save tool's one fetch.
+func scriptedIMAP(t *testing.T, conn net.Conn, raw []byte) {
+	t.Helper()
+	defer conn.Close()
+	w := bufio.NewWriter(conn)
+	send := func(s string) { _, _ = w.WriteString(s + "\r\n"); _ = w.Flush() }
+	send("* OK [CAPABILITY IMAP4rev2] ready")
+	r := bufio.NewReader(conn)
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		tag, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+		cmd, _, _ := strings.Cut(rest, " ")
+		switch strings.ToUpper(cmd) {
+		case "SELECT", "EXAMINE":
+			send("* 1 EXISTS")
+			send(tag + " OK [READ-ONLY] done")
+		case "UID":
+			_, _ = fmt.Fprintf(w, "* 1 FETCH (UID 7 BODY[] {%d}\r\n", len(raw))
+			_, _ = w.Write(raw)
+			_, _ = w.WriteString(")\r\n")
+			_ = w.Flush()
+			send(tag + " OK done")
+		case "LOGOUT":
+			send("* BYE")
+			send(tag + " OK done")
+			return
+		default:
+			send(tag + " OK done")
+		}
+	}
+}
+
+// savingFiles records what the save tool writes and refuses a path that exists.
+type savingFiles struct {
+	fakeFiles
+	saved map[string][]byte
+}
+
+func (f *savingFiles) Save(_ context.Context, p string, data []byte) error {
+	if _, ok := f.saved[p]; ok {
+		return errors.New(p + " exists already")
+	}
+	f.saved[p] = data
+	return nil
+}
+
+// TestSaveToolWritesTheAttachment: the attachment is fetched, typed by its bytes and written where
+// asked, or under mail/ by its safe name; an attachment the message lacks is not found.
+func TestSaveToolWritesTheAttachment(t *testing.T) {
+	m, _, _, ctx := harness(t, true)
+	files := &savingFiles{saved: map[string][]byte{}}
+	m.files = files
+	m.dial = func(ctx context.Context, _ Account, _ string) (*Client, error) {
+		client, server := net.Pipe()
+		go scriptedIMAP(t, server, withFiles)
+		return NewClient(ctx, client, "ich@firma.de", "geheim")
+	}
+	t.Cleanup(m.Close)
+	out, err := m.saveTool(ctx, `{"message":7,"attachment":"1"}`)
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if string(files.saved["mail/Rechnung März.pdf"]) != "%PDF-1.4 fake" || !strings.Contains(out, `"type":"application/pdf"`) {
+		t.Errorf("saved %v, result %s", files.saved, out)
+	}
+	if _, err := m.saveTool(ctx, `{"message":7,"attachment":"2","path":"bilder/logo.png"}`); err != nil || files.saved["bilder/logo.png"] == nil {
+		t.Errorf("save to a path: %v", err)
+	}
+	if _, err := m.saveTool(ctx, `{"message":7,"attachment":"1"}`); err == nil {
+		t.Error("a second save wrote over the first")
+	}
+	if _, err := m.saveTool(ctx, `{"message":7,"attachment":"9"}`); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an attachment the message lacks: %v", err)
+	}
+	if _, err := m.saveTool(ctx, `{"message":7,"attachment":"1","path":"../out.pdf"}`); err == nil {
+		t.Error("a path outside the workspace was taken")
+	}
+}
+
+// TestReadListsAttachments: mail_read names each attachment with an id the save tool takes.
+func TestReadListsAttachments(t *testing.T) {
+	m, _, _, ctx := harness(t, true)
+	m.dial = func(ctx context.Context, _ Account, _ string) (*Client, error) {
+		client, server := net.Pipe()
+		go scriptedIMAP(t, server, withFiles)
+		return NewClient(ctx, client, "ich@firma.de", "geheim")
+	}
+	t.Cleanup(m.Close)
+	out, err := m.read(ctx, `{"uid":7}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"attachments":[{"id":"1","name":"Rechnung März.pdf","size":13,"type":"application/pdf"}`) {
+		t.Errorf("read = %s", out)
 	}
 }

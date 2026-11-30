@@ -89,6 +89,26 @@ func TestInjectMatching_StoreResolver_ManualCredMissing_ErrNotFound(t *testing.T
 	if !errors.Is(err, secret.ErrNotFound) {
 		t.Fatalf("missing store credential: got %v, want ErrNotFound", err)
 	}
+	ce, ok := errors.AsType[*secret.CredentialError](err)
+	if !ok || ce.Secret != "api" || ce.Host != "api.example.com" {
+		t.Fatalf("missing store credential: got %#v, want a CredentialError naming api for api.example.com", err)
+	}
+}
+
+// A resolver's failure names the credential too, and keeps the resolver's own error reachable: a
+// caller tells "nobody signed in" from "the token endpoint is down" by what is wrapped, not the text.
+func TestInjectMatching_ResolverError_NamesTheCredential(t *testing.T) {
+	refused := errors.New("refresh refused")
+	in := secret.NewInjector(secret.NewStore(), secret.Binding{
+		Secret: "api", Host: "api.example.com", Header: "Authorization",
+	})
+	in.SetResolver("api", errResolver{err: refused})
+
+	_, err := in.InjectMatching(context.Background(), &secret.Request{Method: "GET"}, "api.example.com")
+	ce, ok := errors.AsType[*secret.CredentialError](err)
+	if !ok || ce.Secret != "api" || !errors.Is(err, refused) || errors.Is(err, secret.ErrNotFound) {
+		t.Fatalf("got %v, want a CredentialError for api wrapping the resolver's error", err)
+	}
 }
 
 func TestInjectMatching_OwnerScoping_NoCrossPluginBleed(t *testing.T) {
@@ -222,5 +242,26 @@ func TestInjectMatching_MultipleMatches_AllStamped(t *testing.T) {
 	}
 	if len(injected) != 2 {
 		t.Fatalf("injected = %v, want 2 names", injected)
+	}
+}
+
+// A query credential is set on the URL: every pair under its name is replaced, the others are kept as
+// the caller wrote them, and no header is touched.
+func TestInjectMatching_QueryCredential(t *testing.T) {
+	store := secret.NewStore()
+	store.Set("key", []byte("k&y=1"))
+	in := secret.NewInjector(store, secret.Binding{Secret: "key", Host: "api.example.com", Query: "apikey"})
+	for raw, want := range map[string]string{
+		"https://api.example.com/x":                              "https://api.example.com/x?apikey=k%26y%3D1",
+		"https://api.example.com/x?apikey=demo&q=a+b&apikey=two": "https://api.example.com/x?q=a+b&apikey=k%26y%3D1",
+		"https://api.example.com/x?lat=1.5&lng=2#frag":           "https://api.example.com/x?lat=1.5&lng=2&apikey=k%26y%3D1#frag",
+	} {
+		req := &secret.Request{Method: "GET", URL: raw}
+		if _, err := in.InjectMatching(context.Background(), req, "api.example.com"); err != nil {
+			t.Fatalf("InjectMatching: %v", err)
+		}
+		if req.URL != want || len(req.Headers) != 0 {
+			t.Errorf("%s -> %s (headers %v), want %s", raw, req.URL, req.Headers, want)
+		}
 	}
 }

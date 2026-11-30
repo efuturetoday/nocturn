@@ -56,10 +56,10 @@ func TestASkillsCredentialReachesTheModelsHTTPTool(t *testing.T) {
 	t.Cleanup(w.Close)
 
 	id := chat.NewID()
-	w.Chats().Submit(id, "read the API")
+	w.Chats().User().Submit(id, agentkit.Input{Text: "read the API"})
 	var out string
 	if !eventually(func() bool {
-		msgs, _ := w.Chats().Transcript(id)
+		msgs, _ := w.Chats().User().Transcript(id)
 		if len(msgs) < 2 {
 			return false
 		}
@@ -173,4 +173,33 @@ var _ gate.Approver = (*alwaysYes)(nil)
 
 func (alwaysYes) Ask(context.Context, gate.Action, gate.Recall, []gate.Grant) (bool, gate.Grant, gate.Recall, error) {
 	return true, gate.Grant{}, gate.RecallNever, nil
+}
+
+// An MCP server installed from the catalog with "auth":"oauth" and nobody signed in yet is a server
+// that needs a sign-in, not one that failed: its declared credential has no token, the connection
+// sends nothing without it, and the status says what to do instead of the injector's error.
+func TestAnOAuthServerNobodySignedInToNeedsAuth(t *testing.T) {
+	dir := t.TempDir()
+	ext := filepath.Join(dir, "extensions", "notion")
+	if err := os.MkdirAll(ext, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A host that resolves nowhere: had a request been sent, the status would be a network failure.
+	if err := os.WriteFile(filepath.Join(ext, "mcp.json"), []byte(`{"url":"https://mcp.notion.invalid/mcp","auth":"oauth"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := workspace.Host{LLM: &callOnceLLM{}, Master: testMaster(t), Log: slog.New(slog.DiscardHandler)}
+	w, err := workspace.Open(h, "test", dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(w.Close)
+
+	servers := w.Inventory().MCP
+	if len(servers) != 1 {
+		t.Fatalf("servers = %+v, want notion alone", servers)
+	}
+	if st := servers[0]; st.State != workspace.MCPNeedsAuth || st.Note != "run: nocturn auth notion" {
+		t.Fatalf("notion = %+v, want needs auth with what to run", st)
+	}
 }

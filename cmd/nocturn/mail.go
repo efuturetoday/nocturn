@@ -11,8 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/efuturetoday/nocturn/internal/mail"
-	"github.com/efuturetoday/nocturn/internal/secret"
+	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
 // `nocturn mail` is the one path that writes a mailbox into a workspace, and it earns its existence
@@ -80,10 +79,6 @@ func cmdMailSetup(args []string) int {
 }
 
 func runMailSetup(wsName, user, from, imapAddr, smtpAddr string) error {
-	wsDir := filepath.Join(wsRoot, wsName)
-	if _, err := os.Stat(wsDir); err != nil {
-		return fmt.Errorf("no workspace %q at %s", wsName, wsDir)
-	}
 	master, err := openMaster()
 	if err != nil {
 		return fmt.Errorf("unlock vault: %w", err)
@@ -95,59 +90,15 @@ func runMailSetup(wsName, user, from, imapAddr, smtpAddr string) error {
 	if err != nil {
 		return err
 	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), mailSetupTimeout)
 	defer cancel()
-
-	// Discovery fills only what was not given: a household that knows its servers must never have
-	// them overridden by a guess.
-	if imapAddr == "" || smtpAddr == "" {
-		discoveredIMAP, discoveredSMTP := mail.Discover(ctx, user)
-		if imapAddr == "" {
-			imapAddr = discoveredIMAP
-		}
-		if smtpAddr == "" {
-			smtpAddr = discoveredSMTP
-		}
-		fmt.Printf("servers: imap %s · smtp %s\n", imapAddr, smtpAddr)
-	}
-	if imapAddr == "" || smtpAddr == "" {
-		return errors.New("could not work out the servers — pass --imap and --smtp")
-	}
-	if from == "" {
-		from = user
-	}
-	acct := mail.Account{IMAPAddr: imapAddr, SMTPAddr: smtpAddr, User: user, From: from}
-
-	// The same password for both halves, which is what a mailbox normally is. Where a provider wants
-	// separate ones, the second is set afterwards with `nocturn secret set`.
-	if err := mail.Verify(ctx, acct, password, password); err != nil {
-		// Nothing is written on a failed check. A half-configured mailbox fails later, somewhere
-		// else, in a transcript nobody reads.
-		return err
-	}
-
-	// The mailbox gets its own folder in the workspace, with its own shard beside the account file:
-	// the passwords then belong to the mailbox and go when it goes, instead of sitting in the
-	// workspace vault under a name nothing connects to anything.
-	dir := filepath.Join(wsDir, mail.Dir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	shard, err := secret.OpenShard(master, wsDir, wsName, mail.Dir)
+	acct, err := workspace.SetupMail(ctx, master, filepath.Join(wsRoot, wsName), wsName,
+		workspace.MailSetup{User: user, From: from, IMAP: imapAddr, SMTP: smtpAddr}, []byte(password))
 	if err != nil {
-		return fmt.Errorf("open the mailbox's credentials: %w", err)
-	}
-	if err := shard.Set(mail.Owner+"/"+mail.CredentialIMAP, []byte(password)); err != nil {
-		return fmt.Errorf("store the mailbox password: %w", err)
-	}
-	if err := shard.Set(mail.Owner+"/"+mail.CredentialSMTP, []byte(password)); err != nil {
-		return fmt.Errorf("store the submission password: %w", err)
-	}
-	if err := mail.SaveAccount(filepath.Join(dir, mail.ConfigFile), acct); err != nil {
 		return err
 	}
-	fmt.Printf("mailbox %s configured in workspace %q — restart the daemon or run `nocturn reload` to pick it up\n", user, wsName)
+	fmt.Printf("servers: imap %s · smtp %s\n", acct.IMAPAddr, acct.SMTPAddr)
+	fmt.Printf("mailbox %s configured in workspace %q — a running daemon has its tools after `nocturn reload -w %s`\n", user, wsName, wsName)
 	return nil
 }
 
@@ -166,38 +117,15 @@ func cmdMailCheck(args []string) int {
 }
 
 func runMailCheck(wsName string) error {
-	wsDir := filepath.Join(wsRoot, wsName)
-	acct, ok, err := mail.LoadAccount(filepath.Join(wsDir, mail.Dir, mail.ConfigFile))
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return fmt.Errorf("workspace %q has no mailbox — run `nocturn mail setup --user <address> -w %s`", wsName, wsName)
-	}
 	master, err := openMaster()
 	if err != nil || master == nil {
 		return errors.New("set NOCTURN_MASTER_PASSPHRASE to read the mailbox's credentials")
 	}
-	shard, err := secret.OpenShard(master, wsDir, wsName, mail.Dir)
-	if err != nil {
-		return err
-	}
-	password, ok := shard.Get(mail.Owner + "/" + mail.CredentialIMAP)
-	if !ok {
-		return fmt.Errorf("no password stored for %s — run `nocturn mail setup`", acct.User)
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), mailSetupTimeout)
 	defer cancel()
-
-	c, err := mail.Dial(ctx, acct, string(password))
+	acct, headers, err := workspace.CheckMail(ctx, master, filepath.Join(wsRoot, wsName), wsName)
 	if err != nil {
-		return err
-	}
-	defer c.Close()
-	headers, err := c.List(ctx, "INBOX", 1)
-	if err != nil {
-		return err
+		return fmt.Errorf("%w — run `nocturn mail setup --user <address> -w %s`", err, wsName)
 	}
 	fmt.Printf("%s at %s: ok\n", acct.User, acct.IMAPAddr)
 	if len(headers) == 0 {

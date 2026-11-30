@@ -7,21 +7,24 @@
 package tools
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/internal/egress"
 	"github.com/efuturetoday/nocturn/internal/script"
 	"github.com/efuturetoday/nocturn/internal/secret"
 )
 
-// Config carries the per-workspace wiring the base tools need. Every field may be zero: a nil Secrets
-// or Scanner disables credential injection or leak-scanning, an empty Root drops the file tools.
+// Config carries the per-workspace wiring the base tools need. Scanner is required (Base fails
+// without it: nothing leaves unscanned). The rest may be zero: a nil Secrets injects no credentials,
+// an empty Root drops the file tools.
 type Config struct {
 	Secrets  *secret.Injector // host-owned credential jar the network tool injects from
+	Named    egress.Secrets   // secrets a call names by alias ("as"); nil = naming one is refused
 	Scanner  *secret.Scanner  // bidirectional secret leak scanner
 	Root     string           // workspace root; file tools are confined here (empty = no file tools)
 	Notifier Notifier         // out-of-band user notification; nil = no notify tool
-	Waker    *Waker           // self-continuation scheduler; nil = no wake tool (caller Binds it to the chat manager)
 	Logger   *slog.Logger     // effect-trace (http request / path-escape); nil = silent. gate/scanner log their own events.
 }
 
@@ -37,7 +40,14 @@ func Base(cfg Config) ([]agentkit.Tool, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	net := New(cfg.Secrets, cfg.Scanner)
+	var opts []egress.Option
+	if cfg.Named != nil {
+		opts = append(opts, egress.WithSecrets(cfg.Named))
+	}
+	net, err := New(cfg.Secrets, cfg.Scanner, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("net tools: %w", err)
+	}
 	net.SetLogger(log)
 	netTools, err := net.Tools()
 	if err != nil {
@@ -61,13 +71,6 @@ func Base(cfg Config) ([]agentkit.Tool, error) {
 			return nil, err
 		}
 		out = append(out, notifyTool)
-	}
-	if cfg.Waker != nil {
-		wakeTool, err := cfg.Waker.Tool()
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, wakeTool)
 	}
 	return out, nil
 }

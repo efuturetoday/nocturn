@@ -21,14 +21,14 @@ import (
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
-// Error is the one cross-domain event: a control-level failure.
-type Error struct {
-	Type string `json:"type"` // always "error"
+// ErrorEvent is the one cross-domain event: a control-level failure.
+type ErrorEvent struct {
+	Type string `json:"type" tstype:"'error'"` // always "error"
 	Text string `json:"text"`
 }
 
-// newError builds an Error event with the discriminator set.
-func newError(text string) Error { return Error{Type: "error", Text: text} }
+// newError builds an ErrorEvent with the discriminator set.
+func newError(text string) ErrorEvent { return ErrorEvent{Type: "error", Text: text} }
 
 // badRequest logs a CLIENT-fault (Warn) and returns the reason to the client — a malformed or
 // unroutable command. Previously these vanished: the client saw the error, the operator saw nothing.
@@ -37,7 +37,7 @@ func (c *conn) badRequest(ctx context.Context, text string) {
 	c.send(ctx, newError(text))
 }
 
-// failed logs a SERVER-fault (Error, with the underlying cause) and returns a reason to the client —
+// failed logs a SERVER-fault (ErrorEvent, with the underlying cause) and returns a reason to the client —
 // an operation the server owns (transcript/list load) failed. The client gets the message; the
 // operator gets the wrapped cause.
 func (c *conn) failed(ctx context.Context, what string, err error) {
@@ -60,6 +60,9 @@ type conn struct {
 	broker *hitl.Broker
 	hub    *hub
 	device string // which device this connection is, for addressed delivery. Identity, not session state.
+	// name is what the household calls the device ("hallway"), for an approval its spoken session
+	// raises to say which room asked. A label, never an identity.
+	name string
 	// seq orders this connection against the device's others, assigned by the hub on add. It is how
 	// the voice path tells a reconnect's winner from the loser still timing out.
 	seq uint64
@@ -68,6 +71,9 @@ type conn struct {
 	// can is what this connection's device class may do, resolved once at accept so no command has
 	// to re-interpret a class. See capability.go.
 	can capabilities
+	// private says what this connection carries can be read only by its two ends: TLS, or a peer on
+	// this machine (transport.go). Resolved once at accept; only a secret source's credentials ask.
+	private bool
 
 	// capture is nil unless NOCTURN_VOICE_CAPTURE armed it. It writes uplink audio to WAV so a
 	// voice can be enrolled through the device it will be recognised through.
@@ -84,10 +90,19 @@ type conn struct {
 	// is open — or stays nil when nothing here can recognise anybody.
 	listen *listener
 
-	// Two queues, one writer, control first. Audio is a steady twenty-five to fifty frames a second
-	// where JSON is small and bursty, and the drop-when-full policy that suits the second ruins the
-	// first: a chat event would be lost because audio filled the buffer. Separating them keeps the
-	// loss where it is harmless — a dropped audio frame is a click, a dropped event is missing state.
+	// Three queues, one writer, in this order of priority.
+	//
+	// session carries what is addressed to this device about its own spoken session or recording
+	// (hub.address): its state, the interrupt, capture.start and capture.stop. It is never shared, so
+	// a burst of chat tokens cannot take its room, and it never drops: a message that finds it full
+	// closes the connection (deliver).
+	//
+	// control carries the household's broadcasts and the replies to this connection's own commands.
+	// A broadcast that finds it full is dropped and recovered by the next resync.
+	//
+	// audio is a steady twenty-five to fifty frames a second where JSON is small and bursty, and the
+	// drop-when-full policy that suits broadcasts would ruin speech; it waits instead (sendAudio).
+	session chan any
 	control chan any
 	audio   chan []byte
 	// closed releases anyone waiting to queue audio when this connection goes away. Without it a
@@ -101,15 +116,16 @@ func newConn(
 	devices *auth.Store,
 	broker *hitl.Broker,
 	hub *hub,
-	device string,
+	dev auth.Device,
 	can capabilities,
 	embedder *speaker.Embedder,
 	lib *library.Store,
 	log *slog.Logger,
 ) *conn {
 	return &conn{
-		ws: ws, spaces: spaces, devices: devices, broker: broker, hub: hub, device: device, can: can,
+		ws: ws, spaces: spaces, devices: devices, broker: broker, hub: hub, device: dev.ID, name: dev.Name, can: can,
 		embedder: embedder, library: lib, log: log,
+		session: make(chan any, sessionQueue),
 		control: make(chan any, 64),
 		// Four frames — 80 ms. Short on purpose, and it is a latency budget rather than a buffer: this
 		// queue sits AHEAD of the device's own, so everything in it is speech a barge-in can no longer
@@ -119,6 +135,11 @@ func newConn(
 		closed: make(chan struct{}),
 	}
 }
+
+// sessionQueue is how many messages about its own session a device may have outstanding. A session
+// sends a handful a turn — a state, an interrupt, a line or a tool when the device shows them — so a
+// full queue is not a burst, it is a writer that has stopped writing.
+const sessionQueue = 32
 
 // heartbeat is how often a connection is asked whether its device is still there, and how long an
 // answer may take. It belongs to the daemon rather than the package so a test can run a fast one
@@ -174,8 +195,8 @@ func (c *conn) heartbeat(ctx context.Context) {
 }
 
 // workspace resolves a workspace by name, writing an error and returning false if unknown.
-func (c *conn) workspace(ctx context.Context, name string) (*workspace.Workspace, bool) {
-	w, ok := c.spaces.Get(name)
+func (c *conn) workspace(ctx context.Context, name string) (space, bool) {
+	w, ok := lookup(c.spaces, name)
 	if !ok {
 		c.badRequest(ctx, "unknown workspace: "+name)
 	}
@@ -222,34 +243,52 @@ func (c *conn) serve(ctx context.Context) {
 // writer serializes every outbound message onto the socket. coder/websocket forbids concurrent
 // writes, so this is the only goroutine that touches the write side.
 //
-// Control is drained before audio, always: an approval or a chat event waiting behind a second of
-// buffered speech would arrive too late to matter, while audio delayed by a JSON frame is
-// imperceptible.
+// The session's own messages go first, then the rest of the JSON, then audio, always: an interrupt
+// or a state waiting behind chat tokens would describe a moment already past, an approval or a chat
+// event waiting behind a second of buffered speech would arrive too late to matter, while audio
+// delayed by a JSON frame is imperceptible.
 func (c *conn) writer(ctx context.Context) {
 	for {
+		var ok bool
 		select {
 		case <-ctx.Done():
 			return
-		case msg := <-c.control:
-			if !c.writeJSON(ctx, msg) {
-				return
-			}
+		case msg := <-c.session:
+			ok = c.writeJSON(ctx, msg)
 		default:
 			select {
 			case <-ctx.Done():
 				return
+			case msg := <-c.session:
+				ok = c.writeJSON(ctx, msg)
 			case msg := <-c.control:
-				if !c.writeJSON(ctx, msg) {
+				ok = c.writeJSON(ctx, msg)
+			default:
+				select {
+				case <-ctx.Done():
 					return
-				}
-			case pcm := <-c.audio:
-				if err := c.ws.Write(ctx, websocket.MessageBinary, pcm); err != nil {
-					c.log.Debug("ws audio write ended", "err", err)
-					return
+				case msg := <-c.session:
+					ok = c.writeJSON(ctx, msg)
+				case msg := <-c.control:
+					ok = c.writeJSON(ctx, msg)
+				case pcm := <-c.audio:
+					ok = c.writeAudio(ctx, pcm)
 				}
 			}
 		}
+		if !ok {
+			return
+		}
 	}
+}
+
+// writeAudio reports whether the writer should keep going.
+func (c *conn) writeAudio(ctx context.Context, pcm []byte) bool {
+	if err := c.ws.Write(ctx, websocket.MessageBinary, pcm); err != nil {
+		c.log.Debug("ws audio write ended", "err", err)
+		return false
+	}
+	return true
 }
 
 // writeJSON reports whether the writer should keep going.
@@ -291,6 +330,26 @@ func (c *conn) dropAudio() int {
 	}
 }
 
+// deliver queues a message about this device's own session, without blocking and without dropping it.
+//
+// Neither of the usual answers fits. Dropping, as a broadcast does, would leave a satellite showing
+// "listening" through an approval or playing speech it was told to throw away — state that no resync
+// ever repairs, because a session has none. Waiting would move the stall into whoever is sending:
+// the voice session's event loop, the same goroutine that carries the next interrupt. And the queue
+// is this device's alone, so it is full only when the writer has stopped writing — a socket that is
+// not draining. That device cannot keep up with its own conversation, and closing the connection
+// says so: it reconnects, the session ends with its last connection (endVoice), and what it shows
+// is true again.
+func (c *conn) deliver(msg any) {
+	select {
+	case c.session <- msg:
+	default:
+		c.log.Warn("the device is not taking its own session's messages — closing its connection",
+			"queued", len(c.session))
+		_ = c.ws.CloseNow()
+	}
+}
+
 // trySend enqueues a message without blocking, dropping it if the buffer is full — for broadcast
 // hints (chat activity) a congested client can miss and recover from on its next resync.
 func (c *conn) trySend(msg any) {
@@ -312,7 +371,8 @@ func (c *conn) send(ctx context.Context, msg any) {
 	}
 }
 
-// dispatch routes a raw command by the domain of its "cmd" (domain.action).
+// dispatch routes a raw command by the domain of its "cmd" (domain.action), once the connection's
+// class may use that domain at all.
 func (c *conn) dispatch(ctx context.Context, data []byte) {
 	var env struct {
 		Cmd string `json:"cmd"`
@@ -321,43 +381,72 @@ func (c *conn) dispatch(ctx context.Context, data []byte) {
 		c.badRequest(ctx, "bad command")
 		return
 	}
-	domain, _, _ := strings.Cut(env.Cmd, ".")
-	switch domain {
-	case "chat":
-		c.chat(ctx, env.Cmd, data)
-	case "join":
-		c.join(ctx, env.Cmd)
-	case "device":
-		c.deviceCmd(ctx, env.Cmd, data)
-	case "approval":
-		c.approval(ctx, env.Cmd, data)
-	case "presence":
-		c.presence(ctx, env.Cmd, data)
-	case "workspace":
-		c.workspaceCmd(ctx, env.Cmd, data)
-	case "skill":
-		c.skillCmd(ctx, env.Cmd, data)
-	case "mcp":
-		c.mcpCmd(ctx, env.Cmd, data)
-	case "plugin":
-		c.pluginCmd(ctx, env.Cmd, data)
-	case "grant":
-		c.grantCmd(ctx, env.Cmd, data)
-	case "library":
-		c.libraryCmd(ctx, env.Cmd, data)
-	case "reminder":
-		c.reminder(ctx, env.Cmd, data)
-	case "agent":
-		c.agentCmd(ctx, env.Cmd, data)
-	case "auth":
-		c.auth(ctx, env.Cmd, data)
-	case "voice":
-		c.voice(ctx, env.Cmd, data)
-	case "capture":
-		c.captureCmd(ctx, env.Cmd, data)
-	default:
+	name, _, _ := strings.Cut(env.Cmd, ".")
+	d, ok := domains[name]
+	if !ok {
 		c.badRequest(ctx, "unknown domain: "+env.Cmd)
+		return
 	}
+	if !c.can.covers(d.needs) {
+		c.badRequest(ctx, "this device may not use "+name+": "+env.Cmd)
+		return
+	}
+	d.handle(c, ctx, env.Cmd, data)
+}
+
+// domain is one domain of commands: its handler, and what a connection's class must hold before any
+// of its commands reaches that handler.
+//
+// needs is the floor, not the whole rule. A domain whose commands differ in what they take — reading
+// a list against changing it — checks the rest itself (c.can.manage, c.can.enrol); what needs says is
+// that a class without it gets nothing of the domain, not even its reads.
+type domain struct {
+	handle func(c *conn, ctx context.Context, cmd string, data []byte)
+	needs  capabilities
+}
+
+// The floors the domains below share.
+var (
+	needsChat  = capabilities{chat: true}
+	needsSpeak = capabilities{speak: true}
+	needsEnrol = capabilities{enrol: true}
+)
+
+// domains routes a command to its domain by the part of cmd before the first dot. Each handler
+// validates its own payload.
+//
+// Everything a surface does takes chat, and that is what fences an appliance in: its bearer sits in a
+// board's flash, so whoever lifts it must find that it opens a spoken session in that room and
+// nothing else — not the typed assistant, not a chat, not one of the household's lists.
+var domains = map[string]domain{
+	"chat":         {handle: (*conn).chat, needs: needsChat},
+	"model":        {handle: (*conn).modelCmd, needs: needsChat},
+	"join":         {handle: func(c *conn, ctx context.Context, cmd string, _ []byte) { c.join(ctx, cmd) }, needs: needsEnrol},
+	"device":       {handle: (*conn).deviceCmd, needs: needsEnrol},
+	"approval":     {handle: (*conn).approval, needs: needsChat},
+	"presence":     {handle: (*conn).presence, needs: needsChat},
+	"workspace":    {handle: (*conn).workspaceCmd, needs: needsChat},
+	"skill":        {handle: (*conn).skillCmd, needs: needsChat},
+	"mcp":          {handle: (*conn).mcpCmd, needs: needsChat},
+	"plugin":       {handle: (*conn).pluginCmd, needs: needsChat},
+	"grant":        {handle: (*conn).grantCmd, needs: needsChat},
+	"sshhost":      {handle: (*conn).sshHostCmd, needs: needsChat},
+	"secretsource": {handle: (*conn).secretSourceCmd, needs: needsChat},
+	"secret":       {handle: (*conn).secretCmd, needs: needsChat},
+	"mail":         {handle: (*conn).mailCmd, needs: needsChat},
+	"permission":   {handle: (*conn).permissionCmd, needs: needsChat},
+	"notification": {handle: (*conn).notificationCmd, needs: needsChat},
+	"library":      {handle: (*conn).libraryCmd, needs: needsChat},
+	"work":         {handle: (*conn).workCmd, needs: needsChat},
+	"widget":       {handle: (*conn).widgetCmd, needs: needsChat},
+	"profile":      {handle: (*conn).profileCmd, needs: needsChat},
+	"agent":        {handle: (*conn).agentCmd, needs: needsChat},
+	"auth":         {handle: (*conn).auth, needs: needsChat},
+	"voice":        {handle: (*conn).voice, needs: needsSpeak},
+	// Recording a room is not something an appliance may ask of another appliance: a speaker in the
+	// hallway switching on the microphone in the bedroom is exactly the shape this refuses. The floor
+	// is the CALLER's class, and the refusal says nothing about which devices exist.
+	"capture": {handle: (*conn).captureCmd, needs: capabilities{captureAudio: true}},
 }
 
 // errText renders an error for the wire, "" when nil.

@@ -88,7 +88,8 @@ func (s *fakeServer) serve(conn net.Conn) {
 	defer conn.Close()
 	w := bufio.NewWriter(conn)
 	send := func(format string) {
-		w.WriteString(format + "\r\n")
+		w.WriteString(format)
+		w.WriteString("\r\n")
 		w.Flush()
 	}
 	send("* OK [CAPABILITY IMAP4rev2] nocturn test server ready")
@@ -153,7 +154,8 @@ func (s *fakeServer) serve(conn net.Conn) {
 			send(`* 3 FETCH (UID 103 FLAGS () ENVELOPE ` +
 				envelope("Wed, 12 Aug 2026 09:00:00 +0200", "neuestes", "chef@firma.de", "ich@firma.de") +
 				` BODY[] {` + strconv.Itoa(len(body)) + `}`)
-			w.WriteString(body + ")\r\n")
+			w.WriteString(body)
+			w.WriteString(")\r\n")
 			w.Flush()
 			send(tag + " OK FETCH completed")
 		case "LOGOUT":

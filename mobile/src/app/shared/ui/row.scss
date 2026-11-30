@@ -1,0 +1,135 @@
+:host {
+  --n-row-min-height: var(--n-size-row);
+  --n-row-rule: var(--n-rule);
+  --n-row-name: var(--n-type-name);
+  --n-row-sub-color: var(--n-text-faint);
+  --n-row-kind-width: 40px;
+  --n-row-kind-color: var(--n-text-muted);
+  --n-row-indent: 24px;
+  --n-row-guide-color: var(--n-rule-strong);
+  --n-row-pressed: var(--n-fill);
+  --n-row-hover: var(--n-hover);
+  --n-row-chev-color: var(--n-text-faint);
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--n-row-min-height);
+  /* A row runs edge to edge: it reaches out over its container's gutter and takes the gutter back as
+     its padding, so a row is the target and lights when pressed across the whole width while its
+     text stays on the gutter. Its hairline stays on the gutter too, the width of a head's or a log
+     line's rule: a 1px line drawn over the transparent bottom border, inset by the bleed on both
+     sides. A container without a gutter sets --n-row-bleed to 0 (it is read, not declared, here so
+     that a container's value reaches the row). */
+  margin-inline: calc(-1 * var(--n-row-bleed, var(--n-gutter)));
+  padding: 7px var(--n-row-bleed, var(--n-gutter));
+  border-bottom: var(--n-line) solid transparent;
+  background: linear-gradient(var(--n-row-rule), var(--n-row-rule)) center bottom /
+    calc(100% - 2 * var(--n-row-bleed, var(--n-gutter))) var(--n-line) no-repeat border-box;
+  color: var(--n-text);
+}
+:host(.tree) {
+  --n-row-min-height: var(--n-size-row-tree);
+
+  padding-inline-start: calc(var(--n-row-bleed, var(--n-gutter)) + var(--n-row-indent));
+}
+:host(.interactive) {
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* Under a resting pointer (a desktop) the row takes the quieter hover fill over the same area. Only
+   the colour: the image is the hairline. */
+@media (hover: hover) and (pointer: fine) {
+  :host(.interactive:hover) {
+    background-color: var(--n-row-hover);
+  }
+}
+/* Pressed: the row lights at once, as a key does (fill), and lets go over the short duration; after
+   the hover, so a press over a hovered row still lights. */
+:host(.interactive:active) {
+  background-color: var(--n-row-pressed);
+  transition: none;
+}
+.guide {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  width: 14px;
+  font: var(--n-type-log);
+  color: var(--n-row-guide-color);
+}
+.kind {
+  flex: none;
+  align-self: flex-start;
+  width: var(--n-row-kind-width);
+  padding-top: 3px;
+  color: var(--n-row-kind-color);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+}
+/* An action row: the + stands in the kind column on the label's middle, in the label's ink. */
+:host(.action) .kind {
+  align-self: center;
+  display: flex;
+  padding-top: 0;
+  color: var(--n-text);
+}
+.main {
+  flex: 1;
+  min-width: 0;
+}
+/* A name takes two lines before it is cut (a long chat or item title stays readable); a third is
+   cut with an ellipsis. */
+.name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: var(--n-row-name);
+}
+.name.mono {
+  font: var(--n-type-id);
+}
+:host(.action) .name {
+  font: var(--n-type-btn);
+  line-height: 20px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.sub {
+  font: var(--n-type-sub);
+  color: var(--n-row-sub-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sub.wrap {
+  white-space: normal;
+}
+.sub.mono {
+  font: var(--n-type-value);
+}
+.end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--n-gap);
+  font: var(--n-type-value);
+  color: var(--n-text-muted);
+  white-space: nowrap;
+}
+.end:empty {
+  display: none;
+}
+/* A row that opens a page: one quiet glyph after the end, no tile and no colour. */
+.chev {
+  flex: none;
+  margin-inline-start: -2px;
+  font: var(--n-type-log);
+  font-size: 15px;
+  color: var(--n-row-chev-color);
+}

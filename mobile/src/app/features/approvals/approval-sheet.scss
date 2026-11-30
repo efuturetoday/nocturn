@@ -1,0 +1,158 @@
+:host {
+  display: block;
+}
+/* The head: the question is the headline, Later a plain word at its right on its first line. */
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--n-space-4);
+  padding-top: var(--n-space-5);
+}
+.question {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: var(--n-type-title);
+  letter-spacing: var(--n-track-title);
+}
+/* Drawn as an underlined word, as the strip's Connect is; the target reaches 44px around it. */
+.later {
+  position: relative;
+  flex: none;
+  margin-top: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: var(--n-type-sub);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.later::before {
+  content: '';
+  position: absolute;
+  inset: 50% -12px auto;
+  height: 44px;
+  transform: translateY(-50%);
+}
+/* A word answers in ink, under a resting pointer (a desktop) as when pressed. */
+@media (hover: hover) and (pointer: fine) {
+  .later:hover {
+    color: var(--n-text);
+  }
+}
+.later:active {
+  color: var(--n-text);
+}
+/* One quiet line under it: the ask LED, who asks, where in the queue, and the keys that page. */
+.who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.who n-led {
+  margin-inline-end: 2px;
+}
+.holder {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sep,
+.count {
+  flex: none;
+  white-space: nowrap;
+}
+/* The pager's glyphs end on the gutter: each 44px key reaches 12px past its 20px glyph. */
+.pager {
+  display: flex;
+  flex: none;
+  margin-inline: auto -12px;
+}
+.pager [n-key] {
+  color: var(--n-text-muted);
+}
+.facts {
+  display: block;
+}
+.request {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--n-space-3);
+}
+.args {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.command,
+.fingerprint {
+  font: var(--n-type-value);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.args.all {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Drawn as an underlined cap word; the target reaches 44px around it. */
+.more {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: var(--n-type-cap);
+  line-height: 20px;
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.more::before {
+  content: '';
+  position: absolute;
+  inset: -12px -12px;
+}
+.cap {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.remember-head {
+  margin: var(--n-space-4) 0 var(--n-space-1);
+}
+.reach {
+  display: block;
+  margin-top: var(--n-space-2);
+}
+.where,
+.offline {
+  margin: 7px 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.offline {
+  margin-top: var(--n-space-4);
+}
+.answer {
+  margin-top: var(--n-space-5);
+}
+@media (hover: hover) and (pointer: fine) {
+  .more:hover {
+    color: var(--n-text);
+  }
+}

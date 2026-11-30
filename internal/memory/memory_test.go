@@ -81,7 +81,7 @@ func (a *approver) Ask(_ context.Context, act gate.Action, _ gate.Recall, sugges
 // gated installs gate machinery that asks appr for every memory action, mirroring the policy an
 // unattended agent run uses. RecallNever keeps every call reaching the approver so a test can count.
 func gated(appr gate.Approver) context.Context {
-	p := gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+	p := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 		if a.Kind == memory.Kind {
 			return gate.AskWith(gate.RecallNever)
 		}
@@ -444,28 +444,6 @@ func TestWrite_UnattendedIsDeniedClosed(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "people")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("an unattended write touched the disk")
-	}
-}
-
-// TestWrite_SuggestsDirectoryWidening: the human gets one widening beyond the exact path, and never
-// one at the root — a root grant would not be a step, it would be the whole store.
-func TestWrite_SuggestsDirectoryWidening(t *testing.T) {
-	_, tls := newStore(t, nil)
-
-	nested := &approver{approve: true}
-	if _, err := tls["memory_write"].Call(gated(nested), writeArgs(t, "people/lina.md", "s", "x")); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if len(nested.suggest) != 1 || nested.suggest[0].Target != "people/*" || nested.suggest[0].Kind != memory.Kind {
-		t.Fatalf("suggestions = %+v, want one {memory, people/*}", nested.suggest)
-	}
-
-	root := &approver{approve: true}
-	if _, err := tls["memory_write"].Call(gated(root), writeArgs(t, "note.md", "s", "x")); err != nil {
-		t.Fatalf("write at root: %v", err)
-	}
-	if len(root.suggest) != 0 {
-		t.Fatalf("root suggestions = %+v, want none", root.suggest)
 	}
 }
 

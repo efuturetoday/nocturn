@@ -1,0 +1,36 @@
+/* At the column's right edge (the text's: the gutter inside n-page-body's box, which stops at the
+   measure and centres), a step above the composer; while the keyboard is up the composer rides it
+   (styles.scss), and the key rides with the same lift. Hidden it fades and lets taps through. */
+:host {
+  --n-scroll-end-gap: var(--n-space-4);
+  --n-scroll-end-lift: max(0px, var(--n-kb-height, 0px) - var(--n-safe-bottom));
+
+  position: absolute;
+  right: calc(max(0px, (100% - var(--n-measure)) / 2) + var(--n-gutter));
+  bottom: calc(var(--n-scroll-end-gap) + var(--n-scroll-end-lift));
+  opacity: 0;
+  transform: translateY(var(--n-space-2));
+  pointer-events: none;
+  transition:
+    opacity var(--n-dur-fast) linear,
+    transform var(--n-dur-fast) linear;
+}
+:host(.shown) {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.key {
+  --n-key-bg: var(--n-surface);
+}
+/* Something new: the LED in the key's top right corner, inside its outline. */
+.new {
+  position: absolute;
+  top: var(--n-space-1);
+  right: var(--n-space-1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :host {
+    transition: none;
+  }
+}

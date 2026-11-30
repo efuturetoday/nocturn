@@ -1,18 +1,20 @@
 package voice_test
 
 import (
+	"context"
 	"log/slog"
 	"testing"
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/turnctx"
 	"github.com/efuturetoday/nocturn/internal/voice"
 )
 
 // managed builds a Manager over a driver whose live sessions the test scripts.
 func managed(t *testing.T, sess *fakeSession) *voice.Manager {
 	t.Helper()
-	d := voice.New(&fakeLive{sess: sess}, toolset(t), allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil)
 	m := voice.NewManager(d, slog.New(slog.DiscardHandler))
 	t.Cleanup(m.CloseAll)
 	return m
@@ -44,7 +46,7 @@ func TestManager_RunsUntilStopped(t *testing.T) {
 	m := managed(t, sess)
 	ended, done := ending()
 
-	m.Start("hallway", dev, nil, nil, ended)
+	m.Start(t.Context(), "hallway", dev, nil, nil, ended)
 
 	// Audio proves the session is really running, not merely registered.
 	sess.push(agentkit.LiveAudio{PCM: []byte{0x01}})
@@ -68,7 +70,7 @@ func TestManager_StopWaitsForTheSessionToUnwind(t *testing.T) {
 	m := managed(t, sess)
 	ended, done := ending()
 
-	m.Start("hallway", dev, nil, nil, ended)
+	m.Start(t.Context(), "hallway", dev, nil, nil, ended)
 	sess.push(agentkit.LiveAudio{PCM: []byte{0x01}})
 	<-dev.played
 
@@ -85,17 +87,17 @@ func TestManager_StopWaitsForTheSessionToUnwind(t *testing.T) {
 func TestManager_StartReplacesARunningSession(t *testing.T) {
 	first := newSession()
 	dev := newSink()
-	d := voice.New(&fakeLive{sess: first}, toolset(t), allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: first}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil)
 	m := voice.NewManager(d, slog.New(slog.DiscardHandler))
 	t.Cleanup(m.CloseAll)
 
 	ended, done := ending()
-	m.Start("hallway", dev, nil, nil, ended)
+	m.Start(t.Context(), "hallway", dev, nil, nil, ended)
 	first.push(agentkit.LiveAudio{PCM: []byte{0x01}})
 	<-dev.played
 
 	// The second Start must have ended the first before it returns.
-	m.Start("hallway", dev, nil, nil, ended)
+	m.Start(t.Context(), "hallway", dev, nil, nil, ended)
 	select {
 	case <-done:
 	default:
@@ -117,8 +119,8 @@ func TestManager_DevicesAreIndependent(t *testing.T) {
 	mKitchen := managed(t, kitchen)
 	ended, _ := ending()
 
-	mHall.Start("hallway", hallSink, nil, nil, ended)
-	mKitchen.Start("kitchen", kitchenSink, nil, nil, ended)
+	mHall.Start(t.Context(), "hallway", hallSink, nil, nil, ended)
+	mKitchen.Start(t.Context(), "kitchen", kitchenSink, nil, nil, ended)
 
 	hall.push(agentkit.LiveAudio{PCM: []byte{0xAA}})
 	if got := <-hallSink.played; got[0] != 0xAA {
@@ -147,7 +149,7 @@ func TestManager_ClosedManagerStartsNothing(t *testing.T) {
 	m := managed(t, sess)
 	m.CloseAll()
 
-	m.Start("hallway", dev, nil, nil, nil)
+	m.Start(t.Context(), "hallway", dev, nil, nil, nil)
 	if m.Active("hallway") {
 		t.Error("a closed manager started a session")
 	}
@@ -158,7 +160,7 @@ func TestManager_CloseAllEndsEverything(t *testing.T) {
 	m := managed(t, sess)
 	ended, done := ending()
 
-	m.Start("hallway", dev, nil, nil, ended)
+	m.Start(t.Context(), "hallway", dev, nil, nil, ended)
 	sess.push(agentkit.LiveAudio{PCM: []byte{0x01}})
 	<-dev.played
 
@@ -180,7 +182,7 @@ func TestManager_ReportsTheTranscript(t *testing.T) {
 	m := managed(t, sess)
 	ended, done := ending()
 
-	m.Start("hallway", dev, nil, nil, ended)
+	m.Start(t.Context(), "hallway", dev, nil, nil, ended)
 	sess.push(agentkit.LiveUserText{Text: "what time is it"})
 	sess.push(agentkit.LiveTurnDone{})
 	// Wait for the turn to be committed before stopping, so the transcript is not raced.
@@ -199,7 +201,7 @@ func TestManager_ReportsTheTranscript(t *testing.T) {
 func TestManager_FeedReachesTheRunningSession(t *testing.T) {
 	sess, out := newSession(), newSink()
 	m := managed(t, sess)
-	m.Start("hallway", out, nil, nil, nil)
+	m.Start(t.Context(), "hallway", out, nil, nil, nil)
 
 	m.Feed("hallway", []byte{0x11, 0x22})
 	if got := <-sess.audio; got[0] != 0x11 || got[1] != 0x22 {
@@ -224,20 +226,69 @@ func TestManager_StoppingLeavesTheSinkUsable(t *testing.T) {
 	first, out := newSession(), newSink()
 	m := managed(t, first)
 
-	m.Start("hallway", out, nil, nil, nil)
+	m.Start(t.Context(), "hallway", out, nil, nil, nil)
 	first.push(agentkit.LiveAudio{PCM: []byte{0x01}})
 	<-out.played
 	m.Stop("hallway")
 
 	// Same sink, second conversation.
 	second := newSession()
-	d := voice.New(&fakeLive{sess: second}, toolset(t), allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: second}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil)
 	m2 := voice.NewManager(d, slog.New(slog.DiscardHandler))
 	t.Cleanup(m2.CloseAll)
 
-	m2.Start("hallway", out, nil, nil, nil)
+	m2.Start(t.Context(), "hallway", out, nil, nil, nil)
 	second.push(agentkit.LiveAudio{PCM: []byte{0x02}})
 	if got := <-out.played; got[0] != 0x02 {
 		t.Errorf("second session played %v", got)
 	}
+}
+
+// A device that stopped its speaker over somebody talking reaches its running conversation: what is
+// still on its way is dropped, and the rest of the reply it cut is never sent.
+func TestManager_BargeCutsTheReplyItInterrupted(t *testing.T) {
+	sess, out := newSession(), newSink()
+	m := managed(t, sess)
+	m.Start(t.Context(), "hallway", out, nil, nil, nil)
+
+	sess.push(agentkit.LiveAudio{PCM: []byte{0x01}})
+	<-out.played
+	m.Barge("hallway")
+	<-out.interrupts
+
+	sess.push(agentkit.LiveAudio{PCM: []byte{0x02}}) // the rest of the reply that was cut
+	sess.push(agentkit.LiveTurnDone{})
+	sess.push(agentkit.LiveAudio{PCM: []byte{0x03}}) // the next reply
+	if got := <-out.played; got[0] != 0x03 {
+		t.Errorf("played %v after the barge, want only the next reply", got)
+	}
+	m.Stop("hallway")
+}
+
+// A barge from a device with no conversation is about nothing.
+func TestManager_BargeWithoutASessionIsHarmless(t *testing.T) {
+	managed(t, newSession()).Barge("hallway") // must not panic or block
+}
+
+// What the caller stamps on the ctx it starts a session with reaches every call the session makes —
+// the device's name, so an approval can say which room asked — while the session outlives that ctx.
+func TestManager_CallsCarryTheStartingContextsValues(t *testing.T) {
+	sess := newSession()
+	where := tool("where", func(ctx context.Context, _ string) (string, error) { return turnctx.Device(ctx), nil })
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t, where)), allow(), gate.NewMemGrants(), nil)
+	m := voice.NewManager(d, slog.New(slog.DiscardHandler))
+	t.Cleanup(m.CloseAll)
+
+	started, cancel := context.WithCancel(turnctx.WithDevice(t.Context(), "kitchen"))
+	m.Start(started, "kitchen", newSink(), nil, nil, nil)
+	cancel() // the connection that asked going away does not end the session
+
+	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "where", Args: "{}"})
+	if got := <-sess.results; got.Result != "kitchen" {
+		t.Errorf("the call ran under device %q, want kitchen", got.Result)
+	}
+	if !m.Active("kitchen") {
+		t.Error("the session ended with the context it was started from")
+	}
+	m.Stop("kitchen")
 }

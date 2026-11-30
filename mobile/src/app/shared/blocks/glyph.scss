@@ -1,0 +1,49 @@
+/* A glyph: Lucide's line in ink at 1.5px, square; as a key (an ambience to show again) bare, with a
+   44px target round it, quieter under a pointer. */
+:host {
+  --n-glyph-color: var(--n-text);
+  --n-glyph-led: var(--n-ask);
+
+  display: inline-flex;
+  flex: none;
+  color: var(--n-glyph-color);
+}
+.still,
+.again {
+  display: inline-flex;
+}
+svg {
+  display: block;
+}
+.led {
+  stroke: none;
+}
+.led.ask {
+  fill: var(--n-glyph-led);
+}
+.again {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: var(--n-radius);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.again::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.again:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .again:hover {
+    color: var(--n-text-muted);
+  }
+}
+.again:active {
+  color: var(--n-text-muted);
+}

@@ -187,11 +187,13 @@ func TestLibraryInstall_CarriesNoContent(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 
-	allowed := map[string]bool{"Cmd": true, "Ws": true, "Kind": true, "ID": true}
+	// Templates names, by id, the hash of each template request the review showed: a choice among what
+	// the daemon computes from the entry it fetched itself, which accepts nothing it does not match.
+	allowed := map[string]bool{"Cmd": true, "Ws": true, "Kind": true, "ID": true, "Templates": true}
 	var found bool
 	ast.Inspect(f, func(n ast.Node) bool {
 		ts, ok := n.(*ast.TypeSpec)
-		if !ok || ts.Name.Name != "LibraryInstall" {
+		if !ok || ts.Name.Name != "LibraryInstallCmd" {
 			return true
 		}
 		st, ok := ts.Type.(*ast.StructType)
@@ -202,7 +204,7 @@ func TestLibraryInstall_CarriesNoContent(t *testing.T) {
 		for _, fld := range st.Fields.List {
 			for _, name := range fld.Names {
 				if !allowed[name.Name] {
-					t.Errorf("LibraryInstall carries %q — an install command must name an entry, never supply one",
+					t.Errorf("LibraryInstallCmd carries %q — an install command must name an entry, never supply one",
 						name.Name)
 				}
 			}
@@ -210,6 +212,6 @@ func TestLibraryInstall_CarriesNoContent(t *testing.T) {
 		return false
 	})
 	if !found {
-		t.Fatal("LibraryInstall not found — did the type move? The rule moves with it.")
+		t.Fatal("LibraryInstallCmd not found — did the type move? The rule moves with it.")
 	}
 }

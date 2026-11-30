@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nocturn for Android</title>
+<!--
+  The one address that always reaches the newest Android app: the README's QR code and link point
+  here. The APK is attached to the newest `mobile-v*` release (release.yml, "APK Release"), which is
+  never GitHub's "latest" (that is the daemon's), so this page asks GitHub's API for the newest
+  mobile release and sends the browser to its APK. Without an answer it shows the releases page.
+-->
+<style>
+  body { margin: 0; padding: 32px 16px; font: 16px/1.5 Helvetica, Arial, sans-serif; color: #0f071c; background: #ffffff; }
+  main { max-width: 32rem; margin: 0 auto; }
+  a { color: inherit; }
+  @media (prefers-color-scheme: dark) { body { color: #f2eff7; background: #0f071c; } }
+</style>
+</head>
+<body>
+<main>
+<p id="say">Finding the newest nocturn APK…</p>
+<p><a id="all" href="https://github.com/efuturetoday/nocturn/releases?q=mobile&amp;expanded=true">All mobile releases on GitHub</a></p>
+</main>
+<script>
+(async () => {
+  const say = document.getElementById('say');
+  try {
+    const res = await fetch('https://api.github.com/repos/efuturetoday/nocturn/releases?per_page=30', {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    // Newest first, as GitHub lists them: the first published mobile release with an APK.
+    for (const r of await res.json()) {
+      if (r.draft || r.prerelease || !String(r.tag_name).startsWith('mobile-v')) continue;
+      const apk = (r.assets || []).find((a) => a.name.endsWith('.apk'));
+      if (!apk) continue;
+      say.textContent = 'Downloading ' + apk.name + '…';
+      const link = document.createElement('a');
+      link.href = r.html_url;
+      link.textContent = 'What is new in ' + r.tag_name;
+      document.getElementById('all').replaceWith(link);
+      location.replace(apk.browser_download_url);
+      return;
+    }
+    throw new Error('no mobile release with an APK');
+  } catch {
+    say.textContent = 'GitHub did not answer. Take the APK of the newest mobile release:';
+  }
+})();
+</script>
+</body>
+</html>

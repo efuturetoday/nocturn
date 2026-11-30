@@ -1,0 +1,70 @@
+:host {
+  display: inline-flex;
+  min-width: 0;
+}
+n-select {
+  display: block;
+}
+/* A widget's controls are words, not boxes: a picker is a cap line ending in ▾, as a chat's model in
+   its header's sub-line; a key is an underlined cap word, as a section head's link. Each reaches 44px. */
+.pick,
+.key {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.key {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pick:hover:not(:disabled),
+  .key:hover:not(:disabled) {
+    color: var(--n-text-muted);
+  }
+}
+.pick:active,
+.key:active {
+  color: var(--n-text-muted);
+}
+.pick:disabled,
+.key:disabled {
+  color: var(--n-text-faint);
+  cursor: default;
+}
+.pick:focus-visible,
+.key:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+.what {
+  color: var(--n-text-muted);
+}
+/* A place's name is an identifier: Mono, in its own case. */
+.chosen {
+  font: var(--n-type-log);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.caret {
+  color: var(--n-text-muted);
+}
+/* A destructive key is the app's small destructive key: danger text in a danger outline. */
+.key.destructive {
+  min-height: 32px;
+  padding: 0 10px;
+  border: var(--n-line) solid var(--n-danger);
+  border-radius: var(--n-radius);
+  color: var(--n-danger);
+  text-decoration: none;
+}

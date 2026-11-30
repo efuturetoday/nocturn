@@ -5,9 +5,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/efuturetoday/nocturn/internal/secret"
+	"github.com/efuturetoday/nocturn/internal/view"
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
@@ -70,4 +72,19 @@ func TestAuth_UnknownAction_Errors(t *testing.T) {
 	c := testConn()
 	c.auth(context.Background(), "auth.frobnicate", []byte(`{"cmd":"auth.frobnicate"}`))
 	recvError(t, c, "unknown action")
+}
+
+// A discover-mode server nobody has signed in to goes out as "needs auth", the state the app offers
+// its sign-in for, never as a failure carrying the injector's error about a missing secret.
+func TestAuth_ServerNobodySignedInTo_ListsAsNeedsAuth(t *testing.T) {
+	c := connWith(openUnlockedWorkspace(t))
+	c.mcpCmd(context.Background(), "mcp.list", []byte(`{"cmd":"mcp.list","ws":"main"}`))
+
+	list, ok := recv(t, c).(MCPList)
+	if !ok || len(list.Items) != 1 {
+		t.Fatalf("message = %+v, want the list of acme", list)
+	}
+	if got := list.Items[0]; got.State != view.MCPStateNeedsAuth || strings.Contains(got.Note, "not found") {
+		t.Fatalf("acme = %+v, want needs auth", got)
+	}
 }

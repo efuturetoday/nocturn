@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/efuturetoday/nocturn/internal/extension"
 	"github.com/efuturetoday/nocturn/internal/mcp"
 	"github.com/efuturetoday/nocturn/internal/secret"
 	"github.com/efuturetoday/nocturn/internal/secret/oauth"
@@ -35,13 +36,11 @@ func runAuth(ctx context.Context, name, wsName string, scopes []string, clientID
 		return errors.New("set NOCTURN_MASTER_PASSPHRASE to unlock the vault before connecting an account")
 	}
 	wsDir := filepath.Join(wsRoot, wsName)
-	tokens := workspace.NewShardTokens(master, wsDir, wsName, nil)
+	tokens := extension.NewShardTokens(master, wsDir, wsName, nil)
 
 	// A discover-mode MCP server named <name> → the spec discovery flow.
-	for _, srv := range mcp.Discover(filepath.Join(wsDir, "mcp"), nil).All() {
-		if srv.Name == name && srv.OAuthMode() == mcp.AuthDiscover {
-			return authDiscover(ctx, master, wsDir, wsName, name, scopes)
-		}
+	if isDiscoverServer(wsDir, name) {
+		return authDiscover(ctx, master, wsDir, wsName, name, scopes)
 	}
 
 	// Otherwise a manual provider (plugin or mcp oauth block).
@@ -73,13 +72,13 @@ func runAuth(ctx context.Context, name, wsName string, scopes []string, clientID
 	if err != nil {
 		return err
 	}
-	if err := workspace.StoreToken(tokens, p.SecretName, tok); err != nil {
+	if err := oauth.StoreToken(tokens, p.SecretName, tok); err != nil {
 		return fmt.Errorf("store token: %w", err)
 	}
 	// The client goes beside the token, in the same shard, so the daemon can refresh without the
 	// manifest carrying an OAuth client it cannot have. Written AFTER the token: a record without a
 	// token is a provider that looks configured and is not, which is the confusing half of the pair.
-	if err := workspace.StoreOAuthRecord(tokens, p.SecretName, rec); err != nil {
+	if err := oauth.StoreRecord(tokens, p.SecretName, rec); err != nil {
 		return fmt.Errorf("store client: %w", err)
 	}
 	fmt.Printf("connected %q in workspace %q.\n", name, wsName)
@@ -90,24 +89,47 @@ func runAuth(ctx context.Context, name, wsName string, scopes []string, clientID
 	return nil
 }
 
+// noRegistrationHelp is what to do about a server whose authorization server wants a pre-registered
+// OAuth App (GitHub is one such): the discovered endpoints, so the operator only registers an app,
+// gets a client_id, and puts a manual oauth block into the server's mcp.json where the workspace
+// keeps it, in its extensions tree.
+func noRegistrationHelp(wsDir string, nd *mcp.NoDynamicRegistrationError) error {
+	manifest := filepath.Join(wsDir, extension.Dir, nd.Server, mcp.ConfigFile)
+	return fmt.Errorf("%w.\nRegister an OAuth app there, then replace auth:\"oauth\" with this "+
+		"block in %s and your client_id:\n\n  \"oauth\": {\n    \"auth_url\": %q,\n    \"token_url\": %q,\n    \"client_id\": \"<your client id>\",\n    \"scopes\": %v\n  }\n\n(or just use a token: `nocturn secret set %s`)",
+		nd, manifest, nd.AuthURL, nd.TokenURL, nd.Scopes, nd.Server)
+}
+
+// isDiscoverServer reports whether the workspace declares an MCP server called name that authorizes
+// by the spec's discovery (auth: "oauth"). Servers live in the extensions tree like everything else.
+func isDiscoverServer(wsDir, name string) bool {
+	for _, srv := range mcp.Discover(filepath.Join(wsDir, extension.Dir), nil).All() {
+		if srv.Name == name && srv.OAuthMode() == mcp.AuthDiscover {
+			return true
+		}
+	}
+	return false
+}
+
 // nudgeDaemon asks a running daemon to re-read the workspace, so a token stored a second ago is
 // actually usable. Best-effort by design: authorizing an account with no daemon running is a normal
 // thing to do (it is how one is set up before the first start), so a daemon that is not there is not
-// an error — it will read the shard when it opens the workspace.
+// an error — it will read the shard when it opens the workspace. It is found on this machine at the
+// port `serve` listens on by default (NOCTURN_PORT).
 func nudgeDaemon(wsName string) {
-	if code := cmdReload(":8080", wsName); code != 0 {
+	if code := cmdReload(":"+envOr("NOCTURN_PORT", "8080"), wsName); code != 0 {
 		fmt.Println("the daemon did not pick it up; it will on the next start, or run: nocturn reload")
 	}
 }
 
 // authDiscover runs the spec-driven MCP OAuth flow for a discover-mode server through the SAME
-// workspace orchestration the companion app drives (workspace.MCPAuth): Begin does discovery +
+// orchestration the companion app drives (mcp.Auth): Begin does discovery +
 // dynamic registration + the consent URL, the loopback here catches the redirect, and Complete
 // exchanges the code and persists the token + provider record into the server's folder shard. The
 // only CLI-specific parts are binding the loopback and printing the URL; the app supplies its own
 // redirect and relays the code instead.
 func authDiscover(ctx context.Context, master *secret.Master, wsDir, wsName, name string, scopes []string) error {
-	auth := workspace.NewMCPAuth(master, wsDir, wsName)
+	auth := mcp.NewAuth(filepath.Join(wsDir, extension.Dir), extension.NewShardTokens(master, wsDir, wsName, nil))
 
 	// Bind the loopback BEFORE Begin: its redirect URI is what Begin registers with the server.
 	lb, err := oauth.NewLoopback()
@@ -118,14 +140,8 @@ func authDiscover(ctx context.Context, master *secret.Master, wsDir, wsName, nam
 
 	p, err := auth.Begin(ctx, name, scopes, lb.RedirectURL())
 	if err != nil {
-		var nd *workspace.NoDynamicRegistrationError
-		if errors.As(err, &nd) {
-			// The authorization server wants a pre-registered OAuth App (GitHub is one such). Print the
-			// discovered endpoints so the operator only registers an app, gets a client_id, and drops
-			// a manual oauth block into extensions/<name>/mcp.json.
-			return fmt.Errorf("%w.\nRegister an OAuth app there, then replace auth:\"oauth\" with this "+
-				"block in mcp/%s/mcp.json and your client_id:\n\n  \"oauth\": {\n    \"auth_url\": %q,\n    \"token_url\": %q,\n    \"client_id\": \"<your client id>\",\n    \"scopes\": %v\n  }\n\n(or just use a token: `nocturn secret set %s`)",
-				nd, nd.Server, nd.AuthURL, nd.TokenURL, nd.Scopes, nd.Server)
+		if nd, ok := errors.AsType[*mcp.NoDynamicRegistrationError](err); ok {
+			return noRegistrationHelp(wsDir, nd)
 		}
 		return err
 	}
@@ -139,6 +155,7 @@ func authDiscover(ctx context.Context, master *secret.Master, wsDir, wsName, nam
 		return err
 	}
 	fmt.Printf("connected %q in workspace %q — the daemon will inject and refresh its token.\n", name, wsName)
+	nudgeDaemon(wsName)
 	return nil
 }
 
@@ -177,47 +194,18 @@ func readClientSecret(fromStdin bool, clientID string) (string, error) {
 // error message and its guide all say to type exactly that. Matching the owner is what a person means:
 // they name the plugin they installed, not a field inside its manifest.
 func ownedBy(secretName, name string) bool {
-	rest, ok := strings.CutPrefix(secretName, "plugin:")
-	if !ok {
-		return false
-	}
-	owner, _, _ := strings.Cut(rest, "/")
-	return owner == name
+	owner, ok := extension.OwnerOf(secretName)
+	return ok && owner == name
 }
 
-// resolveClient decides which OAuth client this authorization runs with, in one place.
-//
-// Three sources, in the order that matches how a person arrives here. The FLAGS win, because typing
-// one is how somebody replaces a client that was rotated or wrong. Then a client stored by an earlier
-// `nocturn auth` — re-authorizing must not demand the id again. Then the manifest, which is where a
-// plugin for a provider with an ordinary public client carries its own.
-//
-// Nothing left means a refusal with the flag named, and that refusal is the whole reason this
-// function exists: a catalog plugin for Gmail cannot ship a client id (a shared one would need
-// Google's annual third-party security assessment for a restricted scope), so the shipped manifest
-// leaves it empty and the person supplies theirs once.
-func resolveClient(tokens workspace.TokenStore, p workspace.OAuthProvider, clientID, clientSecret string) (workspace.OAuthRecord, error) {
-	rec := workspace.OAuthRecord{
-		AuthURL:      p.AuthURL,
-		TokenURL:     p.TokenURL,
-		ClientID:     p.ClientID,
-		ClientSecret: p.ClientSecret,
-		Scopes:       p.Scopes,
-	}
-	if stored, ok := workspace.LoadOAuthRecord(tokens, p.SecretName); ok && stored.ClientID != "" {
-		rec.ClientID, rec.ClientSecret = stored.ClientID, stored.ClientSecret
-	}
-	if clientID != "" {
-		// The secret follows the id: replacing the client means replacing both, and carrying the old
-		// secret under a new id would authenticate as neither. Passing the SAME id again with no
-		// secret is somebody re-running the command, so what was stored survives.
-		if clientID != rec.ClientID || clientSecret != "" {
-			rec.ClientSecret = clientSecret
-		}
-		rec.ClientID = clientID
-	}
+// resolveClient decides which OAuth client this authorization runs with: the flags, then a client
+// stored by an earlier `nocturn auth`, then the manifest's (oauth.ChooseClient, the same choice the
+// daemon refreshes with). Nothing left is refused with the flag named: a catalog plugin for a
+// provider with restricted scopes cannot ship a client id, so the person supplies theirs once.
+func resolveClient(tokens oauth.TokenStore, p workspace.OAuthProvider, clientID, clientSecret string) (oauth.Record, error) {
+	rec := oauth.ChooseClient(p.Declared(), tokens, p.SecretName, clientID, clientSecret)
 	if rec.ClientID == "" {
-		return workspace.OAuthRecord{}, fmt.Errorf(
+		return oauth.Record{}, fmt.Errorf(
 			"%q ships no OAuth client — register one with the provider and pass it once:\n"+
 				"    nocturn auth %s --client-id <id> [--client-secret <secret>]", p.Name, p.Name)
 	}

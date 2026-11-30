@@ -1,0 +1,16 @@
+:host {
+  display: block;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.links li {
+  padding: var(--n-space-2) 0;
+}
+.links a {
+  font: var(--n-type-value);
+  color: var(--n-text);
+  overflow-wrap: anywhere;
+}

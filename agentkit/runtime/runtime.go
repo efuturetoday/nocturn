@@ -24,17 +24,20 @@ type Runtime struct {
 	policy   gate.Policy
 	grants   gate.Grants
 	approver gate.Approver
+	open     bool // WithoutGate: run with gate.Open machinery
+	filter   agentkit.ResultFilter
 	gateLog  agentkit.Logger   // traces gate decisions; nil = no-op
 	base     []agentkit.Option // default session options
+	ctxFn    []func(context.Context) context.Context
 }
 
 // Option configures a Runtime.
 type Option func(*Runtime)
 
 // WithToolsFunc sets the toolset through a function the session evaluates once per turn, for a
-// consumer whose available tools change while conversations are open. Gating still applies: the set
-// the function returns is wrapped on the way out, so tools that appear later are gated exactly like
-// the ones that were there at the start.
+// consumer whose available tools change while conversations are open. Gating still applies: it
+// rides the session's ctx (gate.With installs the name check as agentkit's CallGuard), so tools that
+// appear later are gated exactly like the ones that were there at the start.
 func WithToolsFunc(fn func() agentkit.ToolSet) Option { return func(r *Runtime) { r.toolsFn = fn } }
 
 // WithSkillsFunc is WithToolsFunc for the skill catalog.
@@ -42,9 +45,9 @@ func WithSkillsFunc(fn func() agentkit.SkillSet) Option {
 	return func(r *Runtime) { r.skillsFn = fn }
 }
 
-// WithTools sets a fixed toolset. When gating is configured (WithGate), the tools are wrapped so each
-// call is gated on its name; a tool that self-checks a runtime target (a host) is unaffected —
-// classify its target axis, not its name, so the wrapper's name check just passes.
+// WithTools sets a fixed toolset. When gating is configured (WithGate), each call is gated on its
+// name; a tool that self-checks a runtime target (a host) is checked on that too — classify its
+// target axis, not its name, so the name check just passes.
 func WithTools(ts agentkit.ToolSet) Option {
 	return WithToolsFunc(func() agentkit.ToolSet { return ts })
 }
@@ -55,15 +58,32 @@ func WithSkills(ss agentkit.SkillSet) Option {
 }
 
 // WithGate installs permission gating: a Policy plus a Grants store (nil = in-memory) and an Approver
-// (nil = unattended, so any Ask is denied). Without it, tools run ungated.
+// (nil = unattended, so any Ask is denied). Without WithGate or WithoutGate no machinery is installed,
+// and every action a tool checks is denied (gate.ErrDeniedUnconfigured).
 func WithGate(policy gate.Policy, grants gate.Grants, approver gate.Approver) Option {
 	return func(r *Runtime) { r.policy, r.grants, r.approver = policy, grants, approver }
 }
+
+// WithoutGate runs the sessions ungated, on purpose: every action a tool checks is allowed
+// (gate.Open). For tests, examples and consumers that gate on their own. WithGate wins over it.
+func WithoutGate() Option { return func(r *Runtime) { r.open = true } }
+
+// WithResultFilter installs f on every session's ctx (agentkit.WithResultFilter): every tool result,
+// in this session and its sub-agents, passes through it before the model sees it.
+func WithResultFilter(f agentkit.ResultFilter) Option { return func(r *Runtime) { r.filter = f } }
 
 // WithGateLogger sets the logger that traces gate decisions (allow/deny/ask/grant). Pass the same
 // logger the sessions use so the lines carry ws/chat/component; nil (the default) traces nothing.
 func WithGateLogger(log agentkit.Logger) Option {
 	return func(r *Runtime) { r.gateLog = log }
+}
+
+// WithContext adds fn to what every session's ctx passes through when the session is built, before
+// the gate is installed on it. A consumer uses it to put on the ctx what its policy reads — who the
+// work is for, say — so every tool call of the session, and of its sub-agents, carries it. Several
+// apply in the order given.
+func WithContext(fn func(context.Context) context.Context) Option {
+	return func(r *Runtime) { r.ctxFn = append(r.ctxFn, fn) }
 }
 
 // WithSession adds default agentkit session options — system prompt, timeout, token limit, tokenizer,
@@ -86,17 +106,12 @@ func New(llm agentkit.LLM, opts ...Option) *Runtime {
 	for _, o := range opts {
 		o(r)
 	}
-	if r.policy != nil {
-		if r.grants == nil {
-			r.grants = gate.NewMemGrants()
-		}
-		// Wrap on the way OUT rather than once here: the set is resolved per turn now, so a tool that
-		// only appears on a later turn has to meet the gate too. Wrapping the function's result is what
-		// makes that true by construction instead of by anyone remembering.
-		if inner := r.toolsFn; inner != nil {
-			r.toolsFn = func() agentkit.ToolSet { return gate.WrapAll(inner()) }
-		}
+	if r.policy != nil && r.grants == nil {
+		r.grants = gate.NewMemGrants()
 	}
+	// Nothing is wrapped here. The name check rides the ctx prepare builds (gate.With installs it as
+	// agentkit's CallGuard), so it holds for whatever set a session ends up with — the runtime's, one
+	// a caller passes as an extra option, or a sub-agent's — instead of only for the set wrapped here.
 	return r
 }
 
@@ -112,12 +127,24 @@ func (r *Runtime) Once(ctx context.Context, input string, opts ...agentkit.Optio
 	return agentkit.Once(r.prepare(ctx), r.llm, input, r.sessionOpts(opts)...)
 }
 
-// prepare installs the gate machinery into ctx (no-op when gating is not configured).
+// prepare installs the gate machinery into ctx: the configured gate, gate.Open for WithoutGate, and
+// nothing otherwise, so a tool's Check fails closed. It applies WithContext's functions first and
+// installs the result filter, if any, too.
 func (r *Runtime) prepare(ctx context.Context) context.Context {
-	if r.policy == nil {
+	for _, fn := range r.ctxFn {
+		ctx = fn(ctx)
+	}
+	if r.filter != nil {
+		ctx = agentkit.WithResultFilter(ctx, r.filter)
+	}
+	switch {
+	case r.policy != nil:
+		ctx = gate.With(ctx, r.policy, r.grants, r.approver)
+	case r.open:
+		ctx = gate.Open(ctx)
+	default:
 		return ctx
 	}
-	ctx = gate.With(ctx, r.policy, r.grants, r.approver)
 	return gate.WithLogger(ctx, r.gateLog)
 }
 

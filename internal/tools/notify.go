@@ -7,29 +7,31 @@ import (
 	"fmt"
 
 	"github.com/efuturetoday/nocturn/agentkit"
-	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/kinds"
 	"github.com/efuturetoday/nocturn/internal/secret"
+	"github.com/efuturetoday/nocturn/internal/turnctx"
 )
 
-// NotifyKind is the gate Kind the notify tool checks. Its Target is the host-owned constant channel
-// "user" — never model-chosen — so a policy can gate "reaching the user" without the model choosing a
-// different destination. Under the base policy notify runs silently (Allowed); the gate is present so
-// a stricter per-agent policy can tighten it to Ask.
+// NotifyKind is the Kind of the notify tool. Its destination is the user, host-owned and never
+// model-chosen, so there is no target to check: whether a holder may reach the user is its cell on
+// the notify node of the permission tree.
 const NotifyKind = "notify"
 
-// notifyChannel is the single, host-owned destination a notify targets. The model supplies the text,
-// never the channel.
-const notifyChannel = "user"
+// NotifySpec registers NotifyKind: reaching the user is what the user asked the assistant for, so it
+// runs free everywhere, spoken sessions included.
+var NotifySpec = kinds.Spec{Kind: NotifyKind, Attended: kinds.Allow, Unattended: kinds.Allow, Voice: true}
 
 // Notification is one proactive message to the user. Kind says which tool produced it (NotifyKind or
-// RemindKind), Ws which workspace it came from, and ChatID the chat or agent run it originated in —
+// reminders.Kind), Ws which workspace it came from, and ChatID the chat or agent run it originated in —
 // together they let a device label it and open the conversation it came out of, instead of receiving
 // an anonymous string. A reminder is rarely an end in itself ("remind me about the meeting" is
 // usually followed by "what was it about"), so landing back in that chat is the useful destination.
 // ChatID is empty when there is nothing to open. The model supplies only Title and Message.
 type Notification struct {
-	Ws      string
-	Kind    string
+	Ws   string
+	Kind string
+	// ItemID is the work item it is about, what a tap opens; empty for a plain notice.
+	ItemID  string
 	ChatID  string
 	Title   string
 	Message string
@@ -75,9 +77,6 @@ func (n notify) send(ctx context.Context, args string) (string, error) {
 	if a.Message == "" {
 		return "", errors.New("missing required field: message")
 	}
-	if err := gate.Check(ctx, gate.Action{Kind: NotifyKind, Target: notifyChannel}, nil); err != nil {
-		return "", err
-	}
 	// Egress: the text leaves the box to the user's device — block a smuggled vault secret before it
 	// goes out.
 	if n.scanner != nil {
@@ -85,9 +84,9 @@ func (n notify) send(ctx context.Context, args string) (string, error) {
 			return "", fmt.Errorf("egress blocked: %w", err)
 		}
 	}
-	// ChatID(ctx) is the chat this turn belongs to — carried so a tap on the push lands back here.
+	// turnctx.ChatID(ctx) is the chat this turn belongs to — carried so a tap on the push lands back here.
 	if err := n.notifier.Notify(ctx, Notification{
-		Kind: NotifyKind, ChatID: ChatID(ctx), Title: a.Title, Message: a.Message,
+		Kind: NotifyKind, ChatID: turnctx.ChatID(ctx), Title: a.Title, Message: a.Message,
 	}); err != nil {
 		return "", fmt.Errorf("notify: %w", err)
 	}

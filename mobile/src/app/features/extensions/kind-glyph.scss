@@ -1,0 +1,19 @@
+:host {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  line-height: 0;
+}
+svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.solid {
+  fill: currentColor;
+  stroke: none;
+}

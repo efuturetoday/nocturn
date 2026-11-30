@@ -10,9 +10,10 @@ import (
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/netgate"
 )
 
-// dns_resolve gates on NetKind with the target host — one host allowlist (and one session grant)
+// dns_resolve gates on netgate.Kind with the target host — one host allowlist (and one session grant)
 // spans fetch, DNS, and ping alike. DNS is an exfiltration channel whatever the record type (a lookup
 // to an attacker's nameserver leaks whatever is encoded in the name), so an unknown host escalates to
 // the same human approval as a fetch. It is a read: a lookup observes, it never mutates. The record
@@ -20,7 +21,7 @@ import (
 // parameter, never part of the gated action.
 
 func (n *Net) resolveTool() (agentkit.Tool, error) {
-	return agentkit.NewTool("dns_resolve",
+	t, err := agentkit.NewTool("dns_resolve",
 		"Resolve a hostname's DNS records. Returns a JSON object {host, type, records}.",
 		n.resolve,
 		agentkit.WithSchema(agentkit.Object(
@@ -29,6 +30,10 @@ func (n *Net) resolveTool() (agentkit.Tool, error) {
 				WithEnum("A", "AAAA", "IP", "MX", "TXT", "CNAME", "NS", "PTR", "SRV")),
 		).Require("host")),
 	)
+	if err != nil {
+		return nil, err
+	}
+	return gate.WithReadOnly(gate.WithTargets(t, "/host")), nil
 }
 
 func (n *Net) resolve(ctx context.Context, args string) (string, error) {
@@ -43,24 +48,20 @@ func (n *Net) resolve(ctx context.Context, args string) (string, error) {
 		return "", errors.New("missing required field: host")
 	}
 	typ := normalizeRecordType(a.Type)
-	if err := gate.Check(ctx, gate.Action{Kind: NetKind, Target: a.Host}, HostMatch, NetSuggestions(a.Host)...); err != nil {
+	if err := gate.Check(ctx, gate.Action{Kind: netgate.Kind, Target: a.Host}); err != nil {
 		return "", err
 	}
 	// Egress: the queried NAME is the exfiltration surface. Ingress: records (TXT above all) are
 	// attacker-controllable inbound text, so redact any echoed vault secret before it reaches the model.
-	if n.scanner != nil {
-		if err := n.scanner.ScanEgress(a.Host, ""); err != nil {
-			return "", fmt.Errorf("egress blocked: %w", err)
-		}
+	if err := n.scanner.ScanEgress(a.Host, ""); err != nil {
+		return "", fmt.Errorf("egress blocked: %w", err)
 	}
 	records, err := lookupRecords(ctx, typ, a.Host)
 	if err != nil {
 		return "", err
 	}
-	if n.scanner != nil {
-		for i := range records {
-			records[i] = string(n.scanner.RedactIngress([]byte(records[i])))
-		}
+	for i := range records {
+		records[i] = string(n.scanner.RedactIngress([]byte(records[i])))
 	}
 	out, err := json.Marshal(struct {
 		Host    string   `json:"host"`

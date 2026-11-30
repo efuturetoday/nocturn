@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 )
 
 // This file is what a setup command needs and nothing else: guess where a mailbox lives, prove the
@@ -89,30 +89,8 @@ func SaveAccount(path string, acct Account) error {
 	}
 	data = append(data, '\n')
 
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".mail-*.json")
-	if err != nil {
+	if err := fsutil.WriteFileAtomic(path, data, 0o600); err != nil {
 		return fmt.Errorf("mail: write %s: %w", path, err)
 	}
-	defer os.Remove(tmp.Name()) // a no-op once the rename succeeded
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	// Flush before the rename: the rename is atomic in the directory, which says nothing about the
-	// bytes having reached the disk first. Without this a power loss can persist the new name over
-	// the old file with nothing behind it. The containing directory is deliberately NOT synced —
-	// that is the difference between "the previous account survives" and "the new one survives", and
-	// the recovery for the second is running setup again.
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return nil
 }

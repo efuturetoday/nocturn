@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/efuturetoday/nocturn/internal/view"
 	gotui "github.com/grindlemire/go-tui"
 )
 
@@ -84,44 +85,17 @@ func TestAShortReasonIsUntouched(t *testing.T) {
 	}
 }
 
-// Tools are described by shape, not listed. The families answer "can it reach the network" without
-// anyone reading forty-seven identifiers.
-func TestToolFamiliesAreGroupedBiggestFirst(t *testing.T) {
-	tools := []string{
-		"file_read", "file_write", "file_list", "file_stat",
-		"http_read", "http_write",
-		"dns_resolve",
-		"whoami",
-	}
-
-	lines := familyLines(tools, 2)
-
-	if len(lines) == 0 {
-		t.Fatal("familyLines produced nothing")
-	}
-	if !strings.HasPrefix(lines[0], "file 4") {
-		t.Errorf("the first family is %q, want the biggest one first", lines[0])
-	}
-	if !strings.Contains(lines[0], "http 2") {
-		t.Errorf("lines[0] = %q, want the second family on the same line", lines[0])
-	}
-	// A name with no underscore is its own family rather than being dropped.
-	if !strings.Contains(strings.Join(lines, " "), "whoami 1") {
-		t.Errorf("lines = %v, want a tool with no prefix to still be counted", lines)
-	}
-}
-
 // A cap is never silent. A list that stops without saying so reads as a list that is complete.
 func TestToolFamiliesSayWhatTheyLeftOut(t *testing.T) {
-	tools := make([]string, 0, 40)
+	families := make([]view.Tally, 0, 40)
 	for i := range 40 {
-		tools = append(tools, fmt.Sprintf("fam%02d_call", i))
+		families = append(families, view.Tally{Name: fmt.Sprintf("fam%02d", i), Count: 1})
 	}
 
-	lines := familyLines(tools, 1)
+	lines := tallyLines(families, familiesPerLine, 1)
 
 	if len(lines) != 1 {
-		t.Fatalf("familyLines returned %d lines for a cap of 1", len(lines))
+		t.Fatalf("tallyLines returned %d lines for a cap of 1", len(lines))
 	}
 	if !strings.Contains(lines[0], "more") {
 		t.Errorf("lines[0] = %q, want it to say how many families it could not show", lines[0])
@@ -269,7 +243,7 @@ func TestEscapeWhileFilteringOnlyClearsTheFilter(t *testing.T) {
 
 // Only the three unbounded lists offer a filter, and the hint line must promise exactly those.
 func TestOnlyLongPagesOfferAFilter(t *testing.T) {
-	for id := sectionBoard; id < sectionCount; id++ {
+	for id := range sectionCount {
 		a := newTestApp(t)
 		a.inspectOpen.Set(true)
 		a.openSection(id)

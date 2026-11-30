@@ -1,0 +1,54 @@
+:host {
+  display: block;
+}
+n-log-line {
+  --n-log-color: var(--n-text-muted);
+
+  align-items: baseline;
+}
+n-log-line + .acts {
+  margin-top: 0;
+}
+.acts {
+  display: flex;
+  gap: var(--n-space-2);
+  padding: var(--n-space-2) 0 0 46px;
+}
+.acts:empty {
+  display: none;
+}
+.act {
+  position: relative;
+  min-height: 32px;
+  padding: 0 var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule);
+  border-radius: var(--n-radius);
+  background: none;
+  color: var(--n-text);
+  font: var(--n-type-btn-sm);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.act.retry {
+  border-color: var(--n-rule-strong);
+}
+/* The key is drawn 32px tall; its target reaches 44px. */
+.act::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.act:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+/* A key: the hover fill under a resting pointer (a desktop), the fill while pressed. */
+@media (hover: hover) and (pointer: fine) {
+  .act:hover {
+    background: var(--n-hover);
+  }
+}
+.act:active {
+  background: var(--n-fill);
+}

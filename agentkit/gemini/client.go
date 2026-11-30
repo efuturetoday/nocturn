@@ -1,5 +1,6 @@
 // Package gemini adapts the Gemini Live API (BidiGenerateContent) to agentkit.LiveLLM: a duplex
-// audio session with native function calling and server-side voice activity detection.
+// audio session with native function calling and server-side voice activity detection. Beside it,
+// Transcriber turns a recording into its words with one REST generateContent request (transcribe.go).
 //
 // It speaks the protocol directly over an injected Transport instead of importing a vendor SDK.
 // Gemini Live is JSON over a WebSocket — small enough that a client is cheaper than a dependency,
@@ -12,6 +13,7 @@
 package gemini
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -44,11 +46,21 @@ const eventBuffer = 64
 // Client is a LiveLLM backed by the Gemini Live API. It holds no connection: each Open dials its
 // own, so one Client serves many concurrent sessions.
 type Client struct {
-	dial   Dialer
-	apiKey string
-	model  string
-	voice  string
-	log    agentkit.Logger
+	dial    Dialer
+	apiKey  string
+	model   string
+	voice   string
+	effort  agentkit.Effort
+	budgets map[agentkit.Effort]int
+	log     agentkit.Logger
+}
+
+// DefaultThinkingBudgets is how many tokens of thinking each reasoning effort buys, on the scale the
+// 2.5 Flash models take (0 to 24576): a quick look, a real think, the ceiling.
+var DefaultThinkingBudgets = map[agentkit.Effort]int{
+	agentkit.EffortLow:    1024,
+	agentkit.EffortMedium: 8192,
+	agentkit.EffortHigh:   24576,
 }
 
 // Option configures a Client.
@@ -68,12 +80,24 @@ func WithVoice(name string) Option {
 	return func(c *Client) { c.voice = name }
 }
 
+// WithEffort sets the default reasoning effort, sent as a thinking budget. An effort carried on the
+// ctx Open is called with (agentkit.EffortFrom) overrides it; none leaves the model's own default.
+func WithEffort(e agentkit.Effort) Option {
+	return func(c *Client) { c.effort = e }
+}
+
+// WithThinkingBudgets replaces DefaultThinkingBudgets, for a model whose scale is another. An effort
+// the map does not name sends no budget.
+func WithThinkingBudgets(budgets map[agentkit.Effort]int) Option {
+	return func(c *Client) { c.budgets = budgets }
+}
+
 // New builds a Client that dials with d, authenticates with apiKey and runs model (the bare id,
 // e.g. "gemini-live-2.5-flash-preview" — the "models/" prefix is added). The model is required
 // rather than defaulted: live-capable model ids churn, and a stale built-in default would fail at
 // connect time with a confusing error instead of at configuration time.
 func New(d Dialer, apiKey, model string, opts ...Option) *Client {
-	c := &Client{dial: d, apiKey: apiKey, model: model, log: agentkit.NopLogger()}
+	c := &Client{dial: d, apiKey: apiKey, model: model, budgets: DefaultThinkingBudgets, log: agentkit.NopLogger()}
 	for _, o := range opts {
 		o(c)
 	}
@@ -105,6 +129,9 @@ func (c *Client) Open(ctx context.Context, conv []agentkit.Message, tools []agen
 		su.GenerationConfig.SpeechConfig = &speech{
 			VoiceConfig: &voiceConfig{PrebuiltVoiceConfig: &prebuiltVoice{VoiceName: c.voice}},
 		}
+	}
+	if budget, ok := c.budgets[cmp.Or(agentkit.EffortFrom(ctx), c.effort)]; ok {
+		su.GenerationConfig.ThinkingConfig = &thinking{ThinkingBudget: budget}
 	}
 	if system != "" {
 		su.SystemInstruction = &content{Parts: []part{{Text: system}}}
@@ -159,7 +186,9 @@ func awaitSetup(ctx context.Context, tr Transport) error {
 
 // split separates the system instruction from the replayable turns. Gemini carries the system
 // prompt in its own setup field rather than as a turn, and tool-result messages have no place in a
-// seeded live transcript — only what was actually said replays.
+// seeded live transcript — only what was actually said replays. A user turn's images and recording
+// ride as inline data parts after its text, Gemini's own form; one without bytes is a note in the
+// text (Message.Shown). Every live model takes images and audio, so none is refused here.
 func split(conv []agentkit.Message) (system string, turns []content) {
 	var sys []string
 	for _, m := range conv {
@@ -169,8 +198,8 @@ func split(conv []agentkit.Message) (system string, turns []content) {
 				sys = append(sys, m.Content)
 			}
 		case agentkit.RoleUser:
-			if m.Content != "" {
-				turns = append(turns, content{Role: "user", Parts: []part{{Text: m.Content}}})
+			if parts := userParts(m); len(parts) > 0 {
+				turns = append(turns, content{Role: "user", Parts: parts})
 			}
 		case agentkit.RoleAssistant:
 			if m.Content != "" {
@@ -179,6 +208,22 @@ func split(conv []agentkit.Message) (system string, turns []content) {
 		}
 	}
 	return strings.Join(sys, "\n\n"), turns
+}
+
+// userParts is a user message as Gemini parts: its text, then each image and its recording inline.
+func userParts(m agentkit.Message) []part {
+	text, images := m.Shown()
+	var parts []part
+	if text != "" {
+		parts = append(parts, part{Text: text})
+	}
+	for _, img := range images {
+		parts = append(parts, part{InlineData: &blob{MimeType: img.MIME, Data: base64.StdEncoding.EncodeToString(img.Data)}})
+	}
+	if a := m.Heard(); a != nil {
+		parts = append(parts, part{InlineData: &blob{MimeType: a.MIME, Data: base64.StdEncoding.EncodeToString(a.Data)}})
+	}
+	return parts
 }
 
 // session is one open Live connection.

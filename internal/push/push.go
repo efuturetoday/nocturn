@@ -1,5 +1,5 @@
 // Package push is the native mobile-push side of the companion app: a provider-agnostic Sender port
-// plus the APNs adapter (apns.go) that implements it. It carries NO approval authority — a push is
+// plus its adapters, APNs for iOS (apns.go) and Firebase Cloud Messaging for Android (fcm.go). It carries NO approval authority — a push is
 // only a WAKE ("you have a pending approval"); the approve/deny happens in-app over the authenticated
 // WebSocket, so the signed HITL decision never leaves the daemon. Which devices are reachable is the
 // auth store's (a push token lives on the paired device); this package only delivers to tokens the

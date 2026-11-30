@@ -17,9 +17,9 @@ the network approved, the MCP server needs an account connected. Nothing here ho
 workspace/
   PERSONA.md                      who the assistant is
   agents/morning-briefing/        one cron agent
-  skills/summarize-url/           one skill
-  plugins/weather/                one sandboxed plugin
-  mcp/cloudflare/                 one remote MCP server
+  extensions/summarize-url/       one skill
+  extensions/weather/             one sandboxed plugin
+  extensions/cloudflare/          one remote MCP server
   memory/people/lina.md           one memory note
   mnt/                            ← the ONLY part the model can read and write as files
     knowledge/                    documents to search
@@ -35,44 +35,45 @@ The system prompt. Optional: without it the assistant uses a built-in default.
 
 ### `agents/morning-briefing/`
 
-A [cron agent](https://efuturetoday.github.io/nocturn/guides/agents/). The frontmatter is the
+A [cron agent](../docs/tour.md#automations). The frontmatter is the
 interesting part:
 
 ```yaml
 tools: [http_read, knowledge_search, notify]
 when: "0 7 * * *"
-autonomy: guarded
 ```
 
-`tools` is the **cage** — this agent has those three and nothing else, not "has everything but is
-denied the rest". `autonomy: guarded` routes an approval to your phone; the default, `strict`, has no
-approver at all and refuses instead. A missing or misspelled setting therefore reduces authority
-rather than granting it.
+`tools` is a **request**: the agent has nothing until you accept it (`nocturn agent accept
+morning-briefing`), and then those three and nothing else, not "has everything but is denied the
+rest". Accepted, `http_read` asks you on your phone each time it reaches a host; the other two run.
+A tool it asks for and was not given does not exist for it.
 
 Delete the `when:` line and it only fires when you ask.
 
-### `skills/summarize-url/`
+### `extensions/summarize-url/`
 
-A [skill](https://efuturetoday.github.io/nocturn/guides/skills/) is procedural knowledge in Markdown
+A [skill](../docs/how-to/write-a-plugin.md) is procedural knowledge in Markdown
 — how to do something, in words. It grants nothing: the model already had `http_read`, and this only
 tells it what a good summary looks like. That is why a self-written skill is not a security problem.
 
-### `plugins/weather/`
+### `extensions/weather/`
 
-A [plugin](https://efuturetoday.github.io/nocturn/guides/writing-plugins/) is JavaScript in the WASM
+A [plugin](../docs/how-to/write-a-plugin.md) is JavaScript in the WASM
 sandbox. Read `plugin.json` before `plugin.js` — the manifest is the entire authority story:
 
 ```json
-"uses": ["http_read"]
+"uses": ["http_read"],
+"hosts": ["geocoding-api.open-meteo.com", "api.open-meteo.com"]
 ```
 
-That is the plugin's cage, and you can review it **without running the artifact**. The guest itself
+That is the plugin's cage: the one tool it may call and the only hosts it reaches, and you can review
+it **without running the artifact**. Its tool reaches the model as `weather_forecast`. The guest itself
 has no filesystem, no sockets and no clock; the only thing it can do is call the tools it declared,
 and each of those is gated exactly as it would be for the model.
 
-### `mcp/cloudflare/`
+### `extensions/cloudflare/`
 
-A [remote MCP server](https://efuturetoday.github.io/nocturn/guides/remote-mcp/). HTTPS only — a
+A [remote MCP server](../docs/how-to/connect-an-mcp-server.md). HTTPS only — a
 local stdio server would be a foreign process running with your rights, which is the supply-chain
 problem the sandbox exists to avoid.
 
@@ -83,7 +84,7 @@ its endpoints written out by hand instead.
 
 ### `memory/people/lina.md`
 
-A [memory note](https://efuturetoday.github.io/nocturn/guides/memory/) — one fact, one file, with a
+A [memory note](../docs/tour.md#also-there) — one fact, one file, with a
 one-line summary in its frontmatter. Those summaries form the catalog that goes into every prompt;
 the bodies are loaded only when asked for.
 
@@ -93,7 +94,7 @@ through a generic file tool.
 ### `mnt/knowledge/`
 
 Documents to search, and the mirror image of memory: inside the mount, never in the prompt, reached
-only when [`knowledge_search`](https://efuturetoday.github.io/nocturn/reference/tools/knowledge_search/)
+only when [`knowledge_search`](../docs/reference/tools.md#knowledge_search)
 goes looking.
 
 Try it with the lease and the heat-pump manual:
@@ -107,4 +108,4 @@ sentence you asked about. The second is an error code no embedding model has eve
 exact word. One question for each half of the search.
 
 This needs an embedding endpoint configured, and indexing sends those documents to it. See
-[knowledge](https://efuturetoday.github.io/nocturn/guides/knowledge/).
+[knowledge](../docs/tour.md#also-there).

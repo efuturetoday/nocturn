@@ -1,0 +1,22 @@
+:host {
+  display: block;
+}
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: flex;
+  gap: var(--n-space-3);
+  padding: var(--n-space-3) 0;
+  border-bottom: var(--n-line) solid var(--n-rule);
+  font: var(--n-type-body);
+}
+.steps .n {
+  flex: none;
+  width: 20px;
+  font: var(--n-type-value);
+  color: var(--n-text-faint);
+  padding-top: 3px;
+}

@@ -39,6 +39,55 @@ Recording for voice enrolment is its own state, and while it runs the ring goes 
 deliberate departure from the fault colour, which blinks. Somebody walking into the room should be
 able to tell they are being recorded without knowing the palette.
 
+### What the daemon sends an appliance, and when
+
+An appliance is sent the messages of its own contract and nothing else: no chat, no list, no
+notification, not the words of its own conversation (`voice.said` and `voice.tool` go only to a
+device that shows a transcript). Each message is a text frame with a `type`; match on that field,
+not on a word anywhere in the text. Everything about a session travels on a queue of the
+connection's own, which overtakes speech and is never dropped — a device that stops taking it is
+disconnected instead.
+
+| `type` | Fields | When |
+|---|---|---|
+| `voice.state` | `ws`, `state` | see below |
+| `voice.interrupt` | — | drop everything buffered and not yet played: the model noticed the person talking over it, or the answer to this board's `voice.barge` (it then also covers speech already in flight when the board flushed) |
+| `capture.start`, `capture.stop` | — | a household member's device asks this board to record for enrolment, or to stop |
+| `error` | `text` | only in answer to a command this board sent, e.g. a `voice.wake` with no live model configured |
+
+Binary frames from the daemon are speech: 16 kHz mono PCM16 little-endian in 20 ms frames of 640
+bytes, sent only against credit, whole frames only.
+
+`voice.state` carries only what the daemon alone can see, in this order per session:
+
+1. **`listening`** — exactly once, the answer to `voice.wake`: the session this board asked for is
+   open. It is never sent again in that session, so it is the acknowledgement and nothing else.
+2. any number of **`approval` → `thinking`** pairs, never nested:
+   - **`approval`** when the session starts waiting on a person's decision on another device — the
+     first of its asks; overlapping asks are one wait.
+   - **`thinking`** when the last of them is answered, refused, timed out or withdrawn, and the model
+     has the result. It ends the wait and says nothing about the speaker.
+3. **`idle`** — once, last: the session is over (the model hung up, silence, the budget, `voice.end`,
+   the provider closing).
+
+The daemon never sends `speaking` and never a state meant to contradict playback: it cannot see the
+speaker. What the board does with each, so the ring stays true:
+
+- `listening`: acknowledges the wake word; LISTENING.
+- `approval`: a fact that holds until `thinking` or `idle` — show APPROVAL whenever it holds and the
+  speaker is not running. Arriving while SPEAKING it is held, like `idle`, and shown when playback
+  ends; speech during the wait (the model telling the room about it) is SPEAKING, and APPROVAL again
+  after it while the fact still holds.
+- `thinking`: clears the approval. From APPROVAL go to THINKING, whose own timeout returns to
+  LISTENING when nothing comes; while SPEAKING change nothing. Anywhere else it is stale.
+- `idle`: held while the speaker runs, obeyed when playback ends; an `idle` before this session's
+  `listening` belongs to the previous one.
+
+What the board sends: `voice.wake`, `voice.credit` (its whole playout queue on wake, then what playback
+freed, including what a flush freed), `voice.speech` (a voice heard while no reply plays),
+`voice.barge` (it stopped its own speaker over a voice — handled as an interruption), `voice.end`,
+and binary microphone frames, 16 kHz mono PCM16 of any length (this firmware sends 64 ms, 2048 bytes).
+
 ## Layout
 
 ```

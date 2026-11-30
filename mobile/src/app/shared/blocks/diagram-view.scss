@@ -1,0 +1,43 @@
+/* The diagram at its own size, never wider than the box. */
+:host {
+  --n-diagram-skeleton: var(--n-rule);
+
+  display: block;
+  min-width: 0;
+}
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  user-select: none;
+}
+/* Full screen: the diagram fits the screen and the frame takes the finger, to pan and zoom it. */
+.frame {
+  height: calc(100dvh - var(--n-safe-top) - var(--n-safe-bottom) - 52px - 2 * var(--n-gutter));
+  min-height: 240px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+.frame img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+  transform-origin: 0 0;
+}
+.loading {
+  display: grid;
+  gap: 8px;
+  padding: var(--n-space-2) 0;
+}
+.loading i {
+  display: block;
+  height: 10px;
+  background: var(--n-diagram-skeleton);
+}
+.loading i + i {
+  width: 60%;
+  height: 8px;
+}

@@ -18,7 +18,7 @@
 // and somebody could take the server and leave behind the instructions that say when to use it.
 //
 // What a payload IS still decides who vouches for it — text over TLS, code and declarations under an
-// Ed25519 signature, a remote host behind the NetKind gate — and it still decides how it runs. That
+// Ed25519 signature, a remote host behind the netgate.Kind gate — and it still decides how it runs. That
 // is the one axis the payloads legitimately differ on. Everything in this package is the same for all
 // of them.
 //
@@ -41,6 +41,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -50,6 +51,7 @@ import (
 	"strings"
 
 	"github.com/efuturetoday/nocturn/internal/discovery"
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 	"github.com/efuturetoday/nocturn/internal/secret"
 )
 
@@ -125,6 +127,24 @@ func SecretName(owner, host, cred string) string {
 	return owner + "@" + strings.ToLower(host) + "/" + cred
 }
 
+// OwnerOf reads back which extension a SecretName belongs to: the folder name in
+// "ext:<name>@<host>/<credential>" or "ext:<name>/<credential>". ok is false for a name no extension
+// owns (a bare workspace secret), so nothing is routed to a folder by guesswork.
+func OwnerOf(secretName string) (name string, ok bool) {
+	rest, ok := strings.CutPrefix(secretName, "ext:")
+	if !ok {
+		return "", false
+	}
+	// The name ends at whichever separator comes first: "@" when the key carries a host, "/" when not.
+	if i := strings.IndexAny(rest, "@/"); i >= 0 {
+		rest = rest[:i]
+	}
+	if rest == "" {
+		return "", false
+	}
+	return rest, true
+}
+
 // Decl is what an extension declares about itself. Every kind's manifest embeds it, which is what
 // makes "this needs a token before it works" one fact with one shape rather than a field somebody
 // added to one manifest.
@@ -134,6 +154,10 @@ type Decl struct {
 	// Credentials are the secrets the host holds on this extension's behalf. The guest, the model
 	// and the config never see a value.
 	Credentials []CredentialDecl `json:"credentials,omitempty"`
+	// Targets are the publisher's target mappings for an MCP server's tools, by the server's own tool
+	// name: which arguments of each name what it acts on (see Target). The owner's mapping in mcp.json
+	// wins over one here. A plugin declares a tool's target on the tool, in plugin.json, not here.
+	Targets map[string]Target `json:"targets,omitempty"`
 }
 
 // ConfigDecl is one value a human supplies. Type is not decoration: the value is substituted into
@@ -160,23 +184,36 @@ const (
 	TypeInt Type = "int"
 	// TypeEnum is one of ConfigDecl.Values.
 	TypeEnum Type = "enum"
+	// TypeNumber is a decimal number.
+	TypeNumber Type = "number"
+	// TypeBool is true or false.
+	TypeBool Type = "bool"
 )
 
 // CredentialDecl declares a credential the host injects for an extension. It mirrors secret.Binding,
 // with two additions: Host may be a config reference, because a household's own server has an address
 // the publisher cannot know; and Audience says WHO the credential rides with.
 //
-// Header empty means the credential is NOT injected into HTTP requests — the host code reads it by
-// name (an IMAP password is not a bearer). It still lives in the shard, still belongs to the owner,
-// and still disappears with the extension.
+// It rides a request in a Header, or in the URL's Query parameter of that name for an API that takes
+// its key only there (never both; a Prefix only with a header). Neither means the credential is NOT
+// injected into HTTP requests — the host code reads it by name (an IMAP password is not a bearer). It
+// still lives in the shard, still belongs to the owner, and still disappears with the extension.
 type CredentialDecl struct {
 	Name     string   `json:"name"`
 	Host     string   `json:"host,omitempty"`   // exact host, "*.suffix", or "{{config.<name>}}"
-	Header   string   `json:"header,omitempty"` // "" = not an HTTP credential
+	Header   string   `json:"header,omitempty"` // "" = not in a header
+	Query    string   `json:"query,omitempty"`  // a query parameter's name; "" = not in the URL
 	Prefix   string   `json:"prefix,omitempty"`
 	Label    string   `json:"label,omitempty"` // what a client shows when asking for the value
 	Audience Audience `json:"audience,omitempty"`
 }
+
+// Injected reports whether the host puts the credential into a request (a header or a query
+// parameter), rather than host code reading it by name.
+func (c CredentialDecl) Injected() bool { return c.Header != "" || c.Query != "" }
+
+// queryRe bounds a query credential's parameter name: one plain name, nothing to escape.
+var queryRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 // Audience is who a credential rides with. The zero value is the strict one, deliberately: a
 // forgotten field must never widen who may spend a secret.
@@ -207,7 +244,7 @@ func (d Decl) Validate() error {
 		}
 		seen[c.Name] = true
 		switch c.Type {
-		case TypeURL, TypeHost, TypeInt:
+		case TypeURL, TypeHost, TypeInt, TypeNumber, TypeBool:
 		case TypeEnum:
 			if len(c.Values) == 0 {
 				return fmt.Errorf("config %q: enum with no values", c.Name)
@@ -228,6 +265,12 @@ func (d Decl) Validate() error {
 		if c.Header == "" && c.Prefix != "" {
 			return fmt.Errorf("credential %q: prefix without a header", c.Name)
 		}
+		if c.Header != "" && c.Query != "" {
+			return fmt.Errorf("credential %q: a header or a query parameter, not both", c.Name)
+		}
+		if c.Query != "" && !queryRe.MatchString(c.Query) {
+			return fmt.Errorf("credential %q: query parameter %q (want %s)", c.Name, c.Query, queryRe)
+		}
 		if ref, ok := configRef(c.Host); ok && !seen[ref] {
 			return fmt.Errorf("credential %q: host references undeclared config %q", c.Name, ref)
 		}
@@ -235,6 +278,20 @@ func (d Decl) Validate() error {
 		case AudienceOwner, AudienceModel:
 		default:
 			return fmt.Errorf("credential %q: unknown audience %q", c.Name, c.Audience)
+		}
+	}
+	return ValidateTargets(d.Targets)
+}
+
+// ValidateTargets checks a map of target mappings by tool name: every name given, every mapping
+// one that could be applied.
+func ValidateTargets(m map[string]Target) error {
+	for tool, t := range m {
+		if strings.TrimSpace(tool) == "" {
+			return errors.New("targets: a mapping without a tool name")
+		}
+		if err := t.Validate(); err != nil {
+			return fmt.Errorf("targets of %q: %w", tool, err)
 		}
 	}
 	return nil
@@ -326,6 +383,14 @@ func (c ConfigDecl) check(raw string) error {
 		if _, err := strconv.Atoi(raw); err != nil {
 			return errors.New("not an integer")
 		}
+	case TypeNumber:
+		if f, err := strconv.ParseFloat(raw, 64); err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return errors.New("not a number")
+		}
+	case TypeBool:
+		if raw != "true" && raw != "false" {
+			return errors.New("not true or false")
+		}
 	case TypeEnum:
 		if !slices.Contains(c.Values, raw) {
 			return fmt.Errorf("not one of %s", strings.Join(c.Values, ", "))
@@ -388,14 +453,14 @@ func hostOf(v string) string {
 }
 
 // Bindings turns a declaration plus its values into the host-side credential bindings for one
-// extension. Only credentials with a Header produce a binding — the others live in the shard for the
+// extension. Only credentials with a Header or a Query produce a binding — the others live in the shard for the
 // host code to read by name. A binding whose host references an unset config value is DROPPED rather
 // than registered against the empty host: hostMatches fails closed on "", but a binding that cannot
 // name its destination is a configuration error, and the caller reports it as one.
 func (d Decl) Bindings(owner string, v Values) ([]secret.Binding, error) {
 	var out []secret.Binding
 	for _, c := range d.Credentials {
-		if c.Header == "" {
+		if !c.Injected() {
 			continue
 		}
 		host, err := d.resolveHost(c, v)
@@ -407,6 +472,7 @@ func (d Decl) Bindings(owner string, v Values) ([]secret.Binding, error) {
 			Host:    host,
 			Header:  c.Header,
 			Prefix:  c.Prefix,
+			Query:   c.Query,
 			Ambient: c.Audience == AudienceModel,
 		})
 	}
@@ -544,20 +610,5 @@ func SaveValues(dir string, d Decl, v Values) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ConfigFile+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, ConfigFile))
+	return fsutil.WriteFileAtomic(filepath.Join(dir, ConfigFile), append(data, '\n'), 0o600)
 }

@@ -1,0 +1,27 @@
+/* A note is a line, not a box (a-spec "Note"): the LED and the sentence between two hairlines, as a
+   log line stands. The LED carries the state (hollow faint, ask, danger); the words stay in ink. Under
+   a section head, a row, a log line or another note the line above is theirs, and the note draws none
+   of its own (--n-note-open, set in styles.scss): two rules would run a few px apart. */
+:host {
+  --n-note-rule: var(--n-rule);
+
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: var(--n-line) var(--n-note-open, solid) var(--n-note-rule);
+  border-bottom: var(--n-line) solid var(--n-note-rule);
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--n-text-muted);
+}
+n-led {
+  margin-top: 6px;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+}
+.text ::ng-deep b {
+  color: var(--n-text);
+  font-weight: 500;
+}

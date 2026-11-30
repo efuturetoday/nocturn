@@ -1,0 +1,33 @@
+/* A voice note's play control, in the owner's box: the square key, a cap line over a thin track of
+   what was played, the time in Mono. */
+:host {
+  --n-vn-gap: var(--n-space-3);
+
+  display: flex;
+  align-items: center;
+  gap: var(--n-vn-gap);
+  margin-bottom: var(--n-space-2);
+}
+.line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* The track's unplayed part in the box's fill needs the stronger rule to be seen. */
+n-track {
+  --n-track-color: var(--n-rule-strong);
+}
+.cap {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.clock {
+  flex: none;
+  font: var(--n-type-log);
+  color: var(--n-text-muted);
+  font-variant-numeric: tabular-nums;
+}

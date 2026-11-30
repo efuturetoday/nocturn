@@ -20,7 +20,7 @@ honest promise is that reports are read, taken seriously, and answered, not that
 ## What is in the threat model
 
 The design assumes both of these are actively hostile, and defends against each differently. The
-long version is [the threat model](https://efuturetoday.github.io/nocturn/architecture/threat-model/).
+long version is [the security model](docs/how-it-works.md).
 
 - **Foreign code you installed** — a plugin, a skill, a compiled artifact. It runs in a WASM sandbox
   at zero authority, and every capability is an explicitly handed host window.
@@ -34,7 +34,7 @@ Reports about these are exactly on target. So are:
 - a secret becoming visible to the model, to a script, or to a plugin — the value must never leave
   the host, only its presence;
 - a credential leaving over a channel the egress scanner should have caught;
-- a file tool escaping the workspace mount, or reaching the control plane (`grants.json`,
+- a file tool escaping the workspace mount, or reaching the control plane (`permissions.json`,
   `vault.enc`, `PERSONA.md`, `agents/`, `skills/`);
 - an approval that can be answered, forged, or replayed by anything other than a paired device —
   including a push notification that carries a decision rather than a wake;
@@ -66,9 +66,9 @@ Stated here rather than discovered later:
 
 - `NOCTURN_MASTER_PASSPHRASE` is read from the environment. An interactive unlock is intended and
   not yet built, so the vault is as protected as the environment holding it.
-- Skills and plugins are **not signed**. Ed25519 signing and attenuation are designed and unbuilt;
-  today, review the manifest before installing, which the plugin flow is deliberately built to let
-  you do without executing the artifact.
+- Only what comes from a remote Library is **signed**: every entry of a remote catalog carries an
+  Ed25519 signature by a key compiled into the daemon. A skill or plugin you put into a workspace
+  folder yourself is not signed and has no install review; read its manifest before you copy it in.
 - There is no append-only audit sink. Decisions are logged; the log is an ordinary file.
 - Spoken sessions and speaker recognition are experimental and change faster than the rest.
 

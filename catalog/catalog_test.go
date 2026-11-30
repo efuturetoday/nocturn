@@ -12,8 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/efuturetoday/nocturn/internal/extension"
 	"github.com/efuturetoday/nocturn/internal/library"
@@ -141,7 +143,12 @@ func TestEveryEntryInstalls(t *testing.T) {
 // that has not configured its own catalog — which is exactly the state a green test suite must not
 // describe as fine. The fix is one command, and the message says it.
 func TestEveryEntryIsSigned(t *testing.T) {
-	want := dirNames(t, src)
+	var want []string
+	for _, name := range dirNames(t, src) {
+		if !slices.Contains(awaitingSignature, name) {
+			want = append(want, name)
+		}
+	}
 	if len(want) == 0 {
 		t.Skip("no entries in the source tree")
 	}
@@ -149,6 +156,11 @@ func TestEveryEntryIsSigned(t *testing.T) {
 	got := make([]string, 0, len(cat.Items))
 	for _, it := range cat.Items {
 		got = append(got, it.ID)
+	}
+	for _, name := range awaitingSignature {
+		if _, err := os.Stat(filepath.Join(src, name, "extension.sig")); err == nil {
+			t.Errorf("entry %q is signed: take it off awaitingSignature", name)
+		}
 	}
 	if diff := missing(want, got); len(diff) > 0 {
 		t.Errorf("entries the catalog does not offer: %v\n"+
@@ -158,6 +170,11 @@ func TestEveryEntryIsSigned(t *testing.T) {
 			"a shelf every remote daemon silently drops.", diff)
 	}
 }
+
+// awaitingSignature are entries authored and checked here but not yet signed with the project key,
+// which only the owner holds: the generator does not publish them, and every other check runs on
+// them from the source tree. An entry leaves the list when its extension.sig is committed.
+var awaitingSignature = []string{"db-departures", "fuel-prices", "open-meteo"}
 
 // TestTheCatalogIsRegenerated catches the other half of the drift check: the committed file must be
 // the one the generator would write. CI runs `go generate` and diffs, but that is a workflow step and
@@ -195,29 +212,36 @@ func TestTheCatalogIsRegenerated(t *testing.T) {
 }
 
 // TestTheDefaultURLIsWhereTheSiteServesIt ties the constant every daemon fetches to the place the
-// docs workflow actually puts the file. Astro serves docs/public/ at the site root under its `base`,
-// so the URL is derivable — and the day somebody attaches a custom domain and drops the base, this
-// fails instead of every unconfigured daemon quietly 404ing.
+// docs workflow actually puts the file. The workflow publishes docs/public/ as the root of the
+// repository's GitHub Pages site, which Pages serves at https://<owner>.github.io/<repo>/ — so the URL
+// is derivable from the module path, and the day somebody moves the folder, renames the repository
+// or attaches a custom domain, this fails instead of every unconfigured daemon quietly 404ing.
 func TestTheDefaultURLIsWhereTheSiteServesIt(t *testing.T) {
-	cfg, err := os.ReadFile("../docs/astro.config.mjs")
+	mod, err := os.ReadFile("../go.mod")
 	if err != nil {
 		t.Fatal(err)
 	}
-	site := match(t, `site:\s*'([^']+)'`, cfg)
-	base := match(t, `const base = '([^']*)'`, cfg)
+	owner := match(t, "go.mod", `(?m)^module github\.com/([^/\s]+)/[^/\s]+$`, mod)
+	repo := match(t, "go.mod", `(?m)^module github\.com/[^/\s]+/([^/\s]+)$`, mod)
+	if want := "https://" + strings.ToLower(owner) + ".github.io/" + repo + "/catalog.json"; library.DefaultURL != want {
+		t.Errorf("library.DefaultURL = %q, but Pages serves the catalog at %q", library.DefaultURL, want)
+	}
 
-	want := strings.TrimSuffix(site, "/") + base + "/catalog.json"
-	if library.DefaultURL != want {
-		t.Errorf("library.DefaultURL = %q, but the site serves the catalog at %q", library.DefaultURL, want)
+	wf, err := os.ReadFile("../.github/workflows/docs.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir := match(t, "docs.yml", `(?m)^\s*path:\s*(\S+)\s*$`, wf); dir != filepath.Dir(published[len("../"):]) {
+		t.Errorf("the docs workflow publishes %s, but the catalog is generated into %s", dir, published)
 	}
 }
 
-// match pulls the first capture of pattern out of data.
-func match(t *testing.T, pattern string, data []byte) string {
+// match pulls the first capture of pattern out of data, read from file.
+func match(t *testing.T, file, pattern string, data []byte) string {
 	t.Helper()
 	m := regexp.MustCompile(pattern).FindSubmatch(data)
 	if m == nil {
-		t.Fatalf("astro.config.mjs: nothing matches %s", pattern)
+		t.Fatalf("%s: nothing matches %s", file, pattern)
 	}
 	return string(m[1])
 }
@@ -290,6 +314,234 @@ func TestAPublishedNameFitsAToolPrefix(t *testing.T) {
 	for _, name := range dirNames(t, src) {
 		if len(name) > max {
 			t.Errorf("%q: a published name must be at most %d characters", name, max)
+		}
+	}
+}
+
+// TestEveryPluginsExtensionPointsValidate reads every published plugin manifest with the parser the
+// catalog's build and the daemon share: its widget templates make widgets, its settings are a form,
+// its profile fields exist.
+func TestEveryPluginsExtensionPointsValidate(t *testing.T) {
+	for _, it := range fetch(t).Items {
+		if it.PluginManifest == "" {
+			continue
+		}
+		if _, err := plugin.ParseManifest([]byte(it.PluginManifest), it.ID); err != nil {
+			t.Errorf("entry %q: %v", it.ID, err)
+		}
+	}
+}
+
+// TestTheTemplateCheckCanSeeABrokenTemplate is the counter-check: a template naming a view that does
+// not exist, a tool the plugin lacks, or a source that is not read-only, is refused by that parser,
+// so the check above is not vacuous.
+func TestTheTemplateCheckCanSeeABrokenTemplate(t *testing.T) {
+	const base = `{"name":"fuel","version":"1","uses":[],
+		"tools":[{"name":"prices","description":"d","parameters":{"type":"object"},"readOnly":%s}],
+		"widgets":[{"id":"cheapest","title":"Cheapest","source":{"tool":%s},
+			"refresh":{"interval":{"every":"15m"}},"map":{"price":"$.price"},"view":%s}]}`
+	for name, m := range map[string][3]string{
+		"valid":          {`true`, `"prices"`, `{"stat":{"value":"price"}}`},
+		"unknown view":   {`true`, `"prices"`, `{"gauge":{"value":"price"}}`},
+		"foreign tool":   {`true`, `"weather_forecast"`, `{"stat":{"value":"price"}}`},
+		"unmapped":       {`true`, `"prices"`, `{"stat":{"value":"cost"}}`},
+		"writing source": {`false`, `"prices"`, `{"stat":{"value":"price"}}`},
+	} {
+		manifest := base
+		for _, part := range m {
+			manifest = strings.Replace(manifest, "%s", part, 1)
+		}
+		_, err := plugin.ParseManifest([]byte(manifest), "fuel")
+		if (err == nil) != (name == "valid") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+// TestEverySourcePluginManifestParses reads every plugin.json of the source tree, signed or not, with
+// the parser the daemon loads it with, so a broken manifest fails before anybody signs it.
+func TestEverySourcePluginManifestParses(t *testing.T) {
+	for _, name := range dirNames(t, src) {
+		data, err := os.ReadFile(filepath.Join(src, name, "plugin.json"))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := plugin.ParseManifest(data, name)
+		if err != nil {
+			t.Errorf("entry %q: %v", name, err)
+			continue
+		}
+		if m.Name != name {
+			t.Errorf("entry %q: its plugin is named %q; the folder is its identity", name, m.Name)
+		}
+		if _, err := plugin.Load(filepath.Join(src, name)); err != nil {
+			t.Errorf("entry %q: %v", name, err)
+		}
+	}
+}
+
+// TestEverySourceTemplateDeclaresWhatItNeeds holds the catalog's templates to ADR-40: each says where
+// it may stand and when it runs, in so many words (no default stands in for a publisher's choice), and
+// each has a definition, the one request its install review shows and accepts.
+func TestEverySourceTemplateDeclaresWhatItNeeds(t *testing.T) {
+	for _, name := range dirNames(t, src) {
+		data, err := os.ReadFile(filepath.Join(src, name, "plugin.json"))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var raw struct {
+			Widgets []map[string]json.RawMessage `json:"widgets"`
+		}
+		if err := json.Unmarshal(data, &raw); err != nil {
+			t.Fatal(err)
+		}
+		for i, w := range raw.Widgets {
+			for _, key := range []string{"places", "runs"} {
+				if _, ok := w[key]; !ok {
+					t.Errorf("entry %q: template %d declares no %s", name, i, key)
+				}
+			}
+		}
+		m, err := plugin.ParseManifest(data, name)
+		if err != nil {
+			continue // TestEverySourcePluginManifestParses names it
+		}
+		defs, err := m.Definitions()
+		if err != nil || len(defs) != len(m.Widgets) {
+			t.Errorf("entry %q: definitions %d of %d: %v", name, len(defs), len(m.Widgets), err)
+		}
+	}
+}
+
+// shelf is the shelf half of an entry.json, as the generator reads it (entryread.go).
+type shelf struct {
+	Title     string `json:"title"`
+	Category  string `json:"category"`
+	Featured  bool   `json:"featured"`
+	Pitch     string `json:"pitch"`
+	Publisher string `json:"publisher"`
+	Example   string `json:"example"`
+}
+
+// readShelf reads one source entry's shelf.
+func readShelf(t *testing.T, name string) shelf {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(src, name, "entry.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s shelf
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatalf("%s/entry.json: %v", name, err)
+	}
+	return s
+}
+
+// TestEveryEntryStandsOnAShelf holds every source entry, signed or not, to what the Library shows of
+// it: a shelf of library.Categories, who made it, something a person would ask it, and a pitch on
+// every featured one that fits a card's line. The generator refuses the same (checkShelf); this is the
+// check that runs without generating.
+func TestEveryEntryStandsOnAShelf(t *testing.T) {
+	featured := 0
+	for _, name := range dirNames(t, src) {
+		s := readShelf(t, name)
+		if !library.KnownCategory(s.Category) {
+			t.Errorf("entry %q: category %q is not one of library.Categories", name, s.Category)
+		}
+		if strings.TrimSpace(s.Publisher) == "" {
+			t.Errorf("entry %q: no publisher", name)
+		}
+		if strings.TrimSpace(s.Example) == "" {
+			t.Errorf("entry %q: no example of what to ask it", name)
+		}
+		if s.Featured {
+			featured++
+			if strings.TrimSpace(s.Pitch) == "" {
+				t.Errorf("entry %q is featured without a pitch", name)
+			}
+		}
+		if n := len([]rune(s.Pitch)); n > 90 {
+			t.Errorf("entry %q: the pitch is %d characters, a card shows 90", name, n)
+		}
+	}
+	// The shelf at the top is a choice, not a second list: two or three things worth a first look.
+	if featured < 2 || featured > 3 {
+		t.Errorf("%d entries are featured; the Featured shelf holds two or three", featured)
+	}
+}
+
+// TestThePublishedShelfIsTheSources: what the daemon offers stands on the shelf its source names,
+// featured as it says; its pitch, publisher and example are the source's, or left out where the
+// signature was made before it had them (library.verifyItemSignature), never something else.
+func TestThePublishedShelfIsTheSources(t *testing.T) {
+	for _, it := range fetch(t).Items {
+		s := readShelf(t, it.ID)
+		if it.Category != s.Category || it.Featured != s.Featured {
+			t.Errorf("entry %q stands on %q (featured %v), its source on %q (featured %v): run `go generate ./catalog/`",
+				it.ID, it.Category, it.Featured, s.Category, s.Featured)
+		}
+		for field, pair := range map[string][2]string{
+			"pitch": {it.Pitch, s.Pitch}, "publisher": {it.Publisher, s.Publisher}, "example": {it.Example, s.Example},
+		} {
+			if pair[0] != "" && pair[0] != pair[1] {
+				t.Errorf("entry %q: the published %s %q is not its source's %q", it.ID, field, pair[0], pair[1])
+			}
+		}
+	}
+}
+
+// TestEveryTemplateHasAPreview holds every widget template of the source tree to the Library's card:
+// it brings a demo answer, and that answer, through the template's own mapping and view, draws its
+// widget (widget.Template.Preview), so what the shop shows is what the widget will show.
+func TestEveryTemplateHasAPreview(t *testing.T) {
+	for _, name := range dirNames(t, src) {
+		data, err := os.ReadFile(filepath.Join(src, name, "plugin.json"))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := plugin.ParseManifest(data, name)
+		if err != nil {
+			continue // TestEverySourcePluginManifestParses names it
+		}
+		for _, tpl := range m.Widgets {
+			p, err := m.Preview(tpl, time.Now(), time.UTC)
+			switch {
+			case err != nil:
+				t.Errorf("entry %q: template %q: %v", name, tpl.ID, err)
+			case p == nil:
+				t.Errorf("entry %q: template %q brings no demo answer to draw its preview from", name, tpl.ID)
+			case p.View == "" || p.Model == nil:
+				t.Errorf("entry %q: template %q draws nothing: %+v", name, tpl.ID, p)
+			}
+		}
+	}
+}
+
+// TestThePreviewCheckCanSeeABrokenDemo is the counter-check: a demo that gives nothing for a value
+// the view reads, or is not JSON, is refused by the parser the build and the daemon share.
+func TestThePreviewCheckCanSeeABrokenDemo(t *testing.T) {
+	const base = `{"name":"fuel","version":"1","uses":[],
+		"tools":[{"name":"prices","description":"d","parameters":{"type":"object"},"readOnly":true}],
+		"widgets":[{"id":"cheapest","title":"Cheapest","source":{"tool":"prices"},"places":["pinned"],"runs":"background",
+			"refresh":{"interval":{"every":"15m"}},"map":{"price":"$.price"},"view":{"stat":{"value":"price"}},
+			"demo":%s}]}`
+	for name, demo := range map[string]string{
+		"valid":         `{"price":1.699}`,
+		"a value short": `{"cost":1.699}`,
+		"not an answer": `"just text"`,
+	} {
+		_, err := plugin.ParseManifest([]byte(strings.Replace(base, "%s", demo, 1)), "fuel")
+		if (err == nil) != (name == "valid") {
+			t.Errorf("%s: err = %v", name, err)
 		}
 	}
 }

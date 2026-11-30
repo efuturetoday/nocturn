@@ -1,0 +1,25 @@
+:host {
+  display: block;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--n-space-2);
+  margin: var(--n-space-3) 0 0;
+  padding: var(--n-space-3) 0;
+  border-top: var(--n-line) solid var(--n-rule);
+  border-bottom: var(--n-line) solid var(--n-rule);
+  font: var(--n-type-value);
+  color: var(--n-text);
+}
+.cap {
+  margin-right: var(--n-space-1);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.dot {
+  color: var(--n-text-faint);
+}

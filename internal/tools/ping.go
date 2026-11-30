@@ -15,12 +15,13 @@ import (
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/netgate"
 )
 
 // pingTimeout bounds how long a single ICMP echo waits for its reply.
 const pingTimeout = 4 * time.Second
 
-// ping gates on NetKind with the target host, like dns_resolve and fetch: ICMP is an exfiltration
+// ping gates on netgate.Kind with the target host, like dns_resolve and fetch: ICMP is an exfiltration
 // channel (the pinged host, and the payload, carry data off-box), so an unknown host escalates to the
 // same human approval. It is a read: a probe observes, it never mutates.
 
@@ -33,13 +34,17 @@ type pingResult struct {
 }
 
 func (n *Net) pingTool() (agentkit.Tool, error) {
-	return agentkit.NewTool("ping",
+	t, err := agentkit.NewTool("ping",
 		"Send one ICMP echo to a host and report whether it answered. Returns a JSON object {host, ip, ok, rtt_ms}.",
 		n.ping,
 		agentkit.WithSchema(agentkit.Object(
 			agentkit.Prop("host", agentkit.String("The hostname or IP to ping")),
 		).Require("host")),
 	)
+	if err != nil {
+		return nil, err
+	}
+	return gate.WithReadOnly(gate.WithTargets(t, "/host")), nil
 }
 
 func (n *Net) ping(ctx context.Context, args string) (string, error) {
@@ -52,13 +57,11 @@ func (n *Net) ping(ctx context.Context, args string) (string, error) {
 	if a.Host == "" {
 		return "", errors.New("missing required field: host")
 	}
-	if err := gate.Check(ctx, gate.Action{Kind: NetKind, Target: a.Host}, HostMatch, NetSuggestions(a.Host)...); err != nil {
+	if err := gate.Check(ctx, gate.Action{Kind: netgate.Kind, Target: a.Host}); err != nil {
 		return "", err
 	}
-	if n.scanner != nil {
-		if err := n.scanner.ScanEgress(a.Host, ""); err != nil {
-			return "", fmt.Errorf("egress blocked: %w", err)
-		}
+	if err := n.scanner.ScanEgress(a.Host, ""); err != nil {
+		return "", fmt.Errorf("egress blocked: %w", err)
 	}
 
 	// A raw IP (v4 or v6) is pinged directly — no DNS — so `ping 127.0.0.1` never depends on the

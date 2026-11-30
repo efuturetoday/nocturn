@@ -1,0 +1,266 @@
+/* The composer: a rule-strong line on top, the page colour, square keys. The tokens are a-spec's
+   n-composer row: the top rule, the caret, the key and the thumbnail size. */
+:host {
+  --n-comp-rule: var(--n-rule-strong);
+  --n-comp-caret: var(--n-text);
+  --n-comp-key: var(--n-size-key);
+  --n-comp-line: 22px;
+  --n-comp-lines: 6;
+  --n-comp-caret-col: 12px;
+  --n-comp-pad-y: 11px;
+  --n-comp-go: 48px;
+  --n-comp-attach: var(--n-size-target);
+  --n-comp-rec-dot: 7px;
+  --n-comp-lock-height: 56px;
+
+  display: block;
+  border-top: var(--n-line) solid var(--n-comp-rule);
+  background: var(--n-bg);
+}
+
+/* The page's column (n-page-body), as the transcript above it is, so on a wide pane both stop at the
+   reading measure and line up; the composer adds its own air above and below. */
+.box {
+  padding-block: var(--n-space-3);
+}
+
+.note {
+  margin: 0 var(--n-space-1) var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-muted);
+}
+
+/* Attach, the field and the key: one control. One outline round all three, square corners, and one
+   hairline where the key segment begins. The key is as tall as a single line of the field and
+   keeps to the bottom edge when the field grows, as an input group's button does. */
+.group {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  border: var(--n-line) solid var(--n-comp-rule);
+  border-radius: var(--n-radius);
+}
+.group:focus-within {
+  border-color: var(--n-text-muted);
+}
+
+/* A caret column on the field's left holds the block caret while nothing is written and the field
+   is not focused; focused, the native caret blinks in the same column, so nothing moves. */
+.field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: var(--n-comp-pad-y) var(--n-space-3) var(--n-comp-pad-y) 0;
+  cursor: text;
+}
+/* With words in it the field keeps room at its right for the clear key, which sits on the last line. */
+.field.clearable {
+  padding-right: 32px;
+}
+.clear {
+  position: absolute;
+  right: 2px;
+  bottom: calc(var(--n-comp-pad-y) - 3px);
+}
+.caret {
+  position: absolute;
+  top: calc(var(--n-comp-pad-y) + 2px);
+  left: 0;
+  width: 8px;
+  height: 18px;
+  background: var(--n-comp-caret);
+  visibility: hidden;
+}
+.field.empty:not(.focused, .covered) .caret {
+  visibility: visible;
+}
+/* While a voice note records, the field keeps its place (and its draft) under the readout. */
+.field.covered {
+  visibility: hidden;
+}
+
+/* The recording's readout, over the field's segment: a lit square blinking once a second, the
+   time, the level, and what sliding left does. Mono cap, as the voice screen's readout. */
+.rec {
+  position: absolute;
+  inset: 0 var(--n-comp-go) 0 0;
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  padding: 0 var(--n-space-3);
+  overflow: hidden;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-muted);
+}
+.rec .dot {
+  flex: none;
+  width: var(--n-comp-rec-dot);
+  height: var(--n-comp-rec-dot);
+  background: var(--n-text);
+  animation: rec-blink 1s steps(1) infinite;
+}
+.rec .clock {
+  flex: none;
+  font: var(--n-type-id);
+  color: var(--n-text);
+}
+.rec .level {
+  flex: 1;
+  max-width: 96px;
+}
+.rec .slide {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding-left: var(--n-space-2);
+  background: var(--n-bg);
+  color: var(--n-text-faint);
+  white-space: nowrap;
+}
+@keyframes rec-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rec .dot {
+    animation: none;
+  }
+}
+
+/* Above the held microphone: where to slide to lock it. An outlined column on the page colour,
+   rising with the finger. */
+.lock {
+  position: absolute;
+  right: calc(-1 * var(--n-line));
+  bottom: calc(100% + var(--n-space-2));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: var(--n-comp-go);
+  height: var(--n-comp-lock-height);
+  border: var(--n-line) solid var(--n-comp-rule);
+  border-radius: var(--n-radius);
+  background: var(--n-bg);
+  color: var(--n-text-muted);
+  pointer-events: none;
+}
+
+/* The key segment: inverted, the one filled key of the composer, behind a hairline. Its height is the
+   field's single line plus the field's padding, so the two segments are equal while one line is
+   written. */
+.go {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--n-comp-go);
+  height: calc(var(--n-comp-line) + 2 * var(--n-comp-pad-y));
+  padding: 0;
+  border: 0;
+  border-left: var(--n-line) solid var(--n-comp-rule);
+  border-radius: 0;
+  background: var(--n-accent);
+  color: var(--n-on-accent);
+  cursor: pointer;
+}
+/* The inverted key answers as every inverted key: a step towards text-muted under a resting pointer,
+   text-muted while pressed. */
+@media (hover: hover) and (pointer: fine) {
+  .go:hover:not(:disabled) {
+    background: var(--n-accent-hover);
+  }
+}
+.go:active:not(:disabled) {
+  background: var(--n-text-muted);
+}
+.go:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.go:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+/* The microphone is held, not tapped: no selection, no callout, no scroll taking the finger. */
+.go.mic {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Held: the key stays inverted and grows a 2px ink rule along its top, the lit state of a key. */
+.go.mic.held {
+  box-shadow: inset 0 var(--n-line-mark) 0 var(--n-on-accent);
+}
+
+.composer-field {
+  min-height: 0;
+  margin: 0;
+  font: var(--n-type-body);
+  color: var(--n-text);
+  /* Stated, so the caret is the ink colour in both modes rather than the UA's default. */
+  caret-color: var(--n-comp-caret);
+  --background: transparent;
+  --border-width: 0;
+  --padding-start: var(--n-comp-caret-col);
+  --padding-end: 0;
+  --padding-top: 0;
+  --padding-bottom: 0;
+  --placeholder-color: var(--n-text-faint);
+  --placeholder-opacity: 1;
+  /* Ionic md colours the caret with --highlight-color (caret-color: var(--highlight-color) on focus),
+       so the highlight colours stay ink: transparent hides the caret. The underline goes through
+     --highlight-height alone: the group's outline is the field's. */
+  --highlight-height: 0;
+  --highlight-color-focused: var(--n-comp-caret);
+  --highlight-color-valid: var(--n-comp-caret);
+  --highlight-color-invalid: var(--n-comp-caret);
+}
+
+/* The attach mark: the quiet end of the control. No box and no hairline of its own, faint ink until
+   it is pressed; as tall as the key segment and kept at the bottom with it. */
+.attach {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--n-comp-attach);
+  height: calc(var(--n-comp-line) + 2 * var(--n-comp-pad-y));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-faint);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .attach:hover:not(:disabled) {
+    color: var(--n-text);
+  }
+}
+.attach:active,
+.attach:focus-visible {
+  color: var(--n-text);
+}
+.attach:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: -2px;
+}
+.attach:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+/* The model takes no pictures: the mark looks off but still answers, with the reason. */
+.attach.blocked {
+  opacity: 0.45;
+}
+/* While a voice note records, the readout takes the whole segment from the left edge (the discard
+   key, once locked, stands where the mark was): the mark keeps its place but is not drawn. */
+.group.recording .attach {
+  visibility: hidden;
+}

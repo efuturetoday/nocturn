@@ -124,35 +124,28 @@ func deny(err error) (bool, gate.Grant, gate.Recall, error) {
 	return false, gate.Grant{}, gate.RecallNever, err
 }
 
-// options builds the answers on offer: allow once (remembering nothing), for this session, always —
-// each on the action's EXACT target — then the tool's suggested widenings, each always-remembered.
-// The order is the presentation order and matches internal/hitl, so the same action reads the same
-// way whether it is answered here or on the phone.
-//
-// The ceiling drops what the gate would narrow anyway, through the same gate.Offerable the phone's
-// sheet uses — a person at a terminal must not be offered "always" for a kind that is asked every
-// time either. A widening's LABEL still says "always", which is why an unofferable one is dropped
-// rather than relabelled: "always net api.example.com, for this call only" is not a button.
+// options is gate.Answers labelled for the modal, in the same order the phone shows them, so the same
+// action reads the same way wherever it is answered. A widening is labelled with what it remembers
+// ("session" under a session ceiling, else "always") and the grant it reaches.
 func options(a gate.Action, ceiling gate.Recall, suggest []gate.Grant) []Option {
-	exact := gate.Grant{Kind: a.Kind, Target: a.Target}
-	var opts []Option
-	add := func(lbl string, want gate.Recall, g gate.Grant, widens bool) {
-		recall, ok := gate.Offerable(want, ceiling, widens)
-		if !ok {
-			return
-		}
-		opts = append(opts, Option{Label: lbl, Grant: g, Recall: recall, Widens: widens})
-	}
-	answer := func(lbl string, want gate.Recall) { add(lbl, want, exact, false) }
-	widening := func(g gate.Grant) { add("always "+label(g), gate.RecallAlways, g, true) }
-
-	answer("once", gate.RecallNever)
-	answer("this session", gate.RecallSession)
-	answer("always", gate.RecallAlways)
-	for _, s := range suggest {
-		widening(s)
+	answers := gate.Answers(a, ceiling, suggest)
+	opts := make([]Option, 0, len(answers))
+	for _, ans := range answers {
+		opts = append(opts, Option{Label: answerLabel(ans), Grant: ans.Grant, Recall: ans.Recall, Widens: ans.Widens})
 	}
 	return opts
+}
+
+// answerLabel is what the modal shows for an answer.
+func answerLabel(ans gate.Answer) string {
+	switch {
+	case ans.Widens:
+		return ans.Recall.String() + " " + label(ans.Grant)
+	case ans.Name == "session":
+		return "for a while"
+	default:
+		return ans.Name // "once", "always"
+	}
 }
 
 // label renders a grant for the modal. It reads gate types only — never a tool's arguments — so an

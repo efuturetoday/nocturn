@@ -277,3 +277,54 @@ func TestHandleDaemon_SaysWhereToConnectAndNothingAboutAuthority(t *testing.T) {
 		}
 	}
 }
+
+// POST /devices/agent mints a remote agent's credential, for the local command line only.
+func TestHandleAgentEnrol(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	s := testStore(t)
+	cli, err := s.Mint("cli", auth.ClassTool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := s.Mint("phone", auth.ClassApp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(bearer string, body any) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, "/devices/agent", strings.NewReader(string(raw)))
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		rec := httptest.NewRecorder()
+		handleAgentEnrol(rec, req, s, log)
+		return rec
+	}
+
+	rec := call(cli, map[string]string{"name": "claude"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the command line enrolling an agent: %d %s", rec.Code, rec.Body)
+	}
+	var out struct{ Bearer string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Bearer == "" {
+		t.Fatalf("no bearer in %s", rec.Body)
+	}
+	dev, ok := s.Lookup(out.Bearer)
+	if !ok || capabilitiesOf(dev.Class) != (capabilities{tools: true}) {
+		t.Fatalf("the minted device = %+v, %v; want an agent", dev, ok)
+	}
+
+	if rec := call(app, map[string]string{"name": "x"}); rec.Code != http.StatusForbidden {
+		t.Errorf("an app on this route: %d, want 403 (it enrols through POST /devices)", rec.Code)
+	}
+	if rec := call(out.Bearer, map[string]string{"name": "x"}); rec.Code != http.StatusForbidden {
+		t.Errorf("an agent minting an agent: %d, want 403", rec.Code)
+	}
+	if rec := call("", map[string]string{"name": "x"}); rec.Code != http.StatusUnauthorized {
+		t.Errorf("no bearer: %d, want 401", rec.Code)
+	}
+	if rec := call(cli, map[string]string{"name": "  "}); rec.Code != http.StatusBadRequest {
+		t.Errorf("no name: %d, want 400", rec.Code)
+	}
+}

@@ -12,7 +12,8 @@ cp .env.example .env                  # OPENAI_BASE_URL / _MODEL / _API_KEY
 ```bash
 # `./...` is scoped to the CURRENT module. go.work makes the agentkit modules RESOLVE from here; it
 # does not put them in `./...`. Run each one, which is what CI does:
-for m in . agentkit agentkit/{gate,openai,tools,runtime,gemini}; do (cd $m && go build ./... && go vet ./... && go test -race ./...); done
+for m in . agentkit agentkit/{gate,openai,runtime,gemini}; do (cd $m && go build ./... && go vet ./... && go test -race ./...); done
+find . -name '*.go' -not -name '*_gsx.go' -not -path './mobile/*' -not -path './docs/*' -not -path './media/*' | xargs gopls check -severity=hint   # CI fails on any finding
 
 gofmt -l cmd internal agentkit        # must print nothing
 (cd docs && npm run build)            # validates every tool and gate-kind YAML against its schema
@@ -62,6 +63,12 @@ go generate ./internal/webui/         # copies dist/mobile/browser in; no bundle
 go install github.com/grindlemire/go-tui/cmd/tui@v0.18.2
 tui generate ./internal/tui/...
 
+# The app's protocol types (mobile/src/app/core/protocol/generated/) are generated from
+# internal/view and internal/serve (tygo.yaml); nocturn-protocol.ts re-exports them and adds the
+# unions over type/cmd. Prettier leaves the folder alone (mobile/.prettierignore): one writer.
+go install github.com/gzuidhof/tygo@v0.2.21
+tygo generate
+
 wat2wasm internal/sandbox/testdata/echo.wat -o internal/sandbox/testdata/echo.wasm
 internal/script/qjs/build.sh          # CI rebuilds and commits this too; by hand is just faster
 ```
@@ -79,9 +86,23 @@ go generate ./catalog/
 (cd catalog && go run import.go notion.com)                # list/probe MCP-registry candidates to curate
 ```
 
+Every `entry.json` carries the Library's shelf beside its listing: `category` (one of
+`library.Categories`, `internal/library/categories.go`), `publisher`, `example` (something a person
+would ask it), `pitch` (one line, at most 90 characters; required when `featured`) and `featured` (two
+or three entries). Every widget template in a `plugin.json` brings a `demo` answer the Library draws
+its preview from (`widget.Template.Preview`). The generator (`checkShelf`) and `catalog_test.go`
+refuse an entry without them. `pitch`, `publisher` and `example` are part of the signed listing
+(`library.ListingDigest`, hashed only when present); `category` and `featured` are the catalog's
+arrangement and are not. An entry signed before it had its pitch, publisher and example still
+verifies, without them: the daemon drops those three until it is re-signed (bump its serial and
+sign), so a catalog that gains its shelf never shows a claim nobody signed.
+
 Nothing UNSIGNED is published — the generator names the missing file and skips the entry, because a
-remote daemon drops an unsigned one anyway. `NOCTURN_CATALOG_DEV_KEY` adds a trusted public key to one
-daemon, for a locally signed plugin.
+remote daemon drops an unsigned one anyway, and nothing lists it. An entry written but
+not signed yet is listed in `awaitingSignature` (`catalog/catalog_test.go`), which every other check
+still runs on: its `plugin.json` parses and loads (`TestEverySourcePluginManifestParses`), and its
+tools run against canned answers (`catalog/plugins_test.go`). `NOCTURN_CATALOG_DEV_KEY` adds a trusted
+public key to one daemon, for a locally signed plugin.
 
 ## Speaker recognition
 

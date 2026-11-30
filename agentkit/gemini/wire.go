@@ -28,8 +28,15 @@ type setup struct {
 }
 
 type generationConfig struct {
-	ResponseModalities []string `json:"responseModalities,omitempty"` // "AUDIO" or "TEXT", one only
-	SpeechConfig       *speech  `json:"speechConfig,omitempty"`
+	ResponseModalities []string  `json:"responseModalities,omitempty"` // "AUDIO" or "TEXT", one only
+	SpeechConfig       *speech   `json:"speechConfig,omitempty"`
+	ThinkingConfig     *thinking `json:"thinkingConfig,omitempty"`
+}
+
+// thinking is how many tokens the model may think before it answers; the reasoning effort's knob on
+// Gemini.
+type thinking struct {
+	ThinkingBudget int `json:"thinkingBudget"`
 }
 
 type speech struct {

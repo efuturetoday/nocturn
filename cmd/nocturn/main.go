@@ -7,15 +7,15 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
-	"strconv"
+	"time"
 
 	"github.com/joho/godotenv"
 
@@ -24,9 +24,11 @@ import (
 	"github.com/efuturetoday/nocturn/agentkit/gemini"
 	"github.com/efuturetoday/nocturn/agentkit/openai"
 	"github.com/efuturetoday/nocturn/internal/auth"
+	"github.com/efuturetoday/nocturn/internal/devicepush"
 	"github.com/efuturetoday/nocturn/internal/hitl"
-	"github.com/efuturetoday/nocturn/internal/knowledge/embed"
+	"github.com/efuturetoday/nocturn/internal/imagegen"
 	"github.com/efuturetoday/nocturn/internal/library"
+	"github.com/efuturetoday/nocturn/internal/models"
 	"github.com/efuturetoday/nocturn/internal/push"
 	"github.com/efuturetoday/nocturn/internal/serve"
 	"github.com/efuturetoday/nocturn/internal/speaker"
@@ -34,6 +36,12 @@ import (
 	"github.com/efuturetoday/nocturn/internal/tui"
 	"github.com/efuturetoday/nocturn/internal/tui/logring"
 	"github.com/efuturetoday/nocturn/internal/workspace"
+)
+
+// The transcribers are agentkit's, which cannot import the port in serve they play.
+var (
+	_ serve.Transcriber = (*openai.Transcriber)(nil)
+	_ serve.Transcriber = (*gemini.Transcriber)(nil)
 )
 
 // dataRoot is everything nocturn persists outside a workspace: the workspaces themselves, the device
@@ -59,16 +67,15 @@ func main() {
 //
 // serveOpts configure the daemon and are ignored by the terminal path, which has no socket to serve.
 func runApp(serveAddr string, serveOpts ...serve.Option) int {
-	baseURL := os.Getenv("OPENAI_BASE_URL")
-	apiKey := os.Getenv("OPENAI_API_KEY")
-	model := os.Getenv("OPENAI_MODEL")
-	if model == "" {
-		model = "auto"
+	cfg, err := loadConfig(os.Getenv)
+	if err == nil && !cfg.HasLLM() {
+		err = errNoEndpoint
 	}
-	if baseURL == "" && apiKey == "" {
-		fmt.Fprintln(os.Stderr, "set OPENAI_BASE_URL / OPENAI_API_KEY / OPENAI_MODEL (or a .env)")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "nocturn:", err)
 		return 1
 	}
+	model := cfg.Model
 
 	// The daemon dies on SIGINT. The chat does not: it clears the terminal's ISIG, so Ctrl+C arrives
 	// there as a keystroke that cancels the running TURN, and go-tui handles a real SIGINT itself by
@@ -103,10 +110,14 @@ func runApp(serveAddr string, serveOpts ...serve.Option) int {
 		logger = newLogger(f, slog.LevelInfo, ring)
 	}
 
-	llm := openai.New(baseURL, apiKey, model,
-		openai.WithEffort(agentkit.Effort(os.Getenv("OPENAI_REASONING_EFFORT"))),
-		openai.WithLogger(agentkit.SlogLogger(logger)),
-	)
+	catalog, err := models.Load(cfg.ModelsFile, models.Preset{Name: "default", Label: "Default", Model: model, Effort: true})
+	if err != nil {
+		logger.Error("model presets", "file", cfg.ModelsFile, "err", err)
+		return 1
+	}
+	def, _ := catalog.Get("")
+	model = def.Model // what a chat that names no preset runs on, for the start line and the terminal
+	llm := models.NewRouter(catalog, func(p models.Preset) agentkit.LLM { return chatClient(cfg, p, logger) })
 
 	// The terminal asks in a modal on the screen it owns; the daemon routes approvals out of band to
 	// a connected device via the hitl broker, and wakes a backgrounded device with a push (APNs) when
@@ -127,7 +138,6 @@ func runApp(serveAddr string, serveOpts ...serve.Option) int {
 		approver = ui.Approver
 		notifier = tui.NewNotifier(ui.Feed) // a proactive notify becomes a notice in the transcript
 	} else {
-		var err error
 		devices, err = auth.New(devicePath)
 		if err != nil {
 			logger.Error("device store", "err", err)
@@ -139,7 +149,7 @@ func runApp(serveAddr string, serveOpts ...serve.Option) int {
 		// so a second copy per workspace would buy nothing. Absent when unconfigured, and absence is
 		// the whole handling — recognition then reports an unknown speaker and everything else runs as
 		// it did before.
-		if path := os.Getenv("NOCTURN_SPEAKER_MODEL"); path != "" {
+		if path := cfg.SpeakerModel; path != "" {
 			embedder, err = speaker.Open(path)
 			if err != nil {
 				logger.Error("speaker model", "path", path, "err", err)
@@ -153,10 +163,10 @@ func runApp(serveAddr string, serveOpts ...serve.Option) int {
 				"the whoami tool is not registered until then")
 		}
 		pushLog := logger.With("component", "push")
-		sender := apnsSender(pushLog) // nil when APNs is not configured
-		broker = hitl.NewBroker(pusherFor(sender, devices, pushLog), logger)
+		senders := pushSenders(devices, pushLog) // empty when no provider is configured
+		broker = hitl.NewBroker(devicepush.NewWaker(devices, senders, pushLog), logger)
 		approver = broker
-		notifier = &pushNotifier{devices: devices, sender: sender, log: pushLog}
+		notifier = devicepush.NewNotifier(devices, senders, pushLog)
 	}
 	master := buildMaster(logger)
 	// Proactive messages route by device presence, the same signal that routes approvals. The broker
@@ -165,11 +175,7 @@ func runApp(serveAddr string, serveOpts ...serve.Option) int {
 	// reports nobody in the foreground, which is exactly right — every notification takes the print
 	// path.
 	active := broker.AnyActive
-	embedCfg, err := embedConfig()
-	if err != nil {
-		logger.Error("embedding config", "err", err)
-		return 1
-	}
+	embedCfg := cfg.Embed
 	if embedCfg.Configured() {
 		logger.Info("document search enabled", "model", embedCfg.Model, "dims", embedCfg.Dims)
 	}
@@ -178,8 +184,16 @@ func runApp(serveAddr string, serveOpts ...serve.Option) int {
 	// for a spoken session is told so rather than left waiting for audio that cannot come; without an
 	// embedding endpoint, knowledge_search does not exist rather than failing on every call.
 	host := workspace.Host{
-		LLM: llm, Live: liveModel(logger), Approver: approver, Master: master,
-		Notifier: notifier, Active: active, Speaker: embedder, Embed: embedCfg, Log: logger,
+		LLM: llm, Live: liveModel(cfg, logger), Approver: approver, Master: master,
+		Notifier: notifier, Active: active, Speaker: embedder, Embed: embedCfg,
+		Attachments: cfg.Attachments, HistoryImages: catalog.HistoryImages(), SSH: cfg.SSH, Show: cfg.Show, Log: logger,
+	}
+	if host.Painter, host.ImageModel, err = imageModel(cfg, catalog, logger); err != nil {
+		logger.Error("image model", "file", cfg.ModelsFile, "err", err)
+		return 1
+	}
+	if devices != nil {
+		host.RemoteDevices = serve.RemoteAgents(devices)
 	}
 
 	// The terminal takes the screen BEFORE any of this runs — opening a workspace does vault work
@@ -207,21 +221,25 @@ func runApp(serveAddr string, serveOpts ...serve.Option) int {
 		serveOpts = append(serveOpts, serve.OnDevicesChanged(func() {
 			ensureCLICredential(devices, logger)
 		}))
-		// The curated catalog. On by default, pointed at the one this project publishes, because a
-		// library that is empty until the user hosts a JSON file is a library nobody opens twice.
-		// Nothing is fetched here — the first request leaves the machine when a device asks for the
-		// list — so a daemon whose owner never opens the library still talks to nobody about it.
-		//
-		// catalogOff is what makes the default overridable in both directions: an empty variable now
-		// means "the default", so "no catalog at all" needs a word of its own rather than the absence
-		// of one.
-		if url := cmp.Or(os.Getenv("NOCTURN_CATALOG_URL"), library.DefaultURL); url != catalogOff {
+		// The curated catalog (loadConfig decides whether there is one). Nothing is fetched here — the
+		// first request leaves the machine when a device asks for the list — so a daemon whose owner
+		// never opens the library still talks to nobody about it.
+		// Prometheus' view of the daemon, behind a token of its own: it names installed MCP servers.
+		// Read here, where it is used, like the other credentials.
+		if token := os.Getenv("NOCTURN_METRICS_TOKEN"); token != "" {
+			serveOpts = append(serveOpts, serve.WithMetrics(token))
+			logger.Info("metrics enabled", "path", "/metrics")
+		}
+		if url := cfg.CatalogURL; url != "" {
 			serveOpts = append(serveOpts, serve.WithLibrary(
 				library.New(library.Source{URL: url}, dataRoot, logger),
 			))
 			logger.Info("library enabled", "catalog", url)
 		}
-		if err := serve.Serve(ctx, serveAddr, spaces, devices, broker, embedder, logger, serveOpts...); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if opt := voiceNotes(cfg, logger); opt != nil {
+			serveOpts = append(serveOpts, opt)
+		}
+		if err := serve.Serve(ctx, serveAddr, spaces, devices, broker, embedder, catalog, logger, serveOpts...); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("serve", "err", err)
 			return 1
 		}
@@ -235,7 +253,7 @@ func runApp(serveAddr string, serveOpts ...serve.Option) int {
 // because the chat manager snapshots its event sink when a session's pump starts — an agent firing
 // first would stream into nothing.
 func runTUI(ctx context.Context, ui tui.Deps, host workspace.Host, model string) int {
-	err := tui.Run(ctx, ui, func(ctx context.Context) (*workspace.Workspace, error) {
+	err := tui.Run(ctx, ui, func(ctx context.Context) (tui.Workspace, error) {
 		spaces, err := workspace.NewRegistry(host, wsRoot)
 		if err != nil {
 			return nil, err
@@ -262,137 +280,123 @@ func runTUI(ctx context.Context, ui tui.Deps, host workspace.Host, model string)
 	return 1
 }
 
-// liveModel builds the duplex speech model from GEMINI_*, or nil when it is not configured.
-//
-// The model id is required rather than defaulted because live-capable ids churn and, more
-// importantly, differ in what they support: one without asynchronous function calling stops the
-// whole conversation on every tool call, which is unusable once approvals are involved. A stale
-// built-in default would fail at connect time, or worse, connect and behave subtly wrong.
-func liveModel(log *slog.Logger) agentkit.LiveLLM {
-	key, model := os.Getenv("GEMINI_API_KEY"), os.Getenv("GEMINI_LIVE_MODEL")
-	if key == "" || model == "" {
-		return nil
+// chatClient is the client one model preset runs on: the OpenAI-compatible endpoint with the preset's
+// model id, told what that model takes.
+func chatClient(cfg appConfig, p models.Preset, log *slog.Logger) agentkit.LLM {
+	opts := []openai.Option{
+		openai.WithEffort(agentkit.Effort(cfg.Effort)),
+		openai.WithLogger(agentkit.SlogLogger(log)),
 	}
-	log.Info("voice enabled", "model", model)
-	return gemini.New(dialGemini, key, model, gemini.WithLogger(agentkit.SlogLogger(log)))
+	if p.Images {
+		opts = append(opts, openai.WithImages())
+	}
+	if p.Audio {
+		opts = append(opts, openai.WithAudio())
+	}
+	if !p.Effort {
+		opts = append(opts, openai.WithoutEffort())
+	}
+	return openai.New(cfg.BaseURL, cfg.APIKey, p.Model, opts...)
 }
 
-// embedConfig resolves where to embed documents, from the environment.
-//
-//	NOCTURN_EMBED_BASE_URL   endpoint          falls back to OPENAI_BASE_URL
-//	NOCTURN_EMBED_API_KEY    key for it        falls back to OPENAI_API_KEY
-//	NOCTURN_EMBED_MODEL      embedding model   defaults to "auto" — NEVER OPENAI_MODEL
-//	NOCTURN_EMBED_DIMS       vector length     defaults to the adapter's own default
-//
-// The endpoint and key fall back because one gateway usually serves both, and making somebody repeat
-// two values to use a feature is how a feature goes unused. The MODEL deliberately does not:
-// OPENAI_MODEL names a CHAT model, and a chat model id handed to /v1/embeddings gets "unknown
-// embedding model" at best and something that answers meaninglessly at worst.
-func embedConfig() (embed.Config, error) {
-	cfg := embed.Config{
-		BaseURL: cmp.Or(os.Getenv("NOCTURN_EMBED_BASE_URL"), os.Getenv("OPENAI_BASE_URL")),
-		APIKey:  cmp.Or(os.Getenv("NOCTURN_EMBED_API_KEY"), os.Getenv("OPENAI_API_KEY")),
-		Model:   cmp.Or(os.Getenv("NOCTURN_EMBED_MODEL"), embed.DefaultModel),
-		Dims:    embed.DefaultDims,
-	}
-	if raw := os.Getenv("NOCTURN_EMBED_DIMS"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n <= 0 {
-			// Refused rather than defaulted: a typo would build the index at a length nobody chose, and
-			// the only symptom is search that quietly works less well.
-			return embed.Config{}, fmt.Errorf("NOCTURN_EMBED_DIMS=%q is not a positive number", raw)
-		}
-		cfg.Dims = n
-	}
-	return cfg, nil
-}
+// paintTimeout bounds one request for pictures: a picture takes seconds to a minute, a provider that
+// takes longer is not going to answer.
+const paintTimeout = 3 * time.Minute
 
-// apnsSender builds the APNs sender from NOCTURN_APNS_*; nil when unconfigured or on error, so both
-// the hitl waker and the notify tool degrade to a log line rather than failing.
-func apnsSender(log *slog.Logger) push.Sender {
-	sender, err := push.APNSFromEnv()
+// imageModel is the painter the image tools draw with and the model as the owner named it, or a nil
+// painter when the owner named no image model (models.Settings.ImageModel). The model is asked on the
+// endpoint the chats use, by the API its preset names; the log says where descriptions go.
+func imageModel(cfg appConfig, catalog *models.Catalog, log *slog.Logger) (imagegen.Painter, imagegen.Model, error) {
+	p, ok := catalog.Image()
+	if !ok {
+		log.Info("image tools off — no imageModel in the model presets")
+		return nil, imagegen.Model{}, nil
+	}
+	client, err := openai.NewImageClient(cfg.BaseURL, cfg.APIKey, p.Model, openai.ImageAPI(p.ImageAPI),
+		openai.WithImageHTTPClient(&http.Client{Timeout: paintTimeout}))
 	if err != nil {
+		return nil, imagegen.Model{}, err
+	}
+	log.Info("image tools enabled: descriptions and pictures to change are sent to the image model when a person allows it",
+		"to", hostOf(cfg.BaseURL), "model", p.Model, "api", p.ImageAPI, "edits", p.Images)
+	paint := imagegen.PainterFunc(func(ctx context.Context, r imagegen.Request) (imagegen.Result, error) {
+		res, err := client.Make(ctx, openai.ImageRequest{
+			Prompt: r.Prompt, Shape: openai.Shape(r.Shape), N: r.N, Inputs: r.Inputs, Mask: r.Mask,
+		})
+		if err != nil {
+			return imagegen.Result{}, err
+		}
+		return imagegen.Result{Images: res.Images, Text: res.Text, Cost: res.Cost, Costed: res.Costed}, nil
+	})
+	return paint, imagegen.Model{Label: p.Label, ID: p.Model, Edits: p.Images, Price: p.PricePerImage}, nil
+}
+
+// liveModel builds the duplex speech model, or nil when it is not configured (loadConfig).
+func liveModel(cfg appConfig, log *slog.Logger) agentkit.LiveLLM {
+	if cfg.LiveKey == "" || cfg.LiveModel == "" {
+		return nil
+	}
+	log.Info("voice enabled", "model", cfg.LiveModel)
+	return gemini.New(dialGemini, cfg.LiveKey, cfg.LiveModel, gemini.WithLogger(agentkit.SlogLogger(log)))
+}
+
+// transcribeTimeout bounds one request to the transcription model, under the daemon's own bound per
+// note: a backstop for a connection that stalls without failing.
+const transcribeTimeout = 2 * time.Minute
+
+// voiceNotes is the option that has voice notes transcribed, or nil when they are off (loadConfig).
+// The recording leaves this machine for whoever transcribes it, a destination of its own, so the log
+// says where either way, and the app is told by name (ADR-31).
+func voiceNotes(cfg appConfig, log *slog.Logger) serve.Option {
+	t := cfg.Transcribe
+	client := &http.Client{Timeout: transcribeTimeout}
+	switch t.Provider {
+	case transcribeOpenAI:
+		by := hostOf(t.BaseURL) + " (" + t.Model + ")"
+		log.Info("voice notes enabled: recordings are sent for transcription", "to", hostOf(t.BaseURL), "model", t.Model)
+		return serve.WithTranscriber(openai.NewTranscriber(t.BaseURL, t.Key, t.Model, openai.WithHTTPClient(client)), by)
+	case transcribeGemini:
+		log.Info("voice notes enabled: recordings are sent for transcription", "to", "Google Gemini", "model", t.Model)
+		return serve.WithTranscriber(gemini.NewTranscriber(t.Key, t.Model, gemini.WithHTTPClient(client)), "Google Gemini ("+t.Model+")")
+	default:
+		log.Info("voice notes off — no recording leaves this machine; NOCTURN_TRANSCRIBE names who writes them down")
+		return nil
+	}
+}
+
+// hostOf is the host of an endpoint's URL, what the owner is told a recording goes to; the URL itself
+// when it has none.
+func hostOf(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return raw
+}
+
+// pushSenders builds a sender per platform from the environment: APNs (NOCTURN_APNS_*) for iOS, FCM
+// (NOCTURN_FCM_CREDENTIALS) for Android. One that is unset or fails to load is left out with a log
+// line, so the daemon runs and the other platform is still reached. A token a provider reports as
+// permanently invalid is dropped from its device, so it is not pushed to again.
+func pushSenders(devices *auth.Store, log *slog.Logger) devicepush.Senders {
+	dropped := func(provider string) func(string) {
+		return func(token string) {
+			if devices.DropPushToken(token) {
+				log.Info("dropped a push token the provider no longer accepts", "provider", provider)
+			}
+		}
+	}
+	senders := devicepush.Senders{}
+	if apns, err := push.APNSFromEnv(dropped("apns")); err != nil {
 		log.Warn("apns push disabled", "err", err)
-		return nil
+	} else if apns != nil {
+		senders[devicepush.IOS] = apns
+		log.Info("apns push enabled")
 	}
-	if sender == nil {
-		return nil // NOCTURN_APNS_KEY unset — push off
+	if fcm, err := push.FCMFromEnv(dropped("fcm")); err != nil {
+		log.Warn("fcm push disabled", "err", err)
+	} else if fcm != nil {
+		senders[devicepush.Android] = fcm
+		log.Info("fcm push enabled")
 	}
-	log.Info("apns push enabled")
-	return sender
-}
-
-// pusherFor builds the out-of-band waker for the hitl broker: a real push when sender is set, else a
-// logging placeholder.
-func pusherFor(sender push.Sender, devices *auth.Store, log *slog.Logger) hitl.Pusher {
-	if sender == nil {
-		return hitl.NewLogPusher(log)
-	}
-	return &pushWaker{devices: devices, sender: sender}
-}
-
-// pushNotifier is the notify tool's user-facing sender in daemon mode: it pushes to every paired iOS
-// device. A nil sender (APNs unconfigured) degrades to a log line rather than an error.
-type pushNotifier struct {
-	devices *auth.Store
-	sender  push.Sender
-	log     *slog.Logger
-}
-
-func (p *pushNotifier) Notify(ctx context.Context, n tools.Notification) error {
-	if p.sender == nil {
-		// Metadata only: APNs being unconfigured is the default in development, so logging the body
-		// here would route every reminder's personal text to the log on the common path.
-		p.log.Info("notify (no push configured)", "kind", n.Kind, "ws", n.Ws, "len", len(n.Message))
-		return nil
-	}
-	var tokens []string
-	for _, t := range p.devices.PushTargets() {
-		if t.Platform == "ios" || t.Platform == "" {
-			tokens = append(tokens, t.Token)
-		}
-	}
-	if len(tokens) == 0 {
-		return nil
-	}
-	title := n.Title
-	if title == "" {
-		title = "Nocturn"
-	}
-	kind := n.Kind
-	if kind == "" {
-		kind = tools.NotifyKind // the app switches on this; never hand it an empty discriminator
-	}
-	// kind + ws + chatId let the app label the notification and open the conversation it came from on
-	// a tap; the push itself carries no authority, only the message the user already agreed to
-	// receive. chatId is omitted when there is nothing to open.
-	data := map[string]string{"type": kind, "ws": n.Ws}
-	if n.ChatID != "" {
-		data["chatId"] = n.ChatID
-	}
-	return p.sender.Send(ctx, push.Message{Title: title, Body: n.Message, Data: data}, tokens)
-}
-
-// pushWaker bridges the device registry and a push Sender into hitl.Pusher: it wakes every device
-// with a registered token so it can foreground and answer the pending approval over the WebSocket.
-type pushWaker struct {
-	devices *auth.Store
-	sender  push.Sender
-}
-
-func (p *pushWaker) Push(ctx context.Context, intent string) error {
-	var tokens []string
-	for _, t := range p.devices.PushTargets() {
-		if t.Platform == "ios" || t.Platform == "" {
-			tokens = append(tokens, t.Token)
-		}
-	}
-	if len(tokens) == 0 {
-		return nil
-	}
-	return p.sender.Send(ctx, push.Message{
-		Title: "Nocturn",
-		Body:  intent,
-		Data:  map[string]string{"type": "approval"},
-	}, tokens)
+	return senders
 }

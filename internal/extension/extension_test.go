@@ -129,6 +129,27 @@ func TestBindingsSkipNonHTTPCredentials(t *testing.T) {
 	}
 }
 
+// A credential rides in a header or a query parameter, never both, and a prefix only in a header.
+func TestQueryCredentials(t *testing.T) {
+	ok := extension.Decl{Credentials: []extension.CredentialDecl{{Name: "apikey", Host: "creativecommons.tankerkoenig.de", Query: "apikey"}}}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("a query credential was refused: %v", err)
+	}
+	got, err := ok.Bindings(extension.Owner("fuel-prices"), nil)
+	if err != nil || len(got) != 1 || got[0].Query != "apikey" || got[0].Header != "" || got[0].Host != "creativecommons.tankerkoenig.de" {
+		t.Fatalf("bindings = %+v, %v", got, err)
+	}
+	for name, c := range map[string]extension.CredentialDecl{
+		"header and query":  {Name: "k", Host: "x.com", Header: "X-Key", Query: "key"},
+		"prefix in a query": {Name: "k", Host: "x.com", Query: "key", Prefix: "Bearer "},
+		"query to escape":   {Name: "k", Host: "x.com", Query: "a key&b"},
+	} {
+		if err := (extension.Decl{Credentials: []extension.CredentialDecl{c}}).Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestMissing(t *testing.T) {
 	d := haDecl()
 	cfg, creds := d.Missing(extension.Values{}, map[string]bool{})
@@ -186,5 +207,27 @@ func TestNoManifestIsNotAnError(t *testing.T) {
 	}
 	if len(d.Config) != 0 || len(d.Credentials) != 0 {
 		t.Fatalf("want the zero declaration, got %+v", d)
+	}
+}
+
+// OwnerOf reads back what SecretName wrote, with or without a host, and refuses a name no extension
+// owns.
+func TestOwnerOf(t *testing.T) {
+	for _, tc := range []struct {
+		secret string
+		name   string
+		ok     bool
+	}{
+		{extension.SecretName(extension.Owner("gmail"), "gmail.googleapis.com", "account"), "gmail", true},
+		{extension.SecretName(extension.Owner("gh"), "", "token"), "gh", true},
+		{"ext:@host/cred", "", false},
+		{"ext:", "", false},
+		{"workspace-secret", "", false},
+		{"plugin:gmail/account", "", false}, // the grammar before the extensions tree
+	} {
+		name, ok := extension.OwnerOf(tc.secret)
+		if name != tc.name || ok != tc.ok {
+			t.Errorf("OwnerOf(%q) = %q, %v; want %q, %v", tc.secret, name, ok, tc.name, tc.ok)
+		}
 	}
 }

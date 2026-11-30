@@ -39,9 +39,16 @@ npx cap open ios                # then build and run from Xcode
 Point it at a daemon started with `nocturn serve`. On a first run the app asks the daemon to pair,
 and the daemon prints the code to confirm.
 
-Push requires an Apple Developer account and the four `NOCTURN_APNS_*` variables on the daemon side
-(see `.env.example`). Without them everything still works over the LAN — you just do not get woken
-for an approval while the app is closed.
+Push requires an account with the platform's push service (see `.env.example`):
+
+- iOS: an Apple Developer account and the four `NOCTURN_APNS_*` variables on the daemon side.
+- Android: a Firebase project. Put its `google-services.json` in `android/app/` before building (it is
+  gitignored; a release build writes it from the `GOOGLE_SERVICES_JSON` secret), and give the daemon
+  a service account key of the same project as `NOCTURN_FCM_CREDENTIALS`. Without the file Gradle
+  skips the Firebase plugin and the APK simply registers no token.
+
+Without them everything still works over the LAN — you just do not get woken for an approval while
+the app is closed.
 
 Never put `server.url` in `capacitor.config.ts`. It points the webview at a dev server, which is
 convenient on the LAN and fatal in a shipped build — the install would reach for a machine that is
@@ -60,8 +67,9 @@ the credentials it needs.
 ## Demo mode
 
 App Review cannot reach a daemon — it runs on the user's own machine, and there is no account to
-hand over instead. So the app carries one: enter `demo` as the host in "Enter server manually", and
-`ConnectionService` opens the in-app `DemoSocket` rather than a WebSocket.
+hand over instead. So the app carries one: tap "Look around with sample data" on the first screen
+(or enter `demo` as the host under "Enter address"), and `ConnectionService` opens the in-app
+`DemoSocket` rather than a WebSocket.
 
 It is a scripted **daemon**, not a mock UI (`src/app/core/demo/`): it answers the same commands with
 the same events, the app's own reducers render it, and its test folds the scripted turn through the
@@ -77,7 +85,7 @@ src/app/core/services   the connection, and the state hanging off it
 src/app/core/demo       the scripted daemon behind `demo`, and the socket that fronts it
 src/app/core/guards     routes that need a paired, connected daemon
 src/app/features/…      one folder per feature above
-src/theme/variables.css the palette — mirrored in docs/src/styles/brand.css, keep the two in sync
+src/theme/              the palette and the design tokens, in numbered layers
 ```
 
 The protocol is the contract. When a message changes in `internal/serve`, it changes here too, and

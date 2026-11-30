@@ -1,0 +1,60 @@
+<n-page-header heading="Inbox" [sub]="ws.activeTitle()" [rule]="false">
+  <n-tabs [items]="tabs()" [(value)]="tab" [pager]="pager" label="Inbox" />
+</n-page-header>
+
+<ion-content [scrollY]="false">
+  <n-pager #pager [items]="tabs()" [(value)]="tab">
+    <ng-template nPane let-v>
+      <ion-refresher slot="fixed" (ionRefresh)="pull($event)">
+        <ion-refresher-content />
+      </ion-refresher>
+
+      <n-page-body>
+        @if (loading()) {
+          <n-state kind="loading" [rows]="3" />
+        } @else if (failed()) {
+          <n-state kind="error" title="Could not load the inbox." [text]="inbox.error() ?? ''" (retry)="retry()" />
+        } @else {
+          @for (s of v === 'recent' ? recent() : waiting(); track s.label) {
+            <n-section-head [label]="s.label" [link]="s.markable ? 'Mark read' : undefined" (follow)="markRead(s)" />
+            @for (r of s.rows; track r.key) {
+              <n-row
+                [interactive]="r.action.kind !== 'none'"
+                [nav]="r.action.kind === 'chat' || r.action.kind === 'run'"
+                [kind]="r.kind"
+                [name]="r.name"
+                [mono]="r.mono"
+                [sub]="r.sub"
+                (click)="open(r)"
+              >
+                @if (r.review) {
+                  <button n-button kind="amber" small type="button" (click)="review(r, $event)">Review</button>
+                } @else if (r.code) {
+                  <span class="code" [attr.aria-label]="'Code ' + r.code">{{ r.code }}</span>
+                } @else if (r.unread && r.ids.length) {
+                  <n-led state="text" />
+                }
+              </n-row>
+            }
+          } @empty {
+            @if (v === 'recent') {
+              <n-state
+                kind="empty"
+                title="Nothing yet"
+                text="Finished runs, reminders that came due and the answers you give appear here."
+              />
+            } @else {
+              <n-state
+                kind="empty"
+                title="Nothing waits"
+                text="When the assistant asks before it acts, or a device asks to pair, it appears here."
+              />
+            }
+          }
+        }
+      </n-page-body>
+    </ng-template>
+  </n-pager>
+</ion-content>
+
+<app-watch-review [name]="reviewing()" (closed)="reviewing.set(null)" />

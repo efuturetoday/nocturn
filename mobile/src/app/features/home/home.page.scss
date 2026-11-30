@@ -1,0 +1,64 @@
+/* What waits and what to pick up stand on the composer, as the newest messages of a chat do: the
+   column (n-page-body, filling the view) fills from the bottom. The padding follows the keyboard
+   like the chat's. */
+.home-content {
+  --padding-bottom: calc(var(--n-space-3) + max(0px, var(--n-kb-height, 0px) - var(--n-safe-bottom)));
+}
+.body {
+  justify-content: flex-end;
+}
+
+.quiet {
+  margin: var(--n-space-3) 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+
+/* The composer bar sits on the page colour, opaque, with the home indicator's clearance held
+   constant (styles.scss lifts it with the keyboard). */
+ion-footer.composer-bar {
+  --background: var(--n-bg);
+  background: var(--n-bg);
+  padding-bottom: var(--n-safe-bottom);
+}
+
+/* The background field stands behind the content, the size of the page (so of the viewport, not
+   of what scrolls); the content is transparent over it and the page carries the colour, as every
+   page does. The header (on its layer) and the composer are opaque and cover it. */
+app-home-field {
+  z-index: var(--n-layer-base);
+}
+.home-content {
+  --background: transparent;
+}
+
+/* The prompt: a heading in the title style right above the composer. Not the page's loudest thing:
+   the composer, with its caret, is the primary. */
+.prompt {
+  margin: var(--n-space-8) 0 var(--n-space-3);
+  font: var(--n-type-title);
+  letter-spacing: var(--n-track-title);
+  color: var(--n-text);
+}
+
+/* What the workspace has at hand: keys that start a message with it. */
+.hand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--n-space-2);
+}
+.hand .kind {
+  color: var(--n-text-faint);
+}
+
+/* Everything that is read sits on the page itself, a band across the column (it reaches over the
+   gutter and takes it back, as a row does); the field shows only in the empty space above it and
+   fades out before the first line. */
+.panel {
+  position: relative;
+  margin-inline: calc(-1 * var(--n-gutter));
+  padding-inline: var(--n-gutter);
+  background: var(--n-bg);
+  box-shadow: 0 calc(-1 * var(--n-space-10)) var(--n-space-8) calc(-1 * var(--n-space-2)) var(--n-bg);
+}

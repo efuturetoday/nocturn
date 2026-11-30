@@ -357,13 +357,11 @@ func TestAuthorize_DuplicateCallbackNonBlocking(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if resp, err := http.Get(target); err == nil {
 				_ = resp.Body.Close()
 			}
-		}()
+		})
 	}
 
 	select {

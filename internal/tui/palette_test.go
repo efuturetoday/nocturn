@@ -5,9 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/efuturetoday/nocturn/internal/view"
 	gotui "github.com/grindlemire/go-tui"
-
-	"github.com/efuturetoday/nocturn/internal/chat"
 )
 
 // sprint draws a pure component to a plain string. It is the internal twin of the helper in
@@ -272,7 +271,7 @@ func TestEveryStepNamesItself(t *testing.T) {
 // for is almost always the thing that just happened.
 func TestRowsAreNewestFirst(t *testing.T) {
 	now := time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
-	chats := []chat.Meta{
+	chats := []view.Chat{
 		{ID: "aaaa", Name: "older", Updated: now.Add(-2 * time.Hour)},
 		{ID: "cccc", Name: "newer", Updated: now.Add(-1 * time.Minute)},
 	}
@@ -291,8 +290,8 @@ func TestRowsAreNewestFirst(t *testing.T) {
 // it — the rows are the same shape either way, so the badge is what tells them apart.
 func TestEachFilterShowsItsOwnHalf(t *testing.T) {
 	now := time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
-	chats := []chat.Meta{{ID: "aaaa", Name: "a chat", Updated: now}}
-	runs := []chat.Meta{{ID: "bbbb", Agent: "daily", Source: chat.SourceAgent, Updated: now}}
+	chats := []view.Chat{{ID: "aaaa", Name: "a chat", Updated: now}}
+	runs := []view.Chat{{ID: "bbbb", Agent: "daily", Source: view.SourceAgent, Updated: now}}
 
 	for name, tc := range map[string]struct {
 		filter   listFilter

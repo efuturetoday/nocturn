@@ -14,8 +14,7 @@ of truth and never drift).
 agentkit          engine (zero third-party deps): Session/Once, the LLM & Tool & Store & Logger
                   ports, ToolSet/SkillSet, Agent/AgentTool, the Event stream, turn guards, Schema
 agentkit-openai   LLM adapter over go-openai: streaming SSE, native tool calls, usage
-agentkit-gate     permission layer: Policy/Ruling/Recall, Grant/Matcher, Approver, Check/Wrap
-agentkit-tools    ready-made effect tools that gate their own effect (http_get + the host axis)
+agentkit-gate     permission layer: Policy/Ruling/Recall, Grant/Grants, Approver, Check
 agentkit-runtime  composition root: New(llm, WithTools/WithGate/WithSession) → ready Sessions
 ```
 
@@ -24,8 +23,7 @@ Dependency direction (each depends only on what it must):
 ```
 runtime ─┬─▶ agentkit          agentkit → stdlib only
          └─▶ gate ──▶ agentkit  openai   → agentkit (+ go-openai)
-tools ─┬─▶ agentkit             gate     → agentkit
-       └─▶ gate
+                                gate     → agentkit
 ```
 
 The engine stays dependency-free by pushing every external thing behind a **port** (interface) and
@@ -89,6 +87,33 @@ non-zero frame as a nested (collapsible/hideable) card, nest to any depth. Ids a
 identity (a counter in ctx), not tool identity (the name is that) — the same tool called twice, or
 nested, each gets a fresh id. Nesting works because ctx flows into every `Call`.
 
+A turn's **input** is text, the images that came with it, and optionally the model and effort it
+asks for (`Session.Submit(Input)`). A message's content is its text plus `Images` — the
+provider-neutral form; each adapter renders the two as its provider's parts. A transcript keeps an
+image's `{MIME, Ref}` only: `WithMedia(loader, history)` loads the bytes per turn, every image of the
+input and the newest `history` earlier ones, and the rest reach the model as an `ImageNote`. An
+adapter whose model takes no images refuses a turn whose input carries one (`ErrNoImageInput`,
+`TextOnly`) instead of dropping it. A spoken input carries its recording as `Audio` (`{MIME, Ref,
+DurationMs}`) beside its text, which is its transcript or empty: `WithMedia` loads recordings by the
+images' rule (the turn's own and the newest `history` earlier ones, counted apart), an adapter whose
+model hears audio sends them (`Heard`), and one whose model does not drops them (`NoAudio`), so the
+model reads the transcript or an `AudioNote`; a recording with no transcript on the turn's own input
+is refused there (`ErrNoAudioInput`). `Said` is a message's words for surfaces without a player.
+An input may carry a `Context` for the model beside the person's words, with a `ContextLabel` that
+names it: the user message keeps both apart from its `Content`, a surface shows the words and the
+label, and the model is shown the context, a blank line, then the words (`Shown`).
+A tool's result is text, and a picture a tool made rides beside it: `AttachImages(ctx, images...)`
+puts it, by `{MIME, Ref}`, on the call's result message (`Message.Images` on the `RoleTool` message)
+and its `ToolEnd.Images`, and on every call around it up to the turn's own (a sub-agent's turn keeps
+its own); `CanAttachImages` says whether anything will keep them. From there it is history like any
+image, loaded within `history` from the next turn on; an adapter shows it where its provider takes a
+picture (OpenAI: a user message after the batch of results). `ConversationImages(ctx)` is the
+images of the calling turn's conversation, newest first — what a tool that changes a picture
+chooses from. The
+model and effort are opaque names carried on the turn's
+ctx (`ModelFrom`, `EffortFrom`), from the input or the session's `WithModelFunc`/`WithEffortFunc`,
+which are asked once per turn like the tools; an LLM that routes between models reads the name.
+
 ---
 
 ## Guards and budget inheritance
@@ -142,18 +167,30 @@ The engine is policy-blind; `agentkit-gate` adds human-approved, remembered perm
 tools and reading a `ctx`-installed policy. The shape:
 
 - An **`Action{Kind, Target}`** is what's gated — `Kind` is a tool name *or* a shared axis like
-  `"net"` (so one host allowlist covers every network tool); `Target` is the runtime host/path.
+  `"net"` (so one host allowlist covers every network tool); `Target` is the runtime host/path. A
+  tool may declare where its arguments carry that Target (`gate.WithTargets(t, "/url")`, read back
+  as `gate.Targeted`), so a policy deciding a call ahead of time reads it as the tool does.
 - A **`Policy`** returns a `Ruling` — `Allowed()`, `Denied()`, or `AskWith(recall)`. The `Ruling` is
   opaque and built only through those constructors, so an ask can never silently default its recall.
 - **`Recall`** (`Never` < `Session` < `Always`, zero = `Never`) caps, per Kind, how long an approval
   may be remembered. An irreversible Kind uses `RecallNever` → asked every time. `Check` remembers at
   the **more restrictive** of the policy's cap and the human's choice (`min`).
-- A **`Grant{Kind, Target}`** is a remembered approval — covering both the tool-action axis and a
-  host allowlist. Whether a stored pattern covers an action is decided by a **`Matcher`** the *tool*
-  passes to `Check` (`"*.example.com"` over subdomains for hosts, a glob for paths). Target semantics
-  live in the tool, never in the general library.
-- An **`Approver`** presents the action out-of-band, receives the tool's **suggested widenings**, and
+- An **`Action{Tool, Kind, Target}`** is what is checked; `Check` fills `Tool` from the ctx
+  (`agentkit.CallingTool`, set by `ToolSet.Call`), and the `Policy` decides with the ctx it was
+  checked under, so it can read whom the work is for.
+- A **`Grant{Kind, Target}`** is a remembered approval. Whether a stored pattern covers an action is
+  the `Grants` store's to decide (`MemGrants`: exact, `"*"` any), and the wider grants a human may
+  pick are the policy's to offer (`AskWith(recall, widenings...)`). Target semantics live with the
+  consumer's policy, never in the general library.
+- An **`Approver`** presents the action out-of-band with the policy's **suggested widenings**, and
   returns approve/deny plus the grant to remember and its recall. A nil Approver = unattended = deny.
+- **Two neutral hooks ride the ctx.** `ToolSet.Call` asks the `CallGuard` before a tool runs and
+  passes what it produced through the `ResultFilter` afterwards (`agentkit.WithCallGuard`,
+  `agentkit.WithResultFilter`, `runtime.WithResultFilter`). The core gives them no meaning; `gate.With`
+  installs the name check as the guard, and a consumer installs a filter, nocturn its leak scan.
+- **No machinery, no permission.** `Check` on a ctx without `gate.With` (or with a nil Policy) denies
+  with `ErrDeniedUnconfigured`: a forgotten install is a wiring mistake and fails closed. Running
+  ungated is said out loud: `gate.Open(ctx)`, or `runtime.WithoutGate()`.
 
 **Roles:** the tool author picks which axes a tool checks and supplies the matcher + suggestions; the
 consumer's policy classifies each Kind (allow/ask/deny + recall — this is where "reads free, writes
@@ -184,7 +221,9 @@ rt := runtime.New(llm,
 sess := rt.Session(ctx)   // gated tools + permission machinery on the ctx
 ```
 
-`runtime` wraps the toolset with the gate and installs the permission machinery on each session's
-ctx, so it reaches every tool call and every sub-agent. What a consumer still brings: a durable
-`gate.Grants` store, a real out-of-band `gate.Approver` (push/ntfy), and its own effect tools beyond
-`agentkit-tools`.
+`runtime` installs the permission machinery on each session's ctx; `gate.With` also installs the
+name check as agentkit's `CallGuard`, which `ToolSet.Call` asks before every call. The check rides
+the ctx, not a wrapped set, so it reaches every tool call and every sub-agent, whichever set a
+session or a sub-agent was handed. What a consumer still brings: a durable
+`gate.Grants` store, a real out-of-band `gate.Approver` (push/ntfy), and its effect tools, each
+calling `gate.Check` on the target it reaches (`agentkit/example` has a small one).

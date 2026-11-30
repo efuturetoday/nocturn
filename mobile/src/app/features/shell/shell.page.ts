@@ -1,278 +1,339 @@
-import { Component, ChangeDetectionStrategy, inject, effect, computed } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { Component, ChangeDetectionStrategy, inject, effect, computed, signal, viewChild } from '@angular/core';
+import {
+  NavigationStart,
+  NavigationEnd,
+  Router,
+  type Event as RouterEvent,
+  RouterLink,
+  RouterLinkActive,
+} from '@angular/router';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { filter, map, type Observable } from 'rxjs';
 import {
   IonSplitPane,
+  MenuController,
   IonMenu,
   IonMenuToggle,
   IonRouterOutlet,
-  IonHeader,
-  IonToolbar,
-  IonTitle,
   IonContent,
-  IonList,
-  IonListHeader,
-  IonItem,
-  IonLabel,
-  IonBadge,
+  IonModal,
   NavController,
+  IonRouterLinkWithHref,
 } from '@ionic/angular/standalone';
-import { LucideAlarmClock, LucideBot, LucideSettings, LucidePlus, LucideSparkles, LucideStore } from '@lucide/angular';
+import {
+  LucideChevronsUpDown,
+  LucideInbox,
+  LucideListChecks,
+  LucidePuzzle,
+  LucideSettings,
+  LucideShieldCheck,
+  LucideSquarePen,
+  LucideWorkflow,
+} from '@lucide/angular';
+import { MENU_EDGE, NLed, NOptions, NRow, NSearch, NSheet, NSectionHead, NState, type Choice } from '../../shared/ui';
 import { ChatListService } from '../../core/services/chat-list.service';
-import { ReminderService } from '../../core/services/reminder.service';
+import { ApprovalService } from '../../core/services/approval.service';
+import { ConnectionService } from '../../core/services/connection.service';
+import { NotificationService } from '../../core/services/notification.service';
+import { WidgetService } from '../../core/services/widget.service';
+import { WorkService } from '../../core/services/work.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
-import { ChatRowComponent } from '../chat/components/chat-row';
 import { chatToHero } from '../../shared/hero-transition';
-import type { ChatMeta } from '../../core/protocol/nocturn-protocol';
+import { chatWhen, searchChats, userChats } from './chat-groups';
+import { nowTick } from '../../shared/time/now';
+import { serverName } from '../../shared/ui';
+import type { Chat } from '../../core/protocol/nocturn-protocol';
+import { Navigator } from '../../core/navigation/navigator';
 
 /**
- * The app shell: a left ion-menu drawer plus the outlet every page routes into. It replaces the
- * bottom tab bar — which had to hide itself whenever the keyboard opened — so the bottom edge now
- * belongs to the keyboard alone.
+ * Every navigation closes the drawer when it is open, and the sheet opened from it: the one place, so
+ * a link in the menu, in a sheet over it or anything else the drawer starts needs no close of its own.
+ */
+export function closeDrawerOnNavigation(
+  events: Observable<RouterEvent>,
+  menu: { isOpen(id: string): Promise<boolean>; close(id: string): Promise<boolean> },
+  closeSheet: () => void,
+): Observable<unknown> {
+  return events.pipe(
+    filter((e) => e instanceof NavigationStart),
+    map(() => {
+      closeSheet();
+      void menu.isOpen('main').then((open) => (open ? menu.close('main') : false));
+    }),
+  );
+}
+
+/**
+ * The app shell: the drawer plus the outlet every page routes into (proposal.md, section 2).
  *
- * The drawer is Ionic's, not ours: ion-menu handles the overlay, the scrim, the edge-swipe and the
- * back-button integration, and ion-split-pane pins it open from `lg` up (a tablet gets a permanent
- * sidebar for free). Every navigating row sits in an ion-menu-toggle, which is how a menu closes
- * itself — no MenuController calls.
+ * The drawer is Ionic's ion-menu in an ion-split-pane, pinned from `lg` up (the split pane's own
+ * breakpoint, and the menu button hides itself there). Top: the workspace switcher, which scopes
+ * everything under it. Then the five destinations, the chat search and the chats by day, and
+ * Settings with the server's state at the foot.
  *
- * The drawer's lower half IS the chat list, so there is no separate list page: the chats live one
- * gesture away from wherever you are, including from inside another chat.
+ * One screen edge, two gestures: at the root of the stack the drawer owns it; on a page with a page
+ * beneath (whatever page it is: a chat opened from the Inbox too) the outlet's swipe-back does and
+ * the drawer's swipe is off. The drawer's destinations and its chats start a new stack
+ * (core/navigation/navigator.ts). The drawer's edge is the one a pager leaves alone
+ * (`MENU_EDGE`), so a drag across tab panes never opens it as well.
  */
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    NSearch,
     RouterLink,
     RouterLinkActive,
-    ChatRowComponent,
+    IonRouterLinkWithHref,
     IonSplitPane,
     IonMenu,
     IonMenuToggle,
     IonRouterOutlet,
-    IonHeader,
-    IonToolbar,
-    IonTitle,
     IonContent,
-    IonList,
-    IonListHeader,
-    IonItem,
-    IonLabel,
-    IonBadge,
-    LucideAlarmClock,
-    LucideBot,
+    IonModal,
+    NLed,
+    NOptions,
+    NRow,
+    NSheet,
+    NSectionHead,
+    NState,
+    LucideChevronsUpDown,
+    LucideInbox,
+    LucideListChecks,
+    LucidePuzzle,
     LucideSettings,
-    LucidePlus,
-    LucideSparkles,
-    LucideStore,
+    LucideShieldCheck,
+    LucideSquarePen,
+    LucideWorkflow,
   ],
   template: `
     <ion-split-pane contentId="main" when="lg">
-      <ion-menu contentId="main" menuId="main" side="start" type="overlay">
-        <ion-header>
-          <ion-toolbar>
-            <!-- The wordmark is one inline-flex box INSIDE ion-title: ion-title's own shadow wrapper
-                 is a block, so flexing the host alone drops the mark onto its own line. -->
-            <ion-title>
-              <span class="wordmark">
-                <svg lucideSparkles [size]="20" class="mark" />
-                nocturn
+      <ion-menu
+        contentId="main"
+        menuId="main"
+        side="start"
+        type="overlay"
+        [swipeGesture]="root()"
+        [maxEdgeStart]="menuEdge"
+      >
+        <!-- The drawer scrolls as one above its footer: the workspace and the destinations go up
+             and away as the chats come, the search sticks at the top once it gets there, and the
+             footer (Settings, the server) stays on the bottom edge. -->
+        <ion-content [scrollY]="false">
+          <div class="drawer">
+            <div class="scroll">
+            <button type="button" class="ws" aria-label="Switch workspace" (click)="switching.set(true)">
+              <span class="m">
+                <b>{{ workspaces.activeTitle() || 'Workspace' }}</b>
+                <span class="cap">{{ others() }}</span>
               </span>
-            </ion-title>
-          </ion-toolbar>
-        </ion-header>
+              <svg lucideChevronsUpDown [size]="14" aria-hidden="true" />
+            </button>
 
-        <ion-content>
-          <!-- The destinations. Counts ride along so the drawer answers "is anything waiting?"
-               without being opened twice. -->
-          <ion-list lines="none">
-            <ion-menu-toggle [autoHide]="false">
-              <ion-item button detail="false" routerLink="/app/reminders" routerLinkActive="nav-on">
-                <svg lucideAlarmClock slot="start" [size]="21" />
-                <ion-label>Reminders</ion-label>
-                @if (reminders.count()) {
-                  <ion-badge slot="end" color="primary">{{ reminders.count() }}</ion-badge>
-                }
-              </ion-item>
-            </ion-menu-toggle>
-
-            <ion-menu-toggle [autoHide]="false">
-              <ion-item button detail="false" routerLink="/app/agents" routerLinkActive="nav-on">
-                <svg lucideBot slot="start" [size]="21" />
-                <ion-label>Agents</ion-label>
-                @if (chatList.unreadAgentCount() > 0) {
-                  <ion-badge slot="end" color="tertiary">{{ chatList.unreadAgentCount() }}</ion-badge>
-                }
-              </ion-item>
-            </ion-menu-toggle>
-
-            <ion-menu-toggle [autoHide]="false">
-              <ion-item button detail="false" routerLink="/app/library" routerLinkActive="nav-on">
-                <svg lucideStore slot="start" [size]="21" />
-                <ion-label>Library</ion-label>
-              </ion-item>
-            </ion-menu-toggle>
-
-            <!-- Skills, MCP and Workspaces are tabs inside Settings: the list below this is the chat
-                 history, and every row here pushes it further down. -->
-            <ion-menu-toggle [autoHide]="false">
-              <ion-item button detail="false" routerLink="/app/settings" routerLinkActive="nav-on">
-                <svg lucideSettings slot="start" [size]="21" />
-                <ion-label>Settings</ion-label>
-              </ion-item>
-            </ion-menu-toggle>
-          </ion-list>
-
-          <div class="rule" aria-hidden="true"></div>
-
-          <ion-list lines="none">
-            <ion-menu-toggle [autoHide]="false">
-              <ion-item button detail="false" class="new-chat" (click)="newChat()">
-                <svg lucidePlus slot="start" [size]="21" />
-                <ion-label>New chat</ion-label>
-              </ion-item>
-            </ion-menu-toggle>
-          </ion-list>
-
-          <ion-list class="chats">
-            <ion-list-header><ion-label>Chats</ion-label></ion-list-header>
-            @for (c of chats(); track c.id) {
+            <nav class="dnav" aria-label="Destinations">
               <ion-menu-toggle [autoHide]="false">
-                <ion-item button detail="false" (click)="openChat(c)">
-                  <app-chat-row
-                    [chat]="c"
-                    [unread]="chatList.unreadIds().has(c.id)"
-                    [approval]="chatList.approvalWaiting().has(c.id)"
-                  />
-                </ion-item>
+                <button type="button" class="dest new" (click)="newChat()"><svg lucideSquarePen class="ico" [size]="20" aria-hidden="true" /><span>New chat</span></button>
               </ion-menu-toggle>
-            } @empty {
-              <ion-item lines="none"><ion-label color="medium">No chats yet.</ion-label></ion-item>
-            }
-          </ion-list>
+              <ion-menu-toggle [autoHide]="false">
+                <a class="dest" routerLink="/app/inbox" routerDirection="root" routerLinkActive="on">
+                  <svg lucideInbox class="ico" [size]="20" aria-hidden="true" />
+                  <span>Inbox</span>
+                  @if (inboxCount(); as n) {
+                    <span class="n"><n-led state="ask" />{{ n }}</span>
+                  }
+                </a>
+              </ion-menu-toggle>
+              <ion-menu-toggle [autoHide]="false">
+                <a class="dest" routerLink="/app/work" routerDirection="root" routerLinkActive="on">
+                  <svg lucideListChecks class="ico" [size]="20" aria-hidden="true" />
+                  <span>Work</span>
+                  @if (workCount(); as n) {
+                    <span class="n"><n-led state="ask" />{{ n }}</span>
+                  }
+                </a>
+              </ion-menu-toggle>
+              <ion-menu-toggle [autoHide]="false">
+                <a class="dest" routerLink="/app/automations" routerDirection="root" routerLinkActive="on"><svg lucideWorkflow class="ico" [size]="20" aria-hidden="true" /><span>Automations</span></a>
+              </ion-menu-toggle>
+              <ion-menu-toggle [autoHide]="false">
+                <a class="dest" routerLink="/app/extensions" routerDirection="root" routerLinkActive="on"><svg lucidePuzzle class="ico" [size]="20" aria-hidden="true" /><span>Extensions</span></a>
+              </ion-menu-toggle>
+              <ion-menu-toggle [autoHide]="false">
+                <a class="dest" routerLink="/app/permissions" routerDirection="root" routerLinkActive="on"><svg lucideShieldCheck class="ico" [size]="20" aria-hidden="true" /><span>Permissions</span></a>
+              </ion-menu-toggle>
+            </nav>
+
+            <!-- The chats' head and a slim search stick at the top once they reach it. -->
+            <div class="chats-head">
+              <n-section-head label="Chats" />
+              <n-search quiet class="search" placeholder="Search" label="Search chats" [(value)]="query" />
+            </div>
+
+            <div class="chats">
+              @for (c of chats(); track c.id) {
+                <ion-menu-toggle [autoHide]="false">
+                  <button type="button" class="cr" [class.on]="openId() === c.id" (click)="openChat(c)">
+                    <b>
+                      <n-led [class.none]="!flag(c)" [state]="flag(c) === 'ask' ? 'ask' : 'text'" />
+                      <span class="t">{{ c.name || 'Untitled chat' }}</span>
+                      <span class="when">{{ when(c) }}</span>
+                    </b>
+                    <span class="s" [class.ask]="flag(c) === 'ask'">{{ line(c) }}</span>
+                  </button>
+                </ion-menu-toggle>
+              } @empty {
+                @if (query().trim()) {
+                  <n-state kind="empty" title="No chats match" text="Nothing in this workspace has that in its name or its first lines." />
+                } @else if (connection.connected()) {
+                  <n-state kind="empty" title="No chats yet" text="Start one with New chat; it appears here." />
+                } @else if (connection.state() === 'disconnected') {
+                  <n-state kind="error" title="Chats not loaded." text="There is no connection." (retry)="connection.reconnectNow()" />
+                } @else {
+                  <n-state kind="loading" [rows]="3" />
+                }
+              }
+            </div>
+            </div>
+
+            <ion-menu-toggle [autoHide]="false">
+              <a class="foot" routerLink="/app/settings" routerDirection="root" routerLinkActive="on">
+                <svg lucideSettings class="ico" [size]="20" aria-hidden="true" />
+                <span class="nav-label">Settings</span>
+                <span class="srv"><n-led [state]="connection.connected() ? 'allow' : 'off'" />{{ server() }}</span>
+              </a>
+            </ion-menu-toggle>
+          </div>
         </ion-content>
       </ion-menu>
 
-      <!-- swipeGesture off. The left screen edge can only belong to one gesture, and here it belongs
-           to the drawer: ion-menu's edge-swipe and the outlet's iOS swipe-to-go-back both listen
-           there, so one drag opened the menu AND popped the page behind it back to the hero. The
-           drawer is this app's navigation — it holds the history and every destination — so the back
-           gesture is the one that goes. Nothing depends on it: the chat has no back button, and new
-           chat navigates back explicitly. -->
-      <ion-router-outlet id="main" [swipeGesture]="false" />
+      <ion-router-outlet id="main" [swipeGesture]="!root()" (stackDidChange)="restacked()" />
     </ion-split-pane>
+
+    <ion-modal [isOpen]="switching()" [handle]="false" [breakpoints]="[0, 1]" [initialBreakpoint]="1" cssClass="n-sheet" (didDismiss)="switching.set(false)">
+      <ng-template>
+        <n-sheet heading="Switch workspace" dismissLabel="Close" (dismiss)="switching.set(false)">
+          <div class="ws-list">
+            <!-- The current one is chosen in the option list's way (a filled square), not by colour. -->
+            <n-options label="Workspace" [options]="wsChoices()" [value]="workspaces.active()" (valueChange)="pick($event)" />
+            <n-row nav name="Manage workspaces" (click)="manage()" />
+          </div>
+        </n-sheet>
+      </ng-template>
+    </ion-modal>
   `,
-  styles: `
-    /* The drawer is a surface in its own right: the page floor, so an opening drawer reads as a
-       layer sliding over the artwork rather than as another card. */
-    ion-menu { --width: 304px; --background: var(--ion-background-color); }
-    ion-menu ion-content { --background: var(--ion-background-color); --padding-top: 0.5rem; }
-
-    /* Ionic gives EVERY ion-list 8px of vertical padding. The drawer stacks three of them, so that
-       padding lands twice at each seam and every gap in here reads 16px larger than the source
-       suggests. Zero it and let the margins below own the whole rhythm.
-       Ionic's own .ion-no-padding utility does NOT do it: measured, the padding stays at 8px. The
-       utility and Ionic's own list rule have the same specificity and the list stylesheet loads later,
-       so the
-       component wins. Hence a rule of ours, with the element in the selector to outrank it. */
-    ion-menu ion-list { background: transparent; padding-block: 0; }
-
-    /* No override on the backdrop. Pinning its opacity took a darker veil but cost the fade: the menu
-       animation drives that opacity through the Web Animations API, an !important declaration beats
-       an animation, so the scrim held full strength for the whole close and then vanished in one
-       frame after it. Ionic's own value fades with the drawer, which is worth more than the depth. */
-
-    /* A hairline under the header, which Ionic's toolbar leaves off by default — without it the
-       drawer reads as one undifferentiated column. --border-style is the load-bearing one. */
-    ion-menu ion-toolbar {
-      --border-width: 0 0 1px 0;
-      --border-style: solid;
-      --border-color: var(--ion-border-color);
-    }
-
-    /* The wordmark: lowercase, display face (the global ion-title rule), sparkle in the accent. Its
-       left edge is the drawer's, the same 1rem the rows below start from — the header is the top of
-       one column, not a separate object. Ionic's own toolbar padding is zeroed so the title's
-       padding is the only thing setting that edge. */
-    ion-menu ion-toolbar { --padding-start: 0; --padding-end: 0; }
-    ion-menu ion-title { padding-inline: 1rem; }
-    ion-menu .wordmark {
-      display: inline-flex; align-items: center; gap: 0.4rem;
-      font-size: 1.35rem; font-weight: 500; letter-spacing: -0.03em;
-    }
-    /* Lucide draws in outline only — its svg carries fill="none". A CSS fill outranks that
-       presentation attribute, and the paths inherit it, so the mark reads as a solid glyph beside
-       the wordmark instead of a hollow one. */
-    ion-menu .wordmark .mark { color: var(--ion-color-primary); fill: currentColor; }
-
-    /* Destination rows sit closer together than a content list — they are a nav, not data.
-       2.9rem = the icon's 24px plus 0.7rem of air above and below. */
-    ion-menu ion-item { --min-height: 2.9rem; --background: transparent; }
-    ion-menu ion-item > svg[slot='start'] { margin-inline-end: 0.9rem; color: var(--ion-color-medium); }
-
-    /* The active destination. Tinted from the primary's own rgb token so it stays a wash of the
-       accent rather than a second, hand-picked purple. */
-    ion-menu ion-item.nav-on { --background: rgba(var(--ion-color-primary-rgb), 0.16); }
-    ion-menu ion-item.nav-on > svg[slot='start'],
-    ion-menu ion-item.nav-on ion-label { color: var(--ion-color-secondary); }
-
-    /* New chat leads the history rather than joining the destinations, so it carries the accent. */
-    ion-menu ion-item.new-chat > svg[slot='start'],
-    ion-menu ion-item.new-chat ion-label { color: var(--ion-color-secondary); font-weight: 500; }
-
-    .rule { height: 1px; margin: 0.6rem 1rem; background: var(--ion-border-color); }
-
-    /* The history is data: full row height, hairlines between, the section header above it. The top
-       margin is the beat that separates the history from New chat — without it the section header
-       reads as a caption belonging to the button above it. */
-    ion-menu ion-list.chats { margin-top: 0.9rem; }
-    ion-menu ion-list.chats ion-item { --min-height: 3.25rem; }
-    /* The gap under the header is the HEADER's margin, not the label's: a label margin is measured
-       inside the header's own box, so it moves the text without moving the row below it. */
-    ion-menu ion-list.chats ion-list-header {
-      min-height: 0;
-      margin-bottom: 0.35rem;
-      padding-inline-start: 1rem;
-      font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-    }
-    ion-menu ion-list.chats ion-list-header ion-label {
-      margin: 0;
-      color: var(--ion-color-medium) !important;
-    }
-  `,
+  styleUrl: './shell.page.scss',
 })
 export class ShellPage {
   protected readonly chatList = inject(ChatListService);
-  protected readonly reminders = inject(ReminderService);
-  private readonly workspaces = inject(WorkspaceService);
+  protected readonly workspaces = inject(WorkspaceService);
+  protected readonly connection = inject(ConnectionService);
+  private readonly approvals = inject(ApprovalService);
+  private readonly inbox = inject(NotificationService);
+  private readonly work = inject(WorkService);
+  private readonly widgets = inject(WidgetService);
   private readonly router = inject(Router);
+  private readonly navigator = inject(Navigator);
   private readonly nav = inject(NavController);
+  private readonly menu = inject(MenuController);
 
-  // User chats only, newest first — agent runs have their own home under Agents.
-  //
-  // Date.parse, not a string compare. `updated` is a Go time.Time marshalled as RFC3339, which
-  // carries the daemon's offset — so a run of "+02:00" stamps sorts lexically among "+01:00" ones by
-  // their digits rather than their instants, and the order silently scrambles across a DST change.
-  protected readonly chats = computed(() =>
-    [...this.chatList.chats()]
-      .filter((c) => c.source !== 'agent')
-      .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)),
+  protected readonly switching = signal(false);
+  protected readonly query = signal('');
+
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+      map((e) => e.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
+  private readonly outlet = viewChild.required(IonRouterOutlet);
+  /** At the root of the stack: nothing beneath to go back to. */
+  protected readonly root = signal(true);
+  protected readonly menuEdge = MENU_EDGE;
+  protected readonly openId = computed(() => /^\/app\/chat\/([^/?#]+)/.exec(this.url())?.[1] ?? null);
+
+  /** Every chat, newest first, as the search leaves them: one list under one head, each with its
+      time at the end (no day groups). */
+  protected readonly chats = computed(() => searchChats(userChats(this.chatList.chats()), this.query()));
+  private readonly now = nowTick();
+  protected when(c: Chat): string {
+    return chatWhen(c.updated, this.now());
+  }
+
+  /** The Inbox's unread count as the daemon counts it (what waits included); before the first list
+      arrives, the questions this device holds. A watch whose request waits is no inbox entry of the
+      daemon's, so it is added: the Inbox lists it among what needs an answer. */
+  protected readonly inboxCount = computed(
+    () => (this.inbox.unread() ?? this.approvals.pending().length) + this.widgets.pendingWatches().length,
   );
 
+  /** What waits on the owner in Work: the drafts to review and the questions. */
+  protected readonly workCount = computed(() => this.work.waiting().length);
+
+  protected readonly others = computed(() => {
+    const n = Math.max(0, this.workspaces.workspaces().length - 1);
+    return n ? `Workspace · ${n} other${n === 1 ? '' : 's'}` : 'Workspace';
+  });
+  protected readonly server = computed(() => serverName(this.connection.currentUrl()));
+
   constructor() {
-    // Load the active workspace's chats whenever it resolves/changes. The shell outlives every page,
-    // so this is the one place the list has to be asked for.
+    closeDrawerOnNavigation(this.router.events, this.menu, () => this.switching.set(false))
+      .pipe(takeUntilDestroyed())
+      .subscribe();
+    // The shell outlives every page, so this is the one place the list is asked for when the
+    // active workspace resolves or changes.
     effect(() => {
       if (this.workspaces.active()) this.chatList.listChats();
     });
   }
 
-  /** Same reversed camera move the chat's own plus button plays, so the drawer route feels the same
-      as the in-page one. */
-  protected newChat(): void {
-    void this.nav.navigateBack(['/app/home'], { animation: chatToHero });
+  /** `ask` when the chat waits for an approval, `unread` for new activity, else none. */
+  protected flag(c: Chat): 'ask' | 'unread' | null {
+    if (this.waiting(c)) return 'ask';
+    return this.chatList.unreadIds().has(c.id) ? 'unread' : null;
   }
 
-  protected openChat(c: ChatMeta): void {
+  private waiting(c: Chat): boolean {
+    return this.chatList.approvalWaiting().has(c.id) || this.approvals.pending().some((p) => p.chatId === c.id);
+  }
+
+  /** A state line instead of the preview when the chat has one. */
+  protected line(c: Chat): string {
+    return this.waiting(c) ? 'Waiting for your approval' : c.preview || 'No messages yet';
+  }
+
+  /** Same reversed camera move the chat's own plus button plays. */
+  protected restacked(): void {
+    this.root.set(!this.outlet().canGoBack());
+  }
+
+  protected newChat(): void {
+    void this.nav.navigateBack(['/app/chat'], { animation: chatToHero });
+  }
+
+  protected openChat(c: Chat): void {
     (document.activeElement as HTMLElement | null)?.blur();
-    void this.router.navigate(['/app/chat', c.id]); // ChatPage opens it from the route (kind "user")
+    void this.navigator.root(['/app/chat', c.id]);
+  }
+
+  /** The workspaces as options: the title, and the name under it only where the two differ. */
+  protected readonly wsChoices = computed<Choice[]>(() =>
+    this.workspaces.workspaces().map((w) => ({
+      value: w.name,
+      label: w.title || w.name,
+      ident: !w.title || w.title === w.name,
+      ...(w.title && w.title !== w.name ? { sub: w.name } : {}),
+    })),
+  );
+
+  protected pick(name: string | null): void {
+    if (!name) return;
+    void this.workspaces.setActive(name);
+    this.switching.set(false);
+  }
+
+  protected manage(): void {
+    this.switching.set(false);
+    void this.navigator.root('/app/settings/workspaces');
   }
 }

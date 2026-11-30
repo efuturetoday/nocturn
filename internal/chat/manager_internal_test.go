@@ -46,8 +46,8 @@ func TestForest_Start_Idempotent(t *testing.T) {
 func TestForest_End_FillsResult_MissingStartIgnored(t *testing.T) {
 	f := newForest()
 	f.start(1, 0, "probe", "{}")
-	f.end(1, "result-body", "", 42)
-	f.end(99, "orphan", "", 1) // no matching start — ignored, no panic
+	f.end(1, "result-body", "", 42, nil)
+	f.end(99, "orphan", "", 1, nil) // no matching start — ignored, no panic
 
 	snap := f.snapshot()
 	if len(snap) != 1 {
@@ -170,6 +170,51 @@ func TestManager_EmptyGroupAppendedForNoToolTurn(t *testing.T) {
 	}
 	if len(groups[0]) != 0 {
 		t.Errorf("group = %+v, want empty", groups[0])
+	}
+}
+
+// What a call showed is kept with the call, nested or not, and survives a reload of the store: the
+// transcript the model is sent never holds it.
+func TestManager_ShownBlocksPersistWithTheirCall(t *testing.T) {
+	m, st := newObserveManager(t)
+	const id = "aa02bb"
+	if err := st.Save(id, []agentkit.Message{{Role: agentkit.RoleUser, Content: "plot it"}}); err != nil {
+		t.Fatal(err)
+	}
+	chart := agentkit.Block{Kind: "chart", Title: "Rain", Body: `{"mark":"bar"}`}
+	lv := &live{}
+	m.observe(id, lv, agentkit.TurnStart{Frame: 0})
+	m.observe(id, lv, agentkit.ToolStart{Frame: 0, ID: 1, Tool: "code_run"})
+	m.observe(id, lv, agentkit.ToolStart{Frame: 1, ID: 2, Tool: "show_chart"})
+	m.observe(id, lv, agentkit.ToolEnd{Frame: 1, ID: 2, Result: "shown", Blocks: []agentkit.Block{chart}})
+	m.observe(id, lv, agentkit.ToolEnd{Frame: 0, ID: 1, Result: "done"})
+	m.observe(id, lv, agentkit.TurnEnd{Frame: 0})
+
+	reopened, err := NewStore(st.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := reopened.LoadTools(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 || len(groups[0]) != 2 {
+		t.Fatalf("groups = %+v, want one turn of two calls", groups)
+	}
+	if got := groups[0][1].Blocks; len(got) != 1 || got[0] != chart {
+		t.Errorf("nested call's blocks = %+v, want the chart", got)
+	}
+	if got := groups[0][0].Blocks; got != nil {
+		t.Errorf("outer call's blocks = %+v, want none: the block is the nested call's", got)
+	}
+	msgs, err := reopened.Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range msgs {
+		if msg.Content == chart.Body {
+			t.Fatalf("the block's body reached the transcript: %+v", msg)
+		}
 	}
 }
 

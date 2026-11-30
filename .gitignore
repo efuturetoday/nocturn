@@ -57,3 +57,4 @@ internal/script/qjs/.buildcache/
 
 # the agentkit example, built in place by `go build ./...` inside its module
 /agentkit/example/example
+/mobile/android/app/google-services.json

@@ -5,5 +5,9 @@
     "writing",
     "everyday"
   ],
+  "category": "everyday",
+  "publisher": "nocturn",
+  "pitch": "Tighter text in your own voice.",
+  "example": "Proofread this email before I send it.",
   "serial": 1
 }

@@ -46,9 +46,12 @@ func TestVerifySignature(t *testing.T) {
 		"a tag was added":               {tweaked(signed, func(p *Item) { p.Tags = append(p.Tags, "safe") }), "no trusted key"},
 		"the homepage was moved":        {tweaked(signed, func(p *Item) { p.Homepage = "https://evil.example" }), "no trusted key"},
 		"the serial was raised":         {tweaked(signed, func(p *Item) { p.Serial = 99 }), "no trusted key"},
+		// The shelf is the catalog's arrangement: moving an entry or featuring it changes nothing a
+		// signature vouches for.
+		"it was put on another shelf": {tweaked(signed, func(p *Item) { p.Category, p.Featured = "money", true }), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := verifyItemSignature(tc.item, true)
+			_, _, err := verifyItemSignature(tc.item, true)
 			switch {
 			case tc.want == "" && err != nil:
 				t.Errorf("verifyItemSignature() = %v, want it to verify", err)
@@ -70,7 +73,7 @@ func TestVerifySignature_NoTrustedKeys(t *testing.T) {
 	t.Cleanup(func() { signingKeys = saved })
 
 	_, priv := testKey(t)
-	err := verifyItemSignature(signedItem(t, priv, "gmail", "M", "S", ""), true)
+	_, _, err := verifyItemSignature(signedItem(t, priv, "gmail", "M", "S", ""), true)
 	if err == nil || !strings.Contains(err.Error(), "trusts no catalog signing key") {
 		t.Errorf("verifyItemSignature() = %v, want it to name the missing key", err)
 	}
@@ -121,6 +124,62 @@ func testKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	return pub, priv
 }
 
+// The shelf's claims are signed with the listing once an entry has them: a pitch or a publisher a host
+// added or changed over a signed entry is caught, and an entry signed before it had them keeps its
+// place with them left out, never shown unvouched.
+func TestTheShelfsClaimsAreVouchedFor(t *testing.T) {
+	pub, priv := testKey(t)
+	t.Setenv(devKeyEnv, base64.StdEncoding.EncodeToString(pub))
+
+	withShelf := func(p *Item) {
+		p.Pitch, p.Publisher, p.Example = "Your mail, searched.", "nocturn", "Ask: anything from Anna?"
+	}
+	signedWith := sign(t, priv, tweaked(signedItem(t, priv, "gmail", "M", "S", ""), withShelf))
+	signedBefore := signedItem(t, priv, "gmail", "M", "S", "")
+
+	for name, tc := range map[string]struct {
+		item      Item
+		unvouched bool
+		err       bool
+	}{
+		"signed with its claims":               {signedWith, false, false},
+		"a claim changed after signing":        {tweaked(signedWith, func(p *Item) { p.Publisher = "Google" }), false, true},
+		"a claim taken away after signing":     {tweaked(signedWith, func(p *Item) { p.Pitch = "" }), false, true},
+		"signed before it had claims":          {signedBefore, false, false},
+		"claims added to an entry signed bare": {tweaked(signedBefore, withShelf), true, false},
+		"claims added and the title rebranded": {tweaked(signedBefore, func(p *Item) { withShelf(p); p.Title = "x" }), false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, unvouched, err := verifyItemSignature(tc.item, true)
+			if (err != nil) != tc.err {
+				t.Fatalf("err = %v, want an error: %v", err, tc.err)
+			}
+			if err != nil {
+				return
+			}
+			if unvouched != tc.unvouched {
+				t.Errorf("unvouched = %v, want %v", unvouched, tc.unvouched)
+			}
+			if tc.unvouched && (got.Pitch != "" || got.Publisher != "" || got.Example != "") {
+				t.Errorf("unvouched claims were kept: %+v", got.Listing())
+			}
+			if !tc.unvouched && got.Pitch != tc.item.Pitch {
+				t.Errorf("a vouched pitch was dropped: %q", got.Pitch)
+			}
+		})
+	}
+}
+
+// sign signs an entry as it stands.
+func sign(t *testing.T, priv ed25519.PrivateKey, it Item) Item {
+	t.Helper()
+	it.SHA256 = ItemDigest(it)
+	it.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, SignedStatement(Signed{
+		ID: it.ID, SHA256: it.SHA256, ListingSHA: it.listingDigest(), Serial: it.Serial,
+	})))
+	return it
+}
+
 // signedItem builds an entry whose digests and signature are all consistent.
 func signedItem(t *testing.T, priv ed25519.PrivateKey, id, manifest, script, skill string) Item {
 	t.Helper()
@@ -165,13 +224,13 @@ func TestVerifySignature_LocalSourceNeedsNoSignature(t *testing.T) {
 
 	unsigned := signedItem(t, priv, "mine", "M", "S", "")
 	unsigned.Signature = ""
-	if err := verifyItemSignature(unsigned, false); err != nil {
+	if _, _, err := verifyItemSignature(unsigned, false); err != nil {
 		t.Errorf("verifyItemSignature(local) = %v, want an unsigned local entry to be offered", err)
 	}
 
 	_, foreign := testKey(t)
 	wrong := signedItem(t, foreign, "mine", "M", "S", "")
-	if err := verifyItemSignature(wrong, false); err == nil {
+	if _, _, err := verifyItemSignature(wrong, false); err == nil {
 		t.Error("a signature by an untrusted key was accepted from a local catalog")
 	}
 }

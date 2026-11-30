@@ -14,6 +14,7 @@ package skill
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -167,7 +168,7 @@ func setupNotice(folder string, d extension.Decl, v extension.Values) string {
 	var b strings.Builder
 	b.WriteString("This skill is installed but not configured yet, so it cannot be used.\n\n")
 	if len(missing) > 0 {
-		b.WriteString("Missing settings: " + strings.Join(missing, ", ") + "\n\n")
+		fmt.Fprintf(&b, "Missing settings: %s\n\n", strings.Join(missing, ", "))
 		for _, c := range d.Config {
 			if !slices.Contains(missing, c.Name) {
 				continue
@@ -176,13 +177,13 @@ func setupNotice(folder string, d extension.Decl, v extension.Values) string {
 			if label == "" {
 				label = c.Name
 			}
-			b.WriteString("- " + c.Name + " — " + label)
+			fmt.Fprintf(&b, "- %s — %s", c.Name, label)
 			if c.Example != "" {
-				b.WriteString(" (e.g. " + c.Example + ")")
+				fmt.Fprintf(&b, " (e.g. %s)", c.Example)
 			}
 			b.WriteString("\n")
 		}
-		b.WriteString("\nTell the user to run: nocturn config " + folder + "\n")
+		fmt.Fprintf(&b, "\nTell the user to run: nocturn config %s\n", folder)
 	}
 	b.WriteString("\nSay this plainly when the user asks for what this skill does; do not guess the missing values.")
 	return b.String()
@@ -228,7 +229,7 @@ func resourceListing(dir string) string {
 	var b strings.Builder
 	b.WriteString("\n\n<skill_resources note=\"read with skill_read; not loaded yet\">\n")
 	for _, f := range files {
-		b.WriteString(f + "\n")
+		fmt.Fprintln(&b, f)
 	}
 	b.WriteString("</skill_resources>")
 	return b.String()

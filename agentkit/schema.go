@@ -29,6 +29,11 @@ type Schema struct {
 	Required    []string           // for Object
 	Items       *Schema            // for Array
 	Enum        []string           // for String
+	// Format names what a value holds beyond its type ("email", "markdown", "date-time" for a
+	// string; "attachment" for an object), JSON Schema's own word for it. A model reads it as a hint;
+	// a surface that edits the arguments (a draft's editor) reads it to know an address, rich text or
+	// a file from any other value.
+	Format string
 }
 
 // Field is one named property of an Object schema.
@@ -61,6 +66,26 @@ func (s *Schema) WithEnum(values ...string) *Schema {
 	return s
 }
 
+// WithFormat says what a schema holds (FormatEmail, FormatMarkdown, FormatAttachment) and returns
+// it (for chaining).
+func (s *Schema) WithFormat(format string) *Schema {
+	s.Format = format
+	return s
+}
+
+// The formats a value may have that a surface reads.
+const (
+	// FormatEmail is the format of a string that is an e-mail address.
+	FormatEmail = "email"
+	// FormatMarkdown is the format of a string that is Markdown: a surface that edits it offers rich
+	// text (bold, italics, lists, links, quotes) and keeps the Markdown.
+	FormatMarkdown = "markdown"
+	// FormatAttachment is the format of an object that names a file a call sends: {"path"} in the
+	// consumer's files, or {"ref"} of a file it keeps by content, with an optional {"name"}. A surface
+	// that edits it shows the file and offers to remove it or add another.
+	FormatAttachment = "attachment"
+)
+
 func String(description string) *Schema  { return &Schema{Type: TypeString, Description: description} }
 func Number(description string) *Schema  { return &Schema{Type: TypeNumber, Description: description} }
 func Integer(description string) *Schema { return &Schema{Type: TypeInteger, Description: description} }
@@ -72,7 +97,7 @@ func Array(items *Schema, description string) *Schema {
 }
 
 // ParseSchema maps a foreign JSON Schema into a Schema, keeping the supported constructs (type,
-// description, properties, required, items, string enum) and dropping the rest by simply not
+// description, properties, required, items, string enum and format) and dropping the rest by simply not
 // representing it — so an MCP/plugin tool's hand-written schema goes through the same render path,
 // no blocklist. An empty input yields nil (a no-arg tool). Malformed JSON is an error.
 func ParseSchema(raw json.RawMessage) (*Schema, error) {
@@ -119,5 +144,48 @@ func parseNode(node map[string]any) *Schema {
 			}
 		}
 	}
+	if f, ok := node["format"].(string); ok {
+		s.Format = f
+	}
 	return s
+}
+
+// Render maps the schema to the JSON-Schema-shaped map an LLM API's tool declaration takes, writing
+// each type name with typeName (providers differ: an OpenAI-compatible endpoint wants "object",
+// Gemini "OBJECT"). Because Schema only holds the portable subset shared by OpenAI, Anthropic and
+// Gemini — type, description, properties, required, items, enum, format (Gemini takes any format and
+// acts on few) — there is nothing to strip: the
+// output is the safe lowest common denominator by construction. A nil schema renders as an object
+// with no properties, since a tool without arguments still needs a parameters block.
+func (s *Schema) Render(typeName func(SchemaType) string) map[string]any {
+	if s == nil {
+		return map[string]any{"type": typeName(TypeObject), "properties": map[string]any{}}
+	}
+	m := map[string]any{}
+	if s.Type != "" {
+		m["type"] = typeName(s.Type)
+	}
+	if s.Description != "" {
+		m["description"] = s.Description
+	}
+	if len(s.Properties) > 0 {
+		props := make(map[string]any, len(s.Properties))
+		for name, p := range s.Properties {
+			props[name] = p.Render(typeName)
+		}
+		m["properties"] = props
+	}
+	if len(s.Required) > 0 {
+		m["required"] = s.Required
+	}
+	if s.Items != nil {
+		m["items"] = s.Items.Render(typeName)
+	}
+	if len(s.Enum) > 0 {
+		m["enum"] = s.Enum
+	}
+	if s.Format != "" {
+		m["format"] = s.Format
+	}
+	return m
 }

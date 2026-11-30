@@ -1,0 +1,10 @@
+# Generated from Go, which is each file's one writer: formatting them here would make the generator
+# and the formatter fight over the same bytes, and the drift checks would see it.
+# tygo (tygo.yaml at the repository root):
+src/app/core/protocol/generated/
+# go test ./internal/workspace -run TestGateKinds -update-kinds:
+src/app/core/protocol/gate-kinds.ts
+# go test ./internal/serve -run TestConvergence -update-convergence:
+src/app/core/services/convergence.fixture.ts
+# npm run tokens (scripts/tokens.mjs) from src/theme/1-primitives.css and 2-semantic.css:
+src/theme/2-derived.css

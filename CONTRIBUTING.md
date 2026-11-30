@@ -23,7 +23,7 @@ git config core.hooksPath .githooks   # once per clone — the two commit gates 
 go build ./...                # go.work spans nocturn and the agentkit modules
 go test -race ./...           # must be green before anything else is worth discussing
 gofmt -l cmd internal agentkit # must print nothing
-cd docs && npx astro build    # validates every tool and gate-kind YAML against its schema
+sh scripts/check-doc-links.sh  # every relative link in docs/ and the README resolves
 ```
 
 The agentkit modules are siblings, not subpackages, so `./...` at the root does not reach them —

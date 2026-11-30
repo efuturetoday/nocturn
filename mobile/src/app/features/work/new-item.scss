@@ -1,0 +1,50 @@
+:host {
+  display: block;
+}
+.field {
+  display: block;
+  padding-bottom: var(--n-space-4);
+}
+.label {
+  display: block;
+  padding-bottom: var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+input,
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-body);
+}
+input {
+  min-height: 44px;
+  padding: 0 var(--n-space-3);
+}
+/* No grip: the note grows with what is written, to a cap, then scrolls. */
+textarea {
+  display: block;
+  padding: var(--n-space-3);
+  resize: none;
+  field-sizing: content;
+  min-height: 88px;
+  max-height: 40vh;
+}
+.time {
+  margin-top: var(--n-space-2);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--n-text-faint);
+}
+input:focus-visible,
+textarea:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 1px;
+}

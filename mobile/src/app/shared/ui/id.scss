@@ -1,0 +1,6 @@
+/* Mono, in the label's size and weight, never in capitals and without the caps' tracking. */
+:host {
+  font-family: var(--n-font-mono);
+  letter-spacing: var(--n-track-0);
+  text-transform: none;
+}

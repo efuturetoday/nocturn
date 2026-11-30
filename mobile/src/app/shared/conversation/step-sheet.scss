@@ -1,0 +1,27 @@
+:host {
+  display: block;
+}
+/* The heading is the line's sentence: an identifier more often than not, so it may break anywhere. */
+n-sheet ::ng-deep .title {
+  overflow-wrap: anywhere;
+}
+.thinking {
+  padding-bottom: var(--n-space-3);
+}
+.thinking .cap {
+  display: block;
+  margin-bottom: var(--n-space-1);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.thinking p {
+  margin: 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+  white-space: pre-wrap;
+}
+.calls {
+  border-top: var(--n-line) solid var(--n-rule);
+}

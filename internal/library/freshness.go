@@ -7,6 +7,8 @@ import (
 	"maps"
 	"os"
 	"sync"
+
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 )
 
 // serialFile records the highest serial this daemon has accepted per plugin, beside the catalog cache.
@@ -100,12 +102,7 @@ func (f *freshness) save() {
 	if err != nil {
 		return
 	}
-	tmp := f.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		f.log.Warn("library: recording catalog serials", "err", err)
-		return
-	}
-	if err := os.Rename(tmp, f.path); err != nil {
+	if err := fsutil.WriteFileAtomic(f.path, data, 0o600); err != nil {
 		f.log.Warn("library: recording catalog serials", "err", err)
 	}
 }

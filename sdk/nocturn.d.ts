@@ -1,24 +1,28 @@
 // Ambient type declarations for the Nocturn guest runtime.
 //
-// A plugin (or a code.run script) runs on an embedded QuickJS interpreter with a
-// small prepended runtime (see internal/script/runtime.js). This file describes
-// what that runtime exposes so you get autocomplete and type-checking — with a
-// bundler+.ts OR just `// @ts-check` + JSDoc in plain .js (no build step).
+// A plugin (or a code_run script) runs on an embedded QuickJS interpreter with a
+// small prepended runtime (internal/script/prelude.js). This file describes what
+// that runtime exposes so you get autocomplete and type-checking — with a
+// bundler + .ts OR just `// @ts-check` + JSDoc in plain .js (no build step).
 //
 // Point your tsconfig at it, e.g.:
 //   { "compilerOptions": { "checkJs": true, "strict": true },
-//     "include": ["plugin.ts", "path/to/nocturn.d.ts"] }
+//     "include": ["plugin.js", "path/to/nocturn.d.ts"] }
 //
 // SECURITY MODEL: nothing here grants authority. Every outward-facing call
-// (fetch, fs) bottoms out at nocturn.call, which passes the host broker and
-// out-of-band human approval. A denied effect throws.
+// (fetch, fs, the nocturn helpers) bottoms out at nocturn.call, which reaches only
+// the built-in tools the plugin's manifest lists in "uses", each decided by the
+// permission tree exactly as the model's own call would be. A denied effect throws.
+//
+// Tool names are the built-in tools' own: http_read, file_write, dns_resolve, …
+// (docs/reference/tools.md lists every tool with its arguments).
 
 export {}; // make this a module-free ambient file
 
 declare global {
   // ------------------------------------------------------------------ core gate
 
-  /** The JSON envelope every http.read / http.write returns. */
+  /** The JSON envelope http_read and http_write return. */
   interface HttpResponseEnvelope {
     status: number;
     statusText: string;
@@ -39,33 +43,116 @@ declare global {
     size: number;
   }
 
-  /** A clean, promise-based filesystem confined to the workspace, gated per call. */
+  /** A clean, promise-based filesystem confined to the workspace's mount, gated per call. */
   interface NocturnFs {
     readFile(path: string): Promise<string>;
     writeFile(path: string, data: string | Uint8Array): Promise<void>;
     list(path?: string): Promise<FileEntry[]>;
     stat(path: string): Promise<FileStat>;
     remove(path: string): Promise<void>;
+    /** Paths matching a glob (e.g. "*.md"), under path or the mount's root. */
+    search(pattern: string, path?: string): Promise<string[]>;
+    move(from: string, to: string): Promise<void>;
   }
+
+  interface PingResult {
+    host: string;
+    ip: string;
+    ok: boolean;
+    rtt_ms: number;
+  }
+
+  interface TimeNow {
+    unix: number;
+    iso: string;
+    utc: string;
+    timezone: string;
+    offset_seconds: number;
+  }
+
+  interface Reminder {
+    id: string;
+    fireAt: string;
+    message: string;
+    title?: string;
+  }
+
+  interface Speaker {
+    /** Empty when the speaker is not recognised, and always outside a spoken session. */
+    name: string;
+    confidence: number;
+  }
+
+  type DnsType = "A" | "AAAA" | "IP" | "MX" | "TXT" | "CNAME" | "NS" | "PTR" | "SRV";
 
   interface Nocturn {
     /**
-     * The one host gate. Synchronous: returns the tool's result as a string, or
-     * throws (a denied/failed effect becomes a thrown Error). Prefer the fetch/fs
-     * shims below; use call() for tools without a shim (e.g. dns.resolve).
+     * The one host gate: call a built-in tool by its name with the arguments it takes.
+     * Synchronous: returns the tool's result as a string, or throws (a denied or failed
+     * effect becomes a thrown Error). Prefer fetch, fs and the helpers below; use call()
+     * for a tool without one.
      */
-    call(tool: "http.read", args: { url: string; method?: "GET" | "HEAD" }): string;
-    call(tool: "http.write", args: { url: string; method?: "POST" | "PUT" | "PATCH" | "DELETE"; body?: string; content_type?: string }): string;
-    call(tool: "file.read", args: { path: string }): string;
-    call(tool: "file.write", args: { path: string; content: string }): string;
-    call(tool: "file.list", args: { path?: string }): string;
-    call(tool: "file.stat", args: { path: string }): string;
-    call(tool: "file.remove", args: { path: string }): string;
-    call(tool: "dns.resolve", args: { host: string }): string;
+    call(tool: "http_read", args: { url: string; method?: "GET" | "HEAD"; as?: string }): string;
+    call(tool: "http_write", args: { url: string; method?: "POST" | "PUT" | "PATCH" | "DELETE"; body?: string; content_type?: string; as?: string }): string;
+    call(tool: "file_read", args: { path: string }): string;
+    call(tool: "file_write", args: { path: string; content: string }): string;
+    call(tool: "file_list", args: { path?: string }): string;
+    call(tool: "file_stat", args: { path: string }): string;
+    call(tool: "file_remove", args: { path: string }): string;
+    call(tool: "file_search", args: { pattern: string; path?: string }): string;
+    call(tool: "file_move", args: { from: string; to: string }): string;
+    call(tool: "dns_resolve", args: { host: string; type?: DnsType }): string;
+    call(tool: "ping", args: { host: string }): string;
+    call(tool: "time_now", args?: Record<string, never>): string;
+    call(tool: "notify", args: { message: string; title?: string }): string;
+    call(tool: "remind", args: { when: string; message: string; title?: string }): string;
+    call(tool: "remind_list", args?: Record<string, never>): string;
+    call(tool: "work_update", args: { id: string; status?: string; [field: string]: unknown }): string;
+    call(tool: "wake", args: { seconds: number; note: string }): string;
+    call(tool: "knowledge_search", args: { query: string; limit?: number }): string;
+    call(tool: "whoami", args?: Record<string, never>): string;
+    call(tool: "skill_read", args: { name: string; path: string }): string;
+    call(tool: "memory_read", args: { path: string }): string;
+    call(tool: "memory_write", args: { path: string; summary: string; content: string }): string;
     call(tool: string, args?: Record<string, unknown>): string;
 
     /** Purpose-built async filesystem (gated). */
     fs: NocturnFs;
+
+    /** Reachability of a host (ping, gated on the host). */
+    ping(host: string): PingResult;
+    /** The daemon's clock (time_now). */
+    now(): TimeNow;
+    /** Tell the user now, on their devices (notify). */
+    notify(message: string, title?: string): unknown;
+    /**
+     * A work item with a time, which pops then (remind). when: "in 2h", a local
+     * "2026-12-01T09:00", or RFC 3339 with an offset.
+     */
+    remind(when: string, message: string, title?: string): unknown;
+    /** The reminders still to come, soonest first (remind_list). */
+    reminders(): Reminder[];
+    /** Drop a reminder by its id (work_update to "dropped"). */
+    cancelReminder(id: string): unknown;
+    /** Resume this session after a delay, with note as the prompt (wake). */
+    wake(seconds: number, note: string): unknown;
+    /** The user's own documents (knowledge_search); present where an embedder is configured. */
+    knowledge: {
+      /** The passages that answer query, rendered with their file and section. */
+      search(query: string, limit?: number): string;
+    };
+    /** Who is speaking, as recognised from their voice (whoami). */
+    whoami(): Speaker;
+    /** DNS records of a host (dns_resolve), A by default. */
+    resolve(host: string, type?: DnsType): unknown;
+    /** One of a skill's bundled files, as text (skill_read). */
+    skillFile(skill: string, path: string): string;
+    /** The assistant's own notes (memory_read, memory_write). */
+    memory: {
+      read(path: string): string;
+      /** Replace a note whole; summary is the one line the memory catalog shows. */
+      write(path: string, summary: string, content: string): string;
+    };
   }
 
   const nocturn: Nocturn;
@@ -74,9 +161,21 @@ declare global {
 
   type ToolResult = string | object | Promise<string | object>;
 
+  /** What every call of a plugin's tool is handed beside its arguments. */
+  interface PluginContext {
+    /** The plugin's settings as the owner set them (plugin.json "settings"). */
+    settings: Record<string, unknown>;
+    /** The household profile fields the plugin declared and was granted (plugin.json "profile"). */
+    profile: Record<string, unknown>;
+  }
+
   interface NocturnPlugin {
-    /** Each tool is `(args) => result`; the result is stringified to stdout. */
-    tools: Record<string, (args: any) => ToolResult>;
+    /**
+     * Each tool by its name in plugin.json (the model sees it as <plugin>_<tool>):
+     * `(args, ctx) => result`. A string result is returned as it is, anything else as
+     * JSON; a thrown error fails the call with its message.
+     */
+    tools: Record<string, (args: any, ctx: PluginContext) => ToolResult>;
   }
 
   /** Assign your plugin here: `globalThis.plugin = { tools: { ... } }`. */
@@ -174,7 +273,7 @@ declare global {
   }
 
   /**
-   * fetch routes through the gate: GET/HEAD → http.read, others → http.write.
+   * fetch routes through the gate: GET/HEAD → http_read, others → http_write.
    * A denied or failed request rejects with the thrown error.
    */
   function fetch(url: string | URL, init?: RequestInit): Promise<Response>;
@@ -193,8 +292,8 @@ declare global {
   }
 
   /**
-   * A node:fs-shaped shim over the gated file.* tools, confined to the workspace.
-   * Unsupported methods (mkdir, rename, streams, fds, watch) throw. Prefer nocturn.fs.
+   * A node:fs-shaped shim over the gated file_* tools, confined to the workspace's mount.
+   * Unsupported methods (mkdir, copy, append, streams, fds, watch) throw. Prefer nocturn.fs.
    */
   const fs: {
     readFileSync(path: string, encoding?: string): string;
@@ -204,6 +303,7 @@ declare global {
     existsSync(path: string): boolean;
     unlinkSync(path: string): void;
     rmSync(path: string, opts?: { recursive?: boolean }): void;
+    renameSync(from: string, to: string): void;
     promises: {
       readFile(path: string): Promise<string>;
       writeFile(path: string, data: string | Uint8Array): Promise<void>;
@@ -211,9 +311,10 @@ declare global {
       stat(path: string): Promise<Stats>;
       unlink(path: string): Promise<void>;
       rm(path: string, opts?: { recursive?: boolean }): Promise<void>;
+      rename(from: string, to: string): Promise<void>;
     };
   };
 
-  /** Minimal CommonJS shim: 'fs' | 'node:fs' | 'buffer' | 'util' (+ /promises). */
+  /** Minimal CommonJS shim: 'fs' | 'fs/promises' | 'buffer' | 'util' (each also as 'node:…'). */
   function require(module: string): any;
 }

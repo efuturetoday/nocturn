@@ -2,10 +2,18 @@ package serve
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
+	"github.com/efuturetoday/nocturn/internal/auth"
+	"github.com/efuturetoday/nocturn/internal/models"
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
@@ -14,19 +22,38 @@ import (
 // (broker, spaces) are set by the test itself. A zero Registry resolves nothing, which is exactly
 // what a test that never names a workspace wants.
 func testConn() *conn {
+	h := newHub(defaultHeartbeat)
+	h.models = testModels()
 	return &conn{
 		spaces:  &workspace.Registry{},
-		hub:     newHub(defaultHeartbeat),
+		hub:     h,
 		log:     slog.New(slog.DiscardHandler),
+		session: make(chan any, sessionQueue),
 		control: make(chan any, 64),
 	}
 }
 
-// recv takes one message off out, failing if none arrives — the handlers push synchronously to the
-// buffered channel, so no writer goroutine is needed.
+// testModels is the presets the tests' daemon offers: a text model by default, one that sees, and
+// one that hears.
+func testModels() *models.Catalog {
+	c, err := models.New(models.Settings{Default: "text", Presets: []models.Preset{
+		{Name: "text", Label: "Text", Model: "text-1"},
+		{Name: "vision", Label: "Vision", Model: "vision-1", Images: true, Effort: true},
+		{Name: "omni", Label: "Omni", Model: "omni-1", Audio: true},
+	}})
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+// recv takes one message off either JSON queue, failing if none arrives — the handlers push
+// synchronously to the buffered channels, so no writer goroutine is needed.
 func recv(t *testing.T, c *conn) any {
 	t.Helper()
 	select {
+	case msg := <-c.session:
+		return msg
 	case msg := <-c.control:
 		return msg
 	case <-time.After(time.Second):
@@ -35,13 +62,13 @@ func recv(t *testing.T, c *conn) any {
 	}
 }
 
-// recvError takes one message and asserts it is an Error carrying want as a substring.
+// recvError takes one message and asserts it is an ErrorEvent carrying want as a substring.
 func recvError(t *testing.T, c *conn, want string) {
 	t.Helper()
 	msg := recv(t, c)
-	e, ok := msg.(Error)
+	e, ok := msg.(ErrorEvent)
 	if !ok {
-		t.Fatalf("message = %T, want serve.Error", msg)
+		t.Fatalf("message = %T, want serve.ErrorEvent", msg)
 	}
 	if e.Type != "error" {
 		t.Errorf("Error.Type = %q, want %q", e.Type, "error")
@@ -146,4 +173,86 @@ func TestConn_Workspace_UnknownReturnsError(t *testing.T) {
 		t.Fatalf("workspace(unknown) = (%v, %v), want (nil, false)", w, ok)
 	}
 	recvError(t, c, "unknown workspace")
+}
+
+// wsPair returns the server side of a live WebSocket, as a conn with no writer running, and the
+// client side that reads what it is sent.
+func wsPair(t *testing.T, can capabilities) (*conn, *websocket.Conn) {
+	t.Helper()
+	accepted := make(chan *websocket.Conn, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		accepted <- ws
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	client, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { client.CloseNow() })
+	ws := <-accepted
+	t.Cleanup(func() { ws.CloseNow() })
+	c := newConn(ws, &workspace.Registry{}, nil, nil, newHub(defaultHeartbeat), auth.Device{ID: "hallway", Name: "hallway"}, can, nil, nil,
+		slog.New(slog.DiscardHandler))
+	c.hub.add(c)
+	return c, client
+}
+
+// A flood of broadcasts cannot take the room a device's own session needs: chat tokens fill the
+// shared queue and are dropped there, and the state still arrives.
+func TestHubAddress_SurvivesAFullBroadcastQueue(t *testing.T) {
+	h := newHub(defaultHeartbeat)
+	c := testConn()
+	c.can, c.device = capabilitiesOf(auth.ClassApp), "phone"
+	h.add(c)
+	for len(c.control) < cap(c.control) {
+		h.broadcast(ChatToken{Type: "chat.token"})
+	}
+
+	h.address("phone", streamSession, VoiceState{Type: "voice.state", State: "approval"})
+
+	select {
+	case got := <-c.session:
+		if s, ok := got.(VoiceState); !ok || s.State != "approval" {
+			t.Errorf("session queue holds %+v, want the approval state", got)
+		}
+	default:
+		t.Fatal("the session's state was dropped behind the household's broadcasts")
+	}
+}
+
+// What a device is told about its own session overtakes what is already queued for the household.
+func TestWriter_TheSessionGoesFirst(t *testing.T) {
+	c, client := wsPair(t, capabilitiesOf(auth.ClassApp))
+	c.control <- ChatToken{Type: "chat.token"}
+	c.session <- VoiceInterrupt{Type: "voice.interrupt"}
+	go c.writer(t.Context())
+
+	_, data, err := client.Read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "voice.interrupt") {
+		t.Errorf("first message = %s, want the interrupt", data)
+	}
+}
+
+// A device that does not take its own session's messages is disconnected, loudly, rather than shown
+// a state that silently went missing.
+func TestDeliver_AFullSessionQueueClosesTheConnection(t *testing.T) {
+	c, client := wsPair(t, capabilitiesOf(auth.ClassAppliance))
+	// No writer runs, so nothing drains: the queue fills exactly as behind a socket that has stopped.
+	for range sessionQueue + 1 {
+		c.hub.address("hallway", streamSession, VoiceState{Type: "voice.state", State: "listening"})
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, _, err := client.Read(ctx); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the connection stayed open: %v", err)
+	}
 }

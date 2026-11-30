@@ -49,6 +49,14 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nocturn uses the microphone for voice notes and live conversations with your assistant. Audio goes to your own server, which passes it on only to the speech service it is set up with.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Nocturn uses the camera when you take a photo to show your assistant. The photo goes only to your own daemon.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Nocturn opens your photos when you choose one to show your assistant. Only the photos you choose go to your own daemon.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Nocturn does not save photos to your library.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Nocturn discovers and connects to your assistant daemon on the local network.</string>
 	<key>NSBonjourServices</key>

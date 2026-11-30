@@ -53,7 +53,8 @@ func serveOK(conn net.Conn) {
 	defer conn.Close()
 	w := bufio.NewWriter(conn)
 	send := func(line string) {
-		w.WriteString(line + "\r\n")
+		w.WriteString(line)
+		w.WriteString("\r\n")
 		w.Flush()
 	}
 	send("* OK [CAPABILITY IMAP4rev2] ready")
@@ -249,9 +250,7 @@ func TestWithClientIsSerialised(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = m.withClient(t.Context(), func(*Client) error {
 				mu.Lock()
 				inside++
@@ -264,7 +263,7 @@ func TestWithClientIsSerialised(t *testing.T) {
 				mu.Unlock()
 				return nil
 			})
-		}()
+		})
 	}
 	wg.Wait()
 	if maxInside != 1 {

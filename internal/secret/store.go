@@ -7,6 +7,12 @@
 // secrets. OAuth's extra lifecycle (authorization flow + token refresh) is a
 // credential concern layered on top, not part of the store itself. The store is
 // the in-memory surface; Vault (vault.go) is its encrypted persistence.
+//
+// A Source (source.go) is a place secrets come from, the vault being one (NewVaultSource) and a
+// Bitwarden collection another (package bitwarden). It answers metadata (Item: name, type, exact
+// destinations, field names, never a value) and resolves a Ref ("<source>:<item>[/<field>]") into
+// typed Material (Token, Login, SSHKey) host-side, at the moment of use. SourceResolver turns a
+// reference into the Injector's Resolver, so injection does not know where a value came from.
 package secret
 
 import (

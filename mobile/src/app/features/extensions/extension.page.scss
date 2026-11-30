@@ -1,0 +1,66 @@
+.lead {
+  margin: var(--n-space-4) 0 var(--n-space-2);
+  font: var(--n-type-body);
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--n-text-muted);
+}
+.todo {
+  margin-top: var(--n-space-2);
+}
+.facts {
+  padding-top: var(--n-space-2);
+}
+/* A state in a fact's value: the LED, then the word in ink. */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* A note under a tool's row ("no target named · blank cheque"), as the tree writes it: prose in muted
+   ink; the row's cell carries the state. */
+.warn {
+  display: block;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.details {
+  margin-top: var(--n-space-1);
+  summary {
+    font: var(--n-type-cap);
+    letter-spacing: var(--n-track-cap);
+    text-transform: uppercase;
+    color: var(--n-text-faint);
+    cursor: pointer;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    summary:hover {
+      color: var(--n-text-muted);
+    }
+  }
+  p {
+    margin: var(--n-space-1) 0 0;
+    font: var(--n-type-value);
+    color: var(--n-text-muted);
+    overflow-wrap: anywhere;
+  }
+}
+.skill {
+  padding: var(--n-space-3) 0;
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+code {
+  font: var(--n-type-value);
+}
+/* Docked under the scroll: a rule and the page colour across the page, its content in the page's
+   column. */
+.foot {
+  padding: var(--n-space-3) 0 calc(var(--n-space-3) + var(--n-safe-bottom));
+  border-top: var(--n-line) solid var(--n-rule);
+  background: var(--n-bg);
+}
+.why {
+  margin: var(--n-space-2) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}

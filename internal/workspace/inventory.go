@@ -3,6 +3,7 @@ package workspace
 import (
 	"slices"
 
+	"github.com/efuturetoday/nocturn/internal/extension"
 	"github.com/efuturetoday/nocturn/internal/memory"
 )
 
@@ -18,6 +19,17 @@ type Inventory struct {
 	Plugins []string // tool-providing plugins, by name
 	Skills  []string // skills the model can load, by name
 	Tools   []string // every tool in the workspace toolset, including those the two above added
+	// Proposals are the target mappings read off the schemas of plugin and MCP tools that have none,
+	// by extension name: for the owner to see and accept, never applied.
+	Proposals map[string][]TargetProposal
+}
+
+// TargetProposal is a target mapping nocturn read off the input schema of a plugin's or an MCP
+// server's tool that has none (extension.Propose). It is not applied: until the owner accepts a
+// mapping, the tool is a node without targets, whose Allow is a blank cheque.
+type TargetProposal struct {
+	Tool   string // the tool's own name: the plugin's, or the server's name for it
+	Target extension.Target
 }
 
 // Inventory reports what the workspace can do, read fresh.
@@ -32,11 +44,16 @@ type Inventory struct {
 // as it likes without holding anything back from being retired.
 func (w *Workspace) Inventory() Inventory {
 	a := w.snapshot()
+	proposals := make(map[string][]TargetProposal, len(a.names.proposals))
+	for name, ps := range a.names.proposals {
+		proposals[name] = slices.Clone(ps)
+	}
 	return Inventory{
-		MCP:     slices.Clone(a.mcp),
-		Plugins: slices.Clone(a.names.plugins),
-		Skills:  slices.Clone(a.names.skills),
-		Tools:   toolNames(a.tools),
+		MCP:       slices.Clone(a.mcp),
+		Plugins:   slices.Clone(a.names.plugins),
+		Skills:    slices.Clone(a.names.skills),
+		Tools:     toolNames(a.tools),
+		Proposals: proposals,
 	}
 }
 

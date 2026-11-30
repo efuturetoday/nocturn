@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { ConnectionService } from './connection.service';
 import { WorkspaceService } from './workspace.service';
-import type { SkillInfo } from '../protocol/nocturn-protocol';
+import type { Skill } from '../protocol/nocturn-protocol';
 
 /**
  * SkillService mirrors the ACTIVE workspace's skills. State sync like the rest of the control plane:
@@ -21,7 +21,7 @@ export class SkillService {
   private readonly conn = inject(ConnectionService);
   private readonly workspaces = inject(WorkspaceService);
 
-  private readonly _skills = signal<SkillInfo[]>([]);
+  private readonly _skills = signal<Skill[]>([]);
   /** The active workspace's skills, enabled and disabled alike (the daemon's order). */
   readonly skills = this._skills.asReadonly();
 

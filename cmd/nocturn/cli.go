@@ -19,7 +19,6 @@ import (
 	"github.com/efuturetoday/nocturn/internal/extension"
 	"github.com/efuturetoday/nocturn/internal/mcp"
 	"github.com/efuturetoday/nocturn/internal/plugin"
-	"github.com/efuturetoday/nocturn/internal/secret"
 	"github.com/efuturetoday/nocturn/internal/serve"
 	"github.com/efuturetoday/nocturn/internal/skill"
 	"github.com/efuturetoday/nocturn/internal/webui"
@@ -79,6 +78,15 @@ func dispatch(args []string) int {
 			return code
 		}
 		return cmdReload(*addr, *wsName)
+	case "health":
+		fs := flag.NewFlagSet("health", flag.ContinueOnError)
+		addr := fs.String("addr", ":8080", "address of the running daemon")
+		fs.Usage = usage(fs, "health [--addr :8080]",
+			"Exit 0 when the running daemon serves, 1 when it does not (a container's health check).")
+		if code, done := parseFlags(fs, args[1:]); done {
+			return code
+		}
+		return cmdHealth(*addr)
 	case "voice":
 		fs := flag.NewFlagSet("voice", flag.ContinueOnError)
 		port := fs.Int("port", 8788, "loopback port for the voice PoC harness")
@@ -93,12 +101,12 @@ func dispatch(args []string) int {
 	case "enroll":
 		fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
 		// A dial target, not a bind: this connects to a daemon someone else is running, which is why it
-		// keeps a single address (":8080" resolves to localhost, see wsURL) while `serve` splits into
+		// keeps a single address (":8080" resolves to localhost, see httpBase) while `serve` splits into
 		// --host and --port.
 		addr := fs.String("addr", ":8080", "address of the running daemon")
-		device := fs.String("device", "", "which satellite should record")
+		device := fs.String("device", "", "which satellite should record: its name, or its id when names repeat")
 		seconds := fs.Int("seconds", 60, "how long to record")
-		fs.Usage = usage(fs, "enroll --device <name> [--seconds 60] [--addr :8080]",
+		fs.Usage = usage(fs, "enroll --device <name|id> [--seconds 60] [--addr :8080]",
 			"Ask a satellite to record its microphone, so a voice can be enrolled through it.")
 		if code, done := parseFlags(fs, args[1:]); done {
 			return code
@@ -106,6 +114,14 @@ func dispatch(args []string) int {
 		return cmdEnroll(*addr, *device, *seconds)
 	case "voices":
 		return cmdVoices(args[1:])
+	case "mcp-client":
+		return cmdMCPClient(args[1:])
+	case "agent":
+		return cmdAgent(args[1:])
+	case "perms":
+		return cmdPerms(args[1:])
+	case "remote":
+		return cmdRemote(args[1:])
 	case "knowledge":
 		return cmdKnowledge(args[1:])
 	case "auth":
@@ -114,6 +130,8 @@ func dispatch(args []string) int {
 		return cmdSecret(args[1:])
 	case "config":
 		return cmdConfig(args[1:])
+	case "ssh":
+		return cmdSSH(args[1:])
 	case "mail":
 		return cmdMail(args[1:])
 	case "ls":
@@ -141,6 +159,12 @@ Usage:
   nocturn serve [--host --port] Run the WebSocket daemon and the browser UI
   nocturn pair [--open]        Mint a pairing code on the running daemon (any time, not just at start)
   nocturn reload [-w ws]       Re-read a workspace's agents, skills, plugins and MCP servers
+  nocturn health               Exit 0 when the running daemon serves (for a health check)
+  nocturn mcp-client add NAME  Give a remote agent (Claude …) a credential for /mcp
+  nocturn agent show NAME      What an agent asks for beside what it was given
+  nocturn agent accept NAME    Give an agent what its tools: asks for
+  nocturn perms show|set|clear The permission tree: read it, set or clear a holder's cell at a node
+  nocturn remote allow DEVICE T… Give a paired remote device tools; remote show DEVICE
   nocturn voice [--port 8788]  Run the browser voice PoC harness (loopback only, no pairing)
   nocturn enroll --device <n>  Ask a satellite to record its microphone, for voice enrolment
   nocturn voices ls|add|rm     Manage the voices a workspace can recognise
@@ -149,6 +173,8 @@ Usage:
   nocturn secret set <target>  Seed a static credential (value read from stdin)
   nocturn secret rm <target>   Remove a seeded credential
   nocturn secret ls            List the credential names a workspace holds (never values)
+  nocturn secret source add    Mirror a Vaultwarden collection into the permission tree
+  nocturn ssh hosts|forget     The SSH host keys a workspace trusts: list them, remove one
   nocturn config <ext> [k=v]   Show or set an installed extension's settings
   nocturn mail setup --user <a> Configure a workspace's mailbox (password read from stdin)
   nocturn mail check           Connect with the configured mailbox and report what it sees
@@ -255,128 +281,6 @@ func splitScopes(s string) []string {
 	return fields
 }
 
-func cmdSecret(args []string) int {
-	if len(args) == 0 {
-		secretUsage(os.Stderr)
-		return 2
-	}
-	switch args[0] {
-	case "set":
-		return cmdSecretSet(args[1:])
-	case "rm":
-		return cmdSecretRemove(args[1:])
-	case "ls":
-		return cmdSecretLs(args[1:])
-	case "help", "-h", "--help":
-		secretUsage(os.Stdout)
-		return 0
-	default:
-		fmt.Fprintf(os.Stderr, "nocturn secret: unknown subcommand %q\n\n", args[0])
-		secretUsage(os.Stderr)
-		return 2
-	}
-}
-
-func secretUsage(w io.Writer) {
-	io.WriteString(w, `usage: nocturn secret set <target> [-w workspace]   (value on stdin)
-       nocturn secret rm  <target> [-w workspace]
-       nocturn secret ls          [-w workspace]
-
-  target names an installed extension, and optionally one of its credentials:
-    <extension>/<credential>   the credential its declaration names
-    <extension>                the same, when it declares exactly one
-    mail/imap · mail/smtp      the mailbox, which has a folder but is not installed
-
-The value is read from stdin, so it never enters your shell history or the process list:
-  printf %s "$TOKEN" | nocturn secret set gmail/acct -w main
-`)
-}
-
-func cmdSecretSet(args []string) int {
-	fs := flag.NewFlagSet("secret set", flag.ContinueOnError)
-	ws := workspaceFlag(fs)
-	fs.Usage = func() { secretUsage(os.Stderr) }
-	pos, code, done := parseArgs(fs, args)
-	if done {
-		return code
-	}
-	if len(pos) != 1 {
-		fs.Usage()
-		return 2
-	}
-	if err := runSecretSet(*ws, pos[0]); err != nil {
-		fmt.Fprintln(os.Stderr, "secret set:", err)
-		return 1
-	}
-	return 0
-}
-
-func cmdSecretRemove(args []string) int {
-	fs := flag.NewFlagSet("secret rm", flag.ContinueOnError)
-	ws := workspaceFlag(fs)
-	fs.Usage = func() { secretUsage(os.Stderr) }
-	pos, code, done := parseArgs(fs, args)
-	if done {
-		return code
-	}
-	if len(pos) != 1 {
-		fs.Usage()
-		return 2
-	}
-	if err := runSecretRemove(*ws, pos[0]); err != nil {
-		fmt.Fprintln(os.Stderr, "secret rm:", err)
-		return 1
-	}
-	return 0
-}
-
-func cmdSecretLs(args []string) int {
-	fs := flag.NewFlagSet("secret ls", flag.ContinueOnError)
-	ws := workspaceFlag(fs)
-	fs.Usage = usage(fs, "secret ls [-w workspace]", "List the credential names this workspace holds (names only, never values).")
-	if code, done := parseFlags(fs, args); done {
-		return code
-	}
-	names, err := listSecretNames(*ws)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "secret ls:", err)
-		return 1
-	}
-	for _, n := range names {
-		fmt.Println(n)
-	}
-	return 0
-}
-
-// listSecretNames returns every credential name resolvable in a workspace — the workspace vault plus
-// each plugin/mcp shard — names ONLY (Store.Names never returns a value).
-func listSecretNames(wsName string) ([]string, error) {
-	master, err := openMaster()
-	if err != nil {
-		return nil, err
-	}
-	if master == nil {
-		return nil, errors.New("set NOCTURN_MASTER_PASSPHRASE to read the vault")
-	}
-	wsDir := filepath.Join(wsRoot, wsName)
-	vault, err := secret.OpenVault(filepath.Join(wsDir, "vault.enc"), master.WorkspaceKey(wsName))
-	if err != nil {
-		return nil, err
-	}
-	res := secret.NewStore()
-	vault.Store().CopyInto(res)
-	secret.LoadShardsInto(res, master, wsDir, wsName, workspace.ExtensionDirs(), extension.ValidName, discardLog())
-	// Hide the ".provider" sidecar records — they are resolved-OAuth wiring (endpoints, client id,
-	// resource, scopes), not credentials the operator seeds or reasons about.
-	var creds []string
-	for _, n := range res.Names() {
-		if !strings.HasSuffix(n, ".provider") {
-			creds = append(creds, n)
-		}
-	}
-	return creds, nil
-}
-
 func cmdLs(args []string) int {
 	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
 	var ws string
@@ -388,26 +292,39 @@ func cmdLs(args []string) int {
 	}
 
 	if ws == "" {
-		entries, err := os.ReadDir(wsRoot)
-		if err != nil {
+		if err := lsWorkspaces(os.Stdout, wsRoot); err != nil {
 			fmt.Fprintln(os.Stderr, "ls:", err)
 			return 1
-		}
-		for _, e := range entries {
-			if e.IsDir() {
-				fmt.Println(e.Name())
-			}
 		}
 		return 0
 	}
 
-	wsDir := filepath.Join(wsRoot, ws)
+	lsWorkspace(os.Stdout, os.Stderr, filepath.Join(wsRoot, ws))
+	return 0
+}
+
+// lsWorkspaces lists the workspaces under root, one per line, as the daemon opens them.
+func lsWorkspaces(out io.Writer, root string) error {
+	names, err := workspace.Names(root)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		fmt.Fprintln(out, name)
+	}
+	return nil
+}
+
+// lsWorkspace lists what a workspace's folders hold: its plugins, each with the tools it gives the
+// model, its MCP servers, agents and skills. Anything skipped during discovery goes to errOut, so `ls`
+// never silently hides a broken folder while its clean listing stays pipeable on out.
+func lsWorkspace(out, errOut io.Writer, wsDir string) {
 	var diag agentkit.Diagnostics
 	base, _ := agentkit.NewToolSet()
 
 	var plugins []string
 	for _, p := range plugin.Discover(filepath.Join(wsDir, extension.Dir), base, &diag).All() {
-		plugins = append(plugins, p.Name())
+		plugins = append(plugins, pluginEntry(p))
 	}
 	var servers []string
 	for _, s := range mcp.Discover(filepath.Join(wsDir, extension.Dir), &diag).All() {
@@ -418,25 +335,35 @@ func cmdLs(args []string) int {
 		agents = append(agents, a.Name)
 	}
 	skills, _ := skill.Discover(filepath.Join(wsDir, extension.Dir), &diag)
-	printGroup("plugins", plugins)
-	printGroup("mcp", servers)
-	printGroup("agents", agents)
-	printGroup("skills", skillNames(skills))
-	// Anything skipped during discovery goes to stderr, so `ls` never silently hides a broken folder
-	// while its clean listing stays pipeable on stdout.
+	printGroup(out, "plugins", plugins)
+	printGroup(out, "mcp", servers)
+	printGroup(out, "agents", agents)
+	printGroup(out, "skills", skillNames(skills))
 	for _, d := range diag.All() {
-		fmt.Fprintf(os.Stderr, "skipped %s: %s\n", d.Subject, d.Message)
+		fmt.Fprintf(errOut, "skipped %s: %s\n", d.Subject, d.Message)
 	}
-	return 0
+}
+
+// pluginEntry is a plugin as ls names it: its name and, in parentheses, the tools the model sees.
+func pluginEntry(p *plugin.Plugin) string {
+	tools, err := p.Tools()
+	if err != nil || len(tools) == 0 {
+		return p.Name()
+	}
+	names := make([]string, len(tools))
+	for i, t := range tools {
+		names[i] = t.Spec().Name
+	}
+	return p.Name() + " (" + join(names) + ")"
 }
 
 // printGroup prints a labeled list, or "(none)" when empty.
-func printGroup(label string, items []string) {
+func printGroup(out io.Writer, label string, items []string) {
 	if len(items) == 0 {
-		fmt.Printf("%s: (none)\n", label)
+		fmt.Fprintf(out, "%s: (none)\n", label)
 		return
 	}
-	fmt.Printf("%s: %s\n", label, join(items))
+	fmt.Fprintf(out, "%s: %s\n", label, join(items))
 }
 
 // skillNames returns a skill set's names, sorted.

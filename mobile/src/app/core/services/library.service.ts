@@ -57,6 +57,7 @@ export class LibraryService {
         // An install lands as the target domain's own list — which is what the pages already render,
         // so there is nothing to reconcile here beyond dropping the spinner.
         case 'skill.list':
+        case 'plugin.list':
         case 'mcp.list':
           this._installing.set(null);
           break;
@@ -97,14 +98,17 @@ export class LibraryService {
   }
 
   /**
-   * Install one entry into the active workspace. Sends the ID and nothing else: the daemon looks the
-   * content up in the catalog it fetched itself, which is why there is no wire form that could carry
-   * an edited body — see LibraryInstallCmd.
+   * Install one entry into the active workspace. Sends the ID and, for a plugin's widget templates,
+   * the hash of each request the review showed, which installing accepts with it (ADR-40): the daemon
+   * looks the content up in the catalog it fetched itself, which is why there is no wire form that
+   * could carry an edited body — see LibraryInstallCmd.
    */
   install(id: string): void {
     const ws = this.workspaces.active();
     if (!ws) return;
     this._installing.set(id);
-    this.conn.send({ cmd: 'library.install', ws, id });
+    const shown = this._catalog()?.entries.find((e) => e.id === id)?.templates ?? [];
+    const templates = Object.fromEntries(shown.map((t) => [t.id, t.hash]));
+    this.conn.send({ cmd: 'library.install', ws, id, ...(shown.length ? { templates } : {}) });
   }
 }

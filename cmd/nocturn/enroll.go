@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -14,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/efuturetoday/nocturn/internal/auth"
 )
 
@@ -24,7 +24,8 @@ import (
 //
 // It is a client of the running daemon rather than something that opens a workspace and does the work
 // itself, because the microphone is not here — it is in a device on the network, holding a socket the
-// daemon owns. What this contributes is the asking.
+// daemon owns. What this contributes is the asking, over HTTP (POST /capture), which answers with the
+// device the command reached.
 
 // cliBearerFile is where the daemon leaves a credential for this command, beside the device registry
 // it was minted from. Bearers are stored in that registry only as a hash, so one cannot be read back
@@ -39,10 +40,10 @@ const cliBearerFile = "./nocturn-data/cli-bearer"
 // by a device that stops anyway, so it is refused here where the message is useful.
 const captureLimit = 120 * time.Second
 
-// cmdEnroll runs one recording: start, wait, stop.
+// cmdEnroll runs one recording: start, wait, stop. device is the satellite's id or its name.
 func cmdEnroll(addr, device string, seconds int) int {
 	if device == "" {
-		fmt.Fprintln(os.Stderr, "enroll: --device is required (the satellite that should record)")
+		fmt.Fprintln(os.Stderr, "enroll: --device is required (the satellite that should record, by name or id)")
 		return 2
 	}
 	if d := time.Duration(seconds) * time.Second; d <= 0 || d > captureLimit {
@@ -61,62 +62,72 @@ func cmdEnroll(addr, device string, seconds int) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	conn, _, err := websocket.Dial(ctx, wsURL(addr), &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + bearer}},
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "enroll: cannot reach the daemon at %s: %v\n", addr, err)
-		return 1
-	}
-	defer conn.CloseNow()
-
-	send := func(cmd string) error {
-		body, err := json.Marshal(map[string]string{"cmd": cmd, "device": device})
-		if err != nil {
-			return err
+	wait := func() {
+		select {
+		case <-time.After(time.Duration(seconds) * time.Second):
+		case <-ctx.Done():
+			fmt.Println("\nstopping early")
 		}
-		// A bounded write even for the stop below, whose context may already be cancelled.
-		w, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		return conn.Write(w, websocket.MessageText, body)
 	}
-
-	if err := send("capture.start"); err != nil {
-		fmt.Fprintln(os.Stderr, "enroll: asking to start:", err)
+	if err := enroll(os.Stdout, httpBase(addr), bearer, device, seconds, wait); err != nil {
+		fmt.Fprintln(os.Stderr, "enroll:", err)
 		return 1
 	}
-	fmt.Printf("recording %s for %ds — speak normally, and vary what you say\n", device, seconds)
-
-	select {
-	case <-time.After(time.Duration(seconds) * time.Second):
-	case <-ctx.Done():
-		fmt.Println("\nstopping early")
-	}
-
-	if err := send("capture.stop"); err != nil {
-		fmt.Fprintln(os.Stderr, "enroll: asking to stop:", err)
-		fmt.Fprintf(os.Stderr, "enroll: the board stops on its own within %s\n", captureLimit)
-		return 1
-	}
-	fmt.Println("done — recordings are wherever NOCTURN_VOICE_CAPTURE points the daemon")
 	return 0
 }
 
-// wsURL turns a listen address into the daemon's WebSocket endpoint, accepting the same shorthand
-// the serve command prints (":8080", "host:8080", or a full URL).
-func wsURL(addr string) string {
-	switch {
-	case strings.HasPrefix(addr, "ws://"), strings.HasPrefix(addr, "wss://"):
-		return addr
-	case strings.HasPrefix(addr, "http://"):
-		return "ws://" + strings.TrimPrefix(addr, "http://")
-	case strings.HasPrefix(addr, "https://"):
-		return "wss://" + strings.TrimPrefix(addr, "https://")
+// enroll asks the daemon at base to have device record, waits, and asks it to stop. It says it is
+// recording only once the daemon has named the device it reached, and done only once that device
+// was told to stop.
+func enroll(out io.Writer, base, bearer, device string, seconds int, wait func()) error {
+	d, err := capture(base, bearer, "capture.start", device)
+	if err != nil {
+		return fmt.Errorf("asking to start: %w", err)
 	}
-	if strings.HasPrefix(addr, ":") {
-		addr = "localhost" + addr
+	fmt.Fprintf(out, "recording %s (%s) for %ds — speak normally, and vary what you say\n", d.Name, d.ID, seconds)
+	wait()
+	// By its id now: the name reached it once, and a device renamed in the meantime is still the one
+	// that is recording.
+	if _, err := capture(base, bearer, "capture.stop", d.ID); err != nil {
+		return fmt.Errorf("asking to stop: %w (the board stops on its own within %s)", err, captureLimit)
 	}
-	return "ws://" + addr + "/ws"
+	fmt.Fprintln(out, "done — recordings are wherever NOCTURN_VOICE_CAPTURE points the daemon")
+	return nil
+}
+
+// capturedDevice is the device a capture command reached, as the daemon names it.
+type capturedDevice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// capture sends one capture command for device (its id or its name) and returns the device it
+// reached; the daemon refuses a name nobody or several devices have and a device that is not
+// connected.
+func capture(base, bearer, cmd, device string) (capturedDevice, error) {
+	body, err := json.Marshal(map[string]string{"cmd": cmd, "device": device})
+	if err != nil {
+		return capturedDevice{}, err
+	}
+	req, err := http.NewRequest(http.MethodPost, base+"/capture", bytes.NewReader(body))
+	if err != nil {
+		return capturedDevice{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return capturedDevice{}, fmt.Errorf("cannot reach the daemon at %s: %w", base, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return capturedDevice{}, fmt.Errorf("the daemon refused (%s): %s", res.Status, errorBody(res))
+	}
+	var d capturedDevice
+	if err := json.NewDecoder(res.Body).Decode(&d); err != nil || d.ID == "" {
+		return capturedDevice{}, fmt.Errorf("unreadable answer from the daemon: %v", err)
+	}
+	return d, nil
 }
 
 // cliBearer reads the credential the daemon left for this command.

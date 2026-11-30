@@ -26,7 +26,7 @@ func fold(v transcript.View, evs ...agentkit.Event) transcript.View {
 }
 
 func TestApplyOpensAndFillsTheAssistantBlock(t *testing.T) {
-	v := fold(transcript.PushUser(transcript.View{}, "q"),
+	v := fold(transcript.PushUser(transcript.View{}, "q", ""),
 		agentkit.TurnStart{},
 		agentkit.Thinking{Text: "hmm"},
 		agentkit.Token{Text: "he"},
@@ -61,7 +61,7 @@ func TestTurnStartIsIdempotent(t *testing.T) {
 
 func TestEventsWithoutAnAssistantBlockAreDropped(t *testing.T) {
 	// A token arriving before its TurnStart has nowhere to go; it must not land on the user's block.
-	v := fold(transcript.PushUser(transcript.View{}, "q"), agentkit.Token{Text: "stray"})
+	v := fold(transcript.PushUser(transcript.View{}, "q", ""), agentkit.Token{Text: "stray"})
 	if len(v.Blocks) != 1 || v.Blocks[0].Text != "q" {
 		t.Fatalf("Blocks = %+v, want the user block untouched", v.Blocks)
 	}
@@ -307,13 +307,15 @@ func TestSeedOpensTheBlockBeforeTheFirstEvent(t *testing.T) {
 // daemon persists for it. Without this the two paths drift silently — the failure mode the whole
 // design is shaped to prevent.
 func TestConvergence(t *testing.T) {
-	live := fold(transcript.PushUser(transcript.View{}, "q"),
+	live := fold(transcript.PushUser(transcript.View{}, "q", ""),
 		agentkit.TurnStart{},
 		agentkit.ToolStart{ID: 1, Tool: "agent_research", Args: `{"task":"x"}`},
 		agentkit.ToolStart{Frame: 1, ID: 2, Tool: "http_read", Args: `{"url":"y"}`},
 		agentkit.Token{Frame: 1, Text: "sub-agent chatter"},
 		agentkit.ToolEnd{Frame: 1, ID: 2, Tool: "http_read", Args: `{"url":"y"}`, Result: "page", Duration: 3 * time.Millisecond},
 		agentkit.ToolEnd{ID: 1, Tool: "agent_research", Args: `{"task":"x"}`, Result: "summary", Duration: 11 * time.Millisecond},
+		agentkit.ToolStart{ID: 3, Tool: "show_chart", Args: `{"spec":"…"}`},
+		agentkit.ToolEnd{ID: 3, Tool: "show_chart", Args: `{"spec":"…"}`, Result: "shown", Duration: time.Millisecond, Blocks: []agentkit.Block{chartBlock}},
 		agentkit.Token{Text: "answer"},
 		agentkit.TurnEnd{Tokens: agentkit.TokenCount{Total: 2}},
 	)
@@ -324,11 +326,14 @@ func TestConvergence(t *testing.T) {
 		{Role: agentkit.RoleUser, Content: "q"},
 		{Role: agentkit.RoleAssistant, ToolCalls: []agentkit.ToolCall{{ID: "c1", Tool: "agent_research", Args: `{"task":"x"}`}}},
 		{Role: agentkit.RoleTool, Content: "summary", ToolCallID: "c1"},
+		{Role: agentkit.RoleAssistant, ToolCalls: []agentkit.ToolCall{{ID: "c3", Tool: "show_chart", Args: `{"spec":"…"}`}}},
+		{Role: agentkit.RoleTool, Content: "shown", ToolCallID: "c3"},
 		{Role: agentkit.RoleAssistant, Content: "answer"},
 	}
 	forest := [][]chat.ToolNode{{
 		{ID: 1, Parent: 0, Tool: "agent_research", Args: `{"task":"x"}`, Result: "summary", DurationMs: 11},
 		{ID: 2, Parent: 1, Tool: "http_read", Args: `{"url":"y"}`, Result: "page", DurationMs: 3},
+		{ID: 3, Parent: 0, Tool: "show_chart", Args: `{"spec":"…"}`, Result: "shown", DurationMs: 1, Blocks: []agentkit.Block{chartBlock}},
 	}}
 	seeded := transcript.Seed(msgs, forest, chat.InflightTurn{}, t0)
 
@@ -340,6 +345,9 @@ func TestConvergence(t *testing.T) {
 	}
 }
 
+// chartBlock is a block a call showed, which both paths must keep on that call.
+var chartBlock = agentkit.Block{Kind: "chart", Title: "Rain", Body: `{"mark":"bar"}`}
+
 // normalize drops what only one path can know — the live timer's Started, the sub-agent tail, and
 // the token count, none of which is persisted. Everything that renders must match.
 func normalize(v transcript.View) []map[string]any {
@@ -350,6 +358,7 @@ func normalize(v transcript.View) []map[string]any {
 			tools = append(tools, map[string]any{
 				"name": t.Name, "args": t.Args, "result": t.Result, "err": t.Err,
 				"depth": t.Depth, "parent": t.Parent, "duration": t.Duration, "running": t.Running,
+				"blocks": t.Blocks,
 			})
 		}
 		out = append(out, map[string]any{
@@ -357,4 +366,21 @@ func normalize(v transcript.View) []map[string]any {
 		})
 	}
 	return out
+}
+
+// A context a user message carries stands as its label, in the transcript and in flight, never as
+// the owner's words.
+func TestSeed_AContextStandsAsItsLabel(t *testing.T) {
+	msgs := []agentkit.Message{
+		{Role: agentkit.RoleUser, Content: "what goes in?", Context: "<work-item/>", ContextLabel: "About · Shakshuka"},
+		{Role: agentkit.RoleAssistant, Content: "eggs"},
+	}
+	inf := chat.InflightTurn{Running: true, Context: "Run now."}
+	v := transcript.Seed(msgs, nil, inf, time.Unix(0, 0))
+	if b := v.Blocks[0]; b.Text != "what goes in?" || b.About != "About · Shakshuka" {
+		t.Errorf("first block = %+v, want the words and the label apart", b)
+	}
+	if b := v.Blocks[2]; b.Role != transcript.User || b.Text != "" || b.About != "With context" {
+		t.Errorf("in-flight block = %+v, want a message with no words standing as its context", b)
+	}
 }

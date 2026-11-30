@@ -111,7 +111,7 @@ func TestOTPCode_FormatAndRange(t *testing.T) {
 	t.Parallel()
 	// Re-arming a fresh store yields a new random code each time; sample many to
 	// exercise the zero-padded 6-digit formatting across the value range.
-	for i := 0; i < 500; i++ {
+	for range 500 {
 		s, _ := newStore(t)
 		code := s.ArmBootstrap(bootstrapTTL)
 		if len(code) != 6 {

@@ -180,7 +180,7 @@ func serveTest(
 	broker := hitl.NewBroker(nil, log)
 	ready := make(chan string, 1)
 	go func() {
-		_ = serveOn(ctx, "127.0.0.1:0", spaces, devices, broker, nil, log, beat, func(addr string) { ready <- addr }, opts...)
+		_ = serveOn(ctx, "127.0.0.1:0", spaces, devices, broker, nil, testModels(), log, beat, func(addr string) { ready <- addr }, opts...)
 	}()
 	select {
 	case addr := <-ready:
@@ -321,5 +321,43 @@ func TestVoiceWire_UnknownWorkspaceIsRejected(t *testing.T) {
 	send(t, conn, ctx, map[string]string{"cmd": "voice.wake", "ws": "nowhere"})
 	if got := awaitType(t, conn, ctx, "error")["text"]; got == nil {
 		t.Error("no error returned for an unknown workspace")
+	}
+}
+
+// voice.barge is the satellite saying it stopped its speaker because somebody talked over the reply.
+// It is answered as an interruption — voice.interrupt, for whatever was already in flight — and not
+// refused as an unknown command, which is what a board built with local barge-in used to be told.
+func TestVoiceWire_ABargeIsAnInterruption(t *testing.T) {
+	conn, ctx := dial(t)
+
+	send(t, conn, ctx, map[string]string{"cmd": "voice.wake", "ws": workspace.DefaultWorkspace})
+	awaitType(t, conn, ctx, "voice.state")
+	credit(t, conn, ctx, 64000)
+	if err := conn.Write(ctx, websocket.MessageBinary, pcm(make([]int16, 300))); err != nil {
+		t.Fatalf("write audio: %v", err)
+	}
+	awaitBinary(t, conn, ctx) // a reply is playing
+
+	send(t, conn, ctx, map[string]string{"cmd": "voice.barge", "ws": workspace.DefaultWorkspace})
+	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		typ, data, err := conn.Read(deadline)
+		if err != nil {
+			t.Fatalf("no voice.interrupt after a barge: %v", err)
+		}
+		if typ != websocket.MessageText {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		switch m["type"] {
+		case "error":
+			t.Fatalf("the barge was refused: %v", m["text"])
+		case "voice.interrupt":
+			return
+		}
 	}
 }

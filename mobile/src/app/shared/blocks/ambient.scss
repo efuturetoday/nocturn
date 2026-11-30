@@ -1,0 +1,99 @@
+/* An ambience: ink at a low strength over the whole of what holds it, fading out towards the start of
+   the line, where the figure stands; it takes no pointer. Each layer is its texture as a mask over the
+   ink, moved by whole tiles while it plays (a transform, composited); the still frame is the same
+   texture at rest. */
+:host {
+  --n-ambient-strength: 0.15;
+  --n-ambient-ink: var(--n-text);
+  --n-ambient-fade: linear-gradient(to left, var(--n-text) 0%, var(--n-text) 35%, transparent 100%);
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: var(--n-ambient-strength);
+  mask-image: var(--n-ambient-fade);
+  -webkit-mask-image: var(--n-ambient-fade);
+}
+.layer {
+  position: absolute;
+  background: var(--n-ambient-ink);
+  mask-repeat: repeat;
+  -webkit-mask-repeat: repeat;
+  mask-position: 0 0;
+  -webkit-mask-position: 0 0;
+  animation-timing-function: linear;
+  animation-fill-mode: none;
+}
+.layer.ease {
+  animation-timing-function: ease-in-out;
+}
+:host(.play) .layer {
+  animation-name: n-ambient-drift;
+}
+@keyframes n-ambient-drift {
+  to {
+    transform: translate(var(--n-ambient-dx), var(--n-ambient-dy));
+  }
+}
+
+/* The sun: rays round the top end corner, turned by two rays (the frame it ends on is the one it began
+   with) while they breathe. */
+.rays {
+  position: absolute;
+  background: var(--n-ambient-ink);
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  animation-timing-function: ease-in-out;
+}
+:host(.play) .rays {
+  animation-name: n-ambient-turn;
+}
+@keyframes n-ambient-turn {
+  50% {
+    opacity: 0.55;
+  }
+  to {
+    transform: rotate(var(--n-ambient-turn));
+  }
+}
+
+/* A storm's lightning: the cell lit twice, briefly, every 9.6 s; dark at rest. */
+.flash {
+  position: absolute;
+  inset: 0;
+  background: var(--n-ambient-ink);
+  opacity: 0;
+}
+:host(.play) .flash {
+  animation: n-ambient-flash 9600ms linear infinite;
+}
+@keyframes n-ambient-flash {
+  0%,
+  17%,
+  19.5%,
+  64%,
+  100% {
+    opacity: 0;
+  }
+  17.5% {
+    opacity: 0.6;
+  }
+  18.5% {
+    opacity: 0.25;
+  }
+  19% {
+    opacity: 0.45;
+  }
+  64.5% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host(.play) .layer,
+  :host(.play) .rays,
+  :host(.play) .flash {
+    animation: none;
+  }
+}

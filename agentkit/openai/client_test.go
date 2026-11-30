@@ -30,7 +30,7 @@ type sentRequest struct {
 	Messages        []json.RawMessage `json:"messages"`
 	Tools           []wireTool        `json:"tools"`
 	ReasoningEffort string            `json:"reasoning_effort"`
-	MaxTokens       int               `json:"max_tokens"`
+	MaxTokens       int               `json:"max_completion_tokens"`
 	Stream          bool              `json:"stream"`
 	StreamOptions   *struct {
 		IncludeUsage bool `json:"include_usage"`
@@ -292,7 +292,7 @@ func TestNext_MaxTokensSet(t *testing.T) {
 				t.Fatalf("Next: %v", err)
 			}
 			if got.MaxTokens != tt.want {
-				t.Errorf("max_tokens = %d, want %d", got.MaxTokens, tt.want)
+				t.Errorf("max_completion_tokens = %d, want %d", got.MaxTokens, tt.want)
 			}
 		})
 	}

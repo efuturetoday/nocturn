@@ -3,6 +3,7 @@ package workspace_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/internal/chat"
-	"github.com/efuturetoday/nocturn/internal/tools"
+	"github.com/efuturetoday/nocturn/internal/wake"
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
@@ -48,9 +49,10 @@ func (toolCallerLLM) Next(ctx context.Context, conv []agentkit.Message, _ []agen
 		return agentkit.Step{Answer: out}, nil
 	}
 	tool := ""
-	for i := len(conv) - 1; i >= 0; i-- {
-		if conv[i].Role == agentkit.RoleUser {
-			tool = strings.TrimPrefix(conv[i].Content, "call:")
+	for _, m := range slices.Backward(conv) {
+		if m.Role == agentkit.RoleUser {
+			told, _ := m.Shown()
+			tool = strings.TrimPrefix(told, "call:")
 			break
 		}
 	}
@@ -84,14 +86,14 @@ func writeAgent(t *testing.T, dir, name string, tools []string) {
 		t.Fatalf("mkdir agent: %v", err)
 	}
 	var b strings.Builder
-	b.WriteString("---\nname: " + name + "\n")
+	fmt.Fprintf(&b, "---\nname: %s\n", name)
 	if len(tools) > 0 {
 		b.WriteString("tools:\n")
 		for _, tl := range tools {
-			b.WriteString("  - " + tl + "\n")
+			fmt.Fprintf(&b, "  - %s\n", tl)
 		}
 	}
-	b.WriteString("---\nYou are " + name + ".\n")
+	fmt.Fprintf(&b, "---\nYou are %s.\n", name)
 	if err := os.WriteFile(filepath.Join(adir, "agent.md"), []byte(b.String()), 0o600); err != nil {
 		t.Fatalf("write agent.md: %v", err)
 	}
@@ -140,32 +142,32 @@ func TestWorkspace_Open_UserAndAgentStoresSeparate(t *testing.T) {
 	w := openWSDir(t, answerLLM{text: "done"}, dir)
 
 	uid := chat.NewID()
-	w.Chats().Submit(uid, "hello there")
+	w.Chats().User().Submit(uid, agentkit.Input{Text: "hello there"})
 	if !eventually(func() bool {
-		msgs, _ := w.Chats().Transcript(uid)
+		msgs, _ := w.Chats().User().Transcript(uid)
 		return len(msgs) >= 2
 	}) {
 		t.Fatal("user chat turn did not persist")
 	}
-	if _, err := w.FireAgent(t.Context(), "helper", "do it"); err != nil {
+	if _, err := w.FireAgent(t.Context(), "helper", agentkit.Input{Context: "do it"}); err != nil {
 		t.Fatalf("FireAgent: %v", err)
 	}
 	// FireAgent is async: wait for the run to persist to the agent store.
 	if !eventually(func() bool {
-		runs, _ := w.AgentRuns()
+		runs, _ := w.Chats().Agent().List()
 		return len(runs) == 1
 	}) {
 		t.Fatal("agent run did not persist")
 	}
 
-	users, err := w.Chats().List()
+	users, err := w.Chats().User().List()
 	if err != nil {
 		t.Fatalf("Chats.List: %v", err)
 	}
 	if len(users) != 1 || users[0].ID != uid || users[0].Source != chat.SourceUser {
 		t.Errorf("user store = %+v, want exactly chat %q source user", users, uid)
 	}
-	runs, err := w.AgentRuns()
+	runs, err := w.Chats().Agent().List()
 	if err != nil {
 		t.Fatalf("AgentRuns: %v", err)
 	}
@@ -252,23 +254,23 @@ func setupMarkRead(t *testing.T) (w *workspace.Workspace, userID, agentID string
 	w = openWSDir(t, answerLLM{text: "done"}, dir)
 
 	userID = chat.NewID()
-	w.Chats().Submit(userID, "a user question")
+	w.Chats().User().Submit(userID, agentkit.Input{Text: "a user question"})
 	if !eventually(func() bool {
-		msgs, _ := w.Chats().Transcript(userID)
+		msgs, _ := w.Chats().User().Transcript(userID)
 		return len(msgs) >= 2
 	}) {
 		t.Fatal("user chat did not persist")
 	}
-	if _, err := w.FireAgent(t.Context(), "helper", "run"); err != nil {
+	if _, err := w.FireAgent(t.Context(), "helper", agentkit.Input{Context: "run"}); err != nil {
 		t.Fatalf("FireAgent: %v", err)
 	}
 	if !eventually(func() bool {
-		runs, _ := w.AgentRuns()
+		runs, _ := w.Chats().Agent().List()
 		return len(runs) == 1
 	}) {
 		t.Fatal("agent run did not persist")
 	}
-	runs, err := w.AgentRuns()
+	runs, err := w.Chats().Agent().List()
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("AgentRuns = %v (err %v), want 1", runs, err)
 	}
@@ -291,9 +293,9 @@ func isRead(t *testing.T, metas []chat.Meta, id string) bool {
 func TestWorkspace_MarkRead_KindSelectsStore(t *testing.T) {
 	w, userID, agentID := setupMarkRead(t)
 
-	w.MarkRead("user", userID)
-	users, _ := w.Chats().List()
-	runs, _ := w.AgentRuns()
+	w.Chats().MarkRead("user", userID)
+	users, _ := w.Chats().User().List()
+	runs, _ := w.Chats().Agent().List()
 	if !isRead(t, users, userID) {
 		t.Error(`MarkRead("user", userID) did not mark the user chat read`)
 	}
@@ -301,8 +303,8 @@ func TestWorkspace_MarkRead_KindSelectsStore(t *testing.T) {
 		t.Error(`MarkRead("user", …) must not touch the agent store`)
 	}
 
-	w.MarkRead("agent", agentID)
-	runs, _ = w.AgentRuns()
+	w.Chats().MarkRead("agent", agentID)
+	runs, _ = w.Chats().Agent().List()
 	if !isRead(t, runs, agentID) {
 		t.Error(`MarkRead("agent", agentID) did not mark the agent run read`)
 	}
@@ -315,15 +317,15 @@ func TestWorkspace_OnChatUpdate_WiresBothStores(t *testing.T) {
 
 	var mu sync.Mutex
 	seen := map[chat.Source]bool{}
-	w.OnChatUpdate(func(m chat.Meta) {
+	w.Chats().OnUpdate(func(m chat.Meta) {
 		mu.Lock()
 		seen[m.Source] = true
 		mu.Unlock()
 	})
 
 	// MarkRead is a synchronous persist that fires the save callback; drive one on each store.
-	w.MarkRead("user", userID)
-	w.MarkRead("agent", agentID)
+	w.Chats().MarkRead("user", userID)
+	w.Chats().MarkRead("agent", agentID)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -346,7 +348,7 @@ func TestWorkspace_OnChatUpdate_WiresBothStores(t *testing.T) {
 func TestWorkspace_Open_RestoresPersistedWakes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
-		overdue := []tools.Wake{{
+		overdue := []wake.Wake{{
 			ID:     "wake-1",
 			FireAt: time.Now().Add(-time.Hour),
 			ChatID: "c1",
@@ -367,15 +369,15 @@ func TestWorkspace_Open_RestoresPersistedWakes(t *testing.T) {
 		}
 		synctest.Wait()
 
-		msgs, err := w.Chats().Transcript("c1")
+		msgs, err := w.Chats().User().Transcript("c1")
 		if err != nil {
 			t.Fatalf("Transcript: %v", err)
 		}
 		if len(msgs) == 0 {
 			t.Fatal("the restored wake never resumed its chat — no transcript for c1")
 		}
-		if msgs[0].Content != "re-check the deploy" {
-			t.Fatalf("resumed chat opened with %q, want the wake note", msgs[0].Content)
+		if msgs[0].Content != "" || msgs[0].Context != "re-check the deploy" {
+			t.Fatalf("resumed chat opened with %q, context %q, want the wake note as its context", msgs[0].Content, msgs[0].Context)
 		}
 
 		w.Close()

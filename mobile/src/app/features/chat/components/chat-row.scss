@@ -1,0 +1,70 @@
+:host {
+  display: block;
+  width: 100%;
+}
+/* Apple-Mail layout: a fixed left gutter holds the unread LED (vertically centred). The gutter
+   reserves its width even when read, so every name lines up on the same left edge. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--n-gap);
+  width: 100%;
+  padding: 3px 0;
+}
+.lead {
+  flex-shrink: 0;
+  width: 10px;
+  display: flex;
+  justify-content: center;
+}
+/* Unread is the ink LED, not a colour: colour is kept for allow, ask, off and danger. */
+.dot {
+  width: 7px;
+  height: 7px;
+  background: var(--n-text);
+}
+/* Text column on the left, timestamp vertically centred against the whole two-line block. */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--n-gap);
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.name {
+  font: var(--n-type-name);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name.unread {
+  font-weight: 600;
+}
+.bottom {
+  display: flex;
+  align-items: center;
+  gap: var(--n-gap);
+  min-height: 16px;
+}
+/* Preview truncates to one line so a long last message never wraps the row. */
+.sub {
+  flex: 1;
+  min-width: 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.time {
+  flex-shrink: 0;
+  font: var(--n-type-value);
+  color: var(--n-text-faint);
+}

@@ -6,23 +6,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
 	"github.com/efuturetoday/nocturn/internal/secret"
 	"github.com/efuturetoday/nocturn/internal/tools"
 )
 
-// TestNotify_TargetIsHostOwnedUserChannel proves the notify gate always targets the constant, host-
-// owned "user" channel — the model supplies only the text, never the destination.
-func TestNotify_TargetIsHostOwnedUserChannel(t *testing.T) {
+// TestNotify_ChecksNoTarget proves notify checks nothing of its own: its destination is the user,
+// host-owned, and whether a holder may reach the user is decided by the tool's name.
+func TestNotify_ChecksNoTarget(t *testing.T) {
 	var seen []gate.Action
 	ctx := capturePolicy(context.Background(), &seen, func(gate.Action) gate.Ruling { return gate.Allowed() })
-	notify := toolFrom(t, tools.Config{Notifier: &fakeNotifier{}}, "notify")
+	notify := toolFrom(t, tools.Config{Scanner: testScanner(), Notifier: &fakeNotifier{}}, "notify")
 
 	if _, err := notify.Call(ctx, `{"message":"anything","title":"t"}`); err != nil {
 		t.Fatalf("notify: %v", err)
 	}
-	if len(seen) != 1 || seen[0].Kind != tools.NotifyKind || seen[0].Target != "user" {
-		t.Fatalf("notify gated on %+v, want notify/user", seen)
+	if len(seen) != 0 {
+		t.Fatalf("notify checked %+v, want nothing", seen)
 	}
 }
 
@@ -47,11 +48,15 @@ func TestNotify_Egress_BlocksSmuggledSecret(t *testing.T) {
 	}
 }
 
-// TestNotify_GateDeny_NotDelivered proves a gate denial refuses delivery and never calls the notifier.
+// TestNotify_GateDeny_NotDelivered proves a gate denial of the tool's name refuses delivery and
+// never calls the notifier.
 func TestNotify_GateDeny_NotDelivered(t *testing.T) {
 	fn := &fakeNotifier{}
-	notify := toolFrom(t, tools.Config{Notifier: fn}, "notify")
-	if _, err := notify.Call(denyAll(context.Background()), `{"message":"hi"}`); err == nil {
+	set, err := agentkit.NewToolSet(toolFrom(t, tools.Config{Scanner: testScanner(), Notifier: fn}, "notify"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := set.Call(denyAll(context.Background()), "notify", `{"message":"hi"}`); err == nil {
 		t.Fatal("denied notify returned no error")
 	}
 	if fn.count() != 0 {
@@ -61,7 +66,7 @@ func TestNotify_GateDeny_NotDelivered(t *testing.T) {
 
 // TestNotify_MissingMessage_Rejected proves an empty message is refused before the gate.
 func TestNotify_MissingMessage_Rejected(t *testing.T) {
-	notify := toolFrom(t, tools.Config{Notifier: &fakeNotifier{}}, "notify")
+	notify := toolFrom(t, tools.Config{Scanner: testScanner(), Notifier: &fakeNotifier{}}, "notify")
 	_, err := notify.Call(allowAll(context.Background()), `{"message":""}`)
 	if err == nil || !strings.Contains(err.Error(), "missing required field: message") {
 		t.Fatalf("empty message not clearly rejected: %v", err)
@@ -72,7 +77,7 @@ func TestNotify_MissingMessage_Rejected(t *testing.T) {
 // delivered as-is.
 func TestNotify_NilScanner_Delivers(t *testing.T) {
 	fn := &fakeNotifier{}
-	notify := toolFrom(t, tools.Config{Notifier: fn}, "notify") // no Scanner
+	notify := toolFrom(t, tools.Config{Scanner: testScanner(), Notifier: fn}, "notify") // no Scanner
 	if _, err := notify.Call(allowAll(context.Background()), `{"message":"plain","title":"hey"}`); err != nil {
 		t.Fatalf("notify: %v", err)
 	}
@@ -84,7 +89,7 @@ func TestNotify_NilScanner_Delivers(t *testing.T) {
 // TestNotify_NotifierError_Wrapped proves a notifier failure surfaces as a wrapped notify error.
 func TestNotify_NotifierError_Wrapped(t *testing.T) {
 	fn := &fakeNotifier{err: errors.New("push failed")}
-	notify := toolFrom(t, tools.Config{Notifier: fn}, "notify")
+	notify := toolFrom(t, tools.Config{Scanner: testScanner(), Notifier: fn}, "notify")
 	_, err := notify.Call(allowAll(context.Background()), `{"message":"hi"}`)
 	if err == nil || !strings.Contains(err.Error(), "notify:") || !strings.Contains(err.Error(), "push failed") {
 		t.Fatalf("notifier error not wrapped clearly: %v", err)

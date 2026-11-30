@@ -116,7 +116,7 @@ func TestReload_OpenSessionSeesNewToolsOnItsNextTurn(t *testing.T) {
 	}
 	t.Cleanup(w.Close)
 
-	w.Chats().Submit("c1", "first")
+	w.Chats().User().Submit("c1", agentkit.Input{Text: "first"})
 	first := llm.await(t)
 	if slices.Contains(first, "skill_read") {
 		t.Fatalf("skill_read offered before any skill exists: %v", first)
@@ -128,7 +128,7 @@ func TestReload_OpenSessionSeesNewToolsOnItsNextTurn(t *testing.T) {
 		t.Fatalf("Reload: %v", err)
 	}
 
-	w.Chats().Submit("c1", "second")
+	w.Chats().User().Submit("c1", agentkit.Input{Text: "second"})
 	second := llm.await(t)
 	if !slices.Contains(second, "skill_read") {
 		t.Fatalf("the next turn of an OPEN chat did not see the new skill's tool: %v", second)

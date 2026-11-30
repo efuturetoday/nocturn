@@ -485,6 +485,16 @@ func TestPlugin_Close_NoOpForJS_ClosesWasmEngine(t *testing.T) {
 		if err := p.Close(context.Background()); err != nil {
 			t.Fatalf("second Close (wasm): %v", err)
 		}
+		// A tool handed out before Close still works after it: the engine is compiled again on
+		// demand. A turn that holds a superseded plugin's tool (a reload replaced the snapshot while
+		// the turn ran) therefore never calls into a closed guest. The workspace keeps superseded
+		// plugins open until it closes anyway; this is the floor under that.
+		if out, err := findTool(t, p, "wasmprobe_ping").Call(context.Background(), `{"n":8}`); err != nil || strings.TrimSpace(out) != "pong" {
+			t.Fatalf("Call after Close = %q, %v; want pong", out, err)
+		}
+		if err := p.Close(context.Background()); err != nil {
+			t.Fatalf("Close after the recompile: %v", err)
+		}
 	})
 }
 

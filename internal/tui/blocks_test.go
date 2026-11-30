@@ -8,6 +8,7 @@ import (
 
 	gotui "github.com/grindlemire/go-tui"
 
+	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
 	"github.com/efuturetoday/nocturn/internal/tui"
 	"github.com/efuturetoday/nocturn/internal/tui/logring"
@@ -44,6 +45,35 @@ func TestToolLineShowsNameAndFrozenDuration(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("ToolLine = %q, want it to contain %q", got, want)
 		}
+	}
+}
+
+func TestShownLineNamesTheBlockAndWhereToSeeIt(t *testing.T) {
+	got := render(t, tui.ShownLine(transcript.Tool{Name: "show_chart"}, agentkit.Block{Kind: "chart", Title: "Rain in May", Body: "{}"}))
+	for _, want := range []string{"chart · Rain in May", "shown in the app"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ShownLine = %q, want it to contain %q", got, want)
+		}
+	}
+}
+
+func TestShownLineNamesTheBlockItReplaces(t *testing.T) {
+	got := render(t, tui.ShownLine(transcript.Tool{Name: "show_chart"},
+		agentkit.Block{ID: "q7m2xa", Kind: "chart", Title: "Rain", Body: "{}", Replaces: "k3f9qa"}))
+	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], "q7m2xa") || strings.TrimSpace(lines[1]) != "replaces k3f9qa" {
+		t.Errorf("ShownLine = %q, want the block's id, then a line naming what it replaces", got)
+	}
+	if got := render(t, tui.ShownLine(transcript.Tool{}, agentkit.Block{Kind: "chart"})); strings.Contains(got, "replaces") {
+		t.Errorf("ShownLine = %q, want no replaces line for a block of its own", got)
+	}
+}
+
+func TestToolDetailHoldsTheBlocksSource(t *testing.T) {
+	got := render(t, tui.ToolDetail(transcript.Tool{Name: "show_diagram", Result: "shown",
+		Blocks: []agentkit.Block{{Kind: "diagram", Body: "flowchart LR\n  A --> B"}}}))
+	if !strings.Contains(got, "shown: diagram") || !strings.Contains(got, "A --> B") {
+		t.Errorf("ToolDetail = %q, want the block's kind and its source", got)
 	}
 }
 
@@ -104,7 +134,7 @@ func TestApprovalRendersTheActionAndItsOptions(t *testing.T) {
 
 	got := render(t, tui.Approval(pending, 0))
 
-	for _, want := range []string{"net", "api.example.com", "once", "this session", "always", "*.example.com"} {
+	for _, want := range []string{"net", "api.example.com", "once", "for a while", "always", "*.example.com"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Approval = %q, want it to contain %q", got, want)
 		}

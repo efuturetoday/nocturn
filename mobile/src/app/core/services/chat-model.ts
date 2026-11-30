@@ -1,4 +1,13 @@
-import type { ChatSnapshot, Message, ServerEvent, ChatTool, ToolNode } from '../protocol/nocturn-protocol';
+import type {
+  Audio,
+  ChatSnapshot,
+  Image,
+  Message,
+  MessageContext,
+  ServerEvent,
+  ChatTool,
+  ToolNode,
+} from '../protocol/nocturn-protocol';
 import type { ChatMessageView, ToolView } from './chat-view';
 
 /**
@@ -17,6 +26,12 @@ import type { ChatMessageView, ToolView } from './chat-view';
 export interface ChatView {
   messages: ChatMessageView[];
   running: boolean; // a turn is streaming (drives the cancel button + composer)
+  /** Why the last message was refused before any turn began (an `error` event while it waited for its
+      turn): the transcript tells it as a failed turn. Cleared by the next submit. */
+  failed?: string;
+  /** The turn waited for was asked for with `chat.retry`: a refusal of it leaves the failed turn as
+      the daemon keeps it, where a refused message never reached the chat. Cleared by the next submit. */
+  retried?: boolean;
 }
 
 export const EMPTY: ChatView = { messages: [], running: false };
@@ -35,7 +50,9 @@ export const EMPTY: ChatView = { messages: [], running: false };
 export function seed(snap: ChatSnapshot, now: number): ChatView {
   let view: ChatView = { messages: buildSnapshotMessages(snap.messages, snap.tools ?? []), running: false };
   if (!snap.inflightRunning) return view;
-  if (snap.inflightInput) view = pushUser(view, snap.inflightInput);
+  if (snap.inflightInput || snap.inflightImages?.length || snap.inflightAudio || snap.inflightContext) {
+    view = pushUser(view, snap.inflightInput ?? '', snap.inflightImages, snap.inflightAudio, snap.inflightContext);
+  }
   for (const e of snap.inflightEvents ?? []) view = applyEvent(view, e, now);
   const last = view.messages[view.messages.length - 1];
   if (!last || last.role !== 'assistant' || !last.pending) {
@@ -68,23 +85,62 @@ export function applyEvent(view: ChatView, e: ServerEvent, now: number): ChatVie
       return e.frame === 0 ? appendAssistant(view, (m) => ({ ...m, thinking: m.thinking + e.text })) : view;
     case 'chat.tool':
       return applyTool(view, e, now);
+    case 'chat.retried':
+      // The daemon dropped the failed turn to run it again (chat.retry, from this device or another):
+      // its partial answer goes, the owner's message stays, and the turn that replaces it streams next.
+      return retryTurn(view);
     case 'chat.turnEnd':
       if (e.frame !== 0) return view;
       return { ...appendAssistant(view, (m) => ({ ...m, error: e.err, pending: false })), running: false };
+    case 'error': {
+      // An error while a sent message still waits for its turn (no answer bubble yet): the daemon
+      // refused it. Nothing will end the turn, so it ends here; the text stays for the transcript.
+      if (!view.running || view.messages.at(-1)?.role !== 'user') return view;
+      return { ...view, running: false, failed: e.text };
+    }
     default:
       return view;
   }
 }
 
-/** Optimistically echo the user's message as its bubble (running is set by the caller). */
-export function pushUser(view: ChatView, content: string): ChatView {
-  return { ...view, messages: [...view.messages, userBubble(content)] };
+/** The view of a failed turn asked to run again: what it left after the owner's last message is taken
+    away, and the chat runs. The same on the device that asked (at once) and on every device told by
+    `chat.retried`, so applying it twice changes nothing. */
+export function retryTurn(view: ChatView): ChatView {
+  const own = view.messages.map((m) => m.role).lastIndexOf('user');
+  const messages = own < 0 ? view.messages : view.messages.slice(0, own + 1);
+  return { ...view, messages, running: true, failed: undefined };
+}
+
+/** Optimistically echo the user's message as its bubble (running is set by the caller). A voice
+    note's content is its transcript; a context is what the message carried for the model. */
+export function pushUser(
+  view: ChatView,
+  content: string,
+  images?: Image[],
+  audio?: Audio,
+  context?: MessageContext,
+): ChatView {
+  return { ...view, messages: [...view.messages, userBubble(content, images, audio, context)] };
+}
+
+/** The line a message's context stands as: its label, `With context` when it has none, '' for a
+    message without one. The terminal's fold says the same (transcript.AboutOf). */
+export function aboutOf(context: MessageContext | undefined): string {
+  if (!context?.text) return '';
+  return context.label || 'With context';
 }
 
 // ── bubble builders (shared by seed + the live fold) ─────────────────────────
 
-function userBubble(content: string): ChatMessageView {
-  return { role: 'user', content, thinking: '', tools: [], pending: false };
+function userBubble(content: string, images?: Image[], audio?: Audio, context?: MessageContext): ChatMessageView {
+  const bubble: ChatMessageView = { role: 'user', content, thinking: '', tools: [], pending: false };
+  return {
+    ...bubble,
+    ...(images?.length ? { images } : {}),
+    ...(audio ? { audio } : {}),
+    ...(context?.text ? { context } : {}),
+  };
 }
 
 /** Open a fresh pending assistant bubble unless the last one already is one. */
@@ -106,32 +162,42 @@ function appendAssistant(view: ChatView, fn: (m: ChatMessageView) => ChatMessage
   return { ...view, messages: next };
 }
 
-/** Match a tool start/end by id on the active assistant turn; nesting comes from the enclosing frame. */
+/** Match a tool start/end by id on the active assistant turn; nesting comes from the enclosing frame.
+    The pictures a top-level call made (an image tool's, or a script's that called one) go to the
+    answer, as its result message carries them in the transcript. */
 function applyTool(view: ChatView, e: ChatTool, now: number): ChatView {
-  return appendAssistant(view, (m) => {
-    const parent = e.frame ? m.tools.find((t) => t.key === `l${e.frame}`) : undefined;
-    const key = `l${e.id}`;
-    const prev = m.tools.find((t) => t.key === key);
-    const running = e.phase === 'start';
-    const tv: ToolView = {
-      key,
-      tool: e.tool,
-      args: e.args,
-      result: e.result,
-      err: e.err,
-      running,
-      depth: parent ? parent.depth + 1 : 0,
-      id: e.id,
-      parentId: e.frame || undefined, // enclosing call (0 = top-level); lets the parked branch reach ancestors
-      // startedAt drives the live ticking timer WHILE running; on end the daemon's exact durationMs
-      // freezes it (more accurate than a client clock, and it matches the reloaded snapshot).
-      startedAt: prev?.startedAt ?? (running ? now : undefined),
-      durationMs: running ? undefined : e.durationMs,
-    };
-    const idx = m.tools.findIndex((t) => t.key === key);
-    const tools = idx >= 0 ? m.tools.map((t, i) => (i === idx ? tv : t)) : [...m.tools, tv];
-    return { ...m, tools };
-  });
+  return appendAssistant(view, (m) => withMade(applyToolView(m, e, now), e.frame === 0 ? e.images : undefined));
+}
+
+/** The bubble with the pictures a call made after the ones it has. */
+function withMade(m: ChatMessageView, images: readonly Image[] | undefined): ChatMessageView {
+  return images?.length ? { ...m, images: [...(m.images ?? []), ...images] } : m;
+}
+
+function applyToolView(m: ChatMessageView, e: ChatTool, now: number): ChatMessageView {
+  const parent = e.frame ? m.tools.find((t) => t.key === `l${e.frame}`) : undefined;
+  const key = `l${e.id}`;
+  const prev = m.tools.find((t) => t.key === key);
+  const running = e.phase === 'start';
+  const tv: ToolView = {
+    key,
+    tool: e.tool,
+    args: e.args,
+    result: e.result,
+    err: e.err,
+    running,
+    depth: parent ? parent.depth + 1 : 0,
+    id: e.id,
+    parentId: e.frame || undefined, // enclosing call (0 = top-level); lets the parked branch reach ancestors
+    // startedAt drives the live ticking timer WHILE running; on end the daemon's exact durationMs
+    // freezes it (more accurate than a client clock, and it matches the reloaded snapshot).
+    startedAt: prev?.startedAt ?? (running ? now : undefined),
+    durationMs: running ? undefined : e.durationMs,
+    ...(e.blocks?.length ? { blocks: e.blocks } : {}),
+  };
+  const idx = m.tools.findIndex((t) => t.key === key);
+  const tools = idx >= 0 ? m.tools.map((t, i) => (i === idx ? tv : t)) : [...m.tools, tv];
+  return { ...m, tools };
 }
 
 // ── snapshot transcript → bubbles (pure, was chat-snapshot.ts) ───────────────
@@ -142,18 +208,24 @@ function applyTool(view: ChatView, e: ChatTool, now: number): ChatView {
  * restoring the same depth/parent nesting the live stream shows, including nested host-bridge and
  * sub-agent calls the flat transcript loses. One assistant TURN spans several stored messages
  * (assistant(tool_calls) · tool(result) · assistant(text)) but is ONE bubble: consecutive assistant
- * messages merge, broken by a user message (which advances the turn index). Matches the live render.
+ * messages merge, broken by a user message (which advances the turn index). The pictures its tool
+ * results carry are the bubble's, as the live stream's top-level ends hand them over. Matches the
+ * live render.
  */
 export function buildSnapshotMessages(messages: Message[], forest: ToolNode[][]): ChatMessageView[] {
   const out: ChatMessageView[] = [];
   let current: ChatMessageView | null = null;
   let turn = -1;
   for (const m of messages) {
+    // A tool result's pictures are the answer's: the call made them in this turn.
+    if (m.role === 'tool' && current && m.images?.length) {
+      current.images = [...(current.images ?? []), ...m.images];
+    }
     if (m.role === 'tool' || m.role === 'system') continue;
     if (m.role === 'user') {
       turn++;
       current = null;
-      out.push(userBubble(m.content ?? ''));
+      out.push(userBubble(m.content ?? '', m.images, m.audio, m.context));
       continue;
     }
     // A later assistant message of the same turn: merge its text. Its tools were already covered by
@@ -207,5 +279,6 @@ export function buildForestTools(nodes: ToolNode[]): ToolView[] {
     id: n.id,
     parentId: n.parent || undefined,
     durationMs: n.durationMs,
+    ...(n.blocks?.length ? { blocks: n.blocks } : {}),
   }));
 }

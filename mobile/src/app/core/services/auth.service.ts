@@ -1,18 +1,12 @@
 import { Injectable, inject, signal, effect } from '@angular/core';
 import { Router } from '@angular/router';
 import { Preferences } from '@capacitor/preferences';
-import { Device } from '@capacitor/device';
+import { Device as Hardware } from '@capacitor/device';
 import { Capacitor } from '@capacitor/core';
 import { ConnectionService } from './connection.service';
 import { DEMO_BEARER, isDemoUrl } from '../demo/is-demo';
 import { httpBase } from '../util/daemon-url';
-import type {
-  PairResponse,
-  JoinResponse,
-  JoinConfirmResponse,
-  PendingJoin,
-  EnrolledDevice,
-} from '../protocol/nocturn-protocol';
+import type { BearerResponse, JoinResponse, Join, Device } from '../protocol/nocturn-protocol';
 
 /**
  * AuthService owns device pairing + the per-daemon bearer. A device must pair before `/ws` will
@@ -30,11 +24,11 @@ export class AuthService {
   private readonly conn = inject(ConnectionService);
   private readonly router = inject(Router);
 
-  private readonly _joins = signal<PendingJoin[]>([]);
+  private readonly _joins = signal<Join[]>([]);
   /** Pending device-join requests + their codes (live from the `join.list` event). */
   readonly joins = this._joins.asReadonly();
 
-  private readonly _devices = signal<EnrolledDevice[]>([]);
+  private readonly _devices = signal<Device[]>([]);
   /** The household's enrolled devices (live from the `device.list` event). */
   readonly devices = this._devices.asReadonly();
 
@@ -90,7 +84,7 @@ export class AuthService {
 
   /** Redeem the bootstrap OTP or QR secret → bearer (first device). */
   async pair(wsUrl: string, credential: string): Promise<string> {
-    const res = await this.post<PairResponse>(wsUrl, '/pair', {
+    const res = await this.post<BearerResponse>(wsUrl, '/pair', {
       credential: credential.trim(),
       name: await this.deviceName(),
       platform: this.platform(),
@@ -117,7 +111,7 @@ export class AuthService {
 
   /** Confirm a join with the code read off a paired device → bearer. */
   async joinConfirm(wsUrl: string, joinId: string, code: string): Promise<string> {
-    const res = await this.post<JoinConfirmResponse>(wsUrl, '/join/confirm', { joinId, code: code.trim() });
+    const res = await this.post<BearerResponse>(wsUrl, '/join/confirm', { joinId, code: code.trim() });
     await this.store(wsUrl, res.bearer);
     return res.bearer;
   }
@@ -149,7 +143,7 @@ export class AuthService {
   async deviceName(): Promise<string> {
     if (this.cachedName) return this.cachedName;
     try {
-      const info = await Device.getInfo();
+      const info = await Hardware.getInfo();
       const label = info.name && info.name !== info.model ? info.name : `${info.manufacturer} ${info.model}`.trim();
       this.cachedName = label || this.fallbackName();
     } catch {

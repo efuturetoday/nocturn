@@ -3,6 +3,7 @@ package agent_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ func TestDiscover_ReadsAgentMd_PerSubdir(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeAgent(t, dir, "researcher", "---\nname: researcher\ntools:\n  - http\n  - file_read\nwhen: \"*/5 * * * *\"\neffort: high\n---\nYou are a researcher.\nDig deep.\n")
+	writeAgent(t, dir, "researcher", "---\nname: researcher\ntools:\n  - http\n  - file_read\nwhen: \"*/5 * * * *\"\nmodel: deep\neffort: high\n---\nYou are a researcher.\nDig deep.\n")
 	writeAgent(t, dir, "greeter", "---\nname: greeter\n---\nSay hello.\n")
 
 	var diag agentkit.Diagnostics
@@ -44,6 +45,9 @@ func TestDiscover_ReadsAgentMd_PerSubdir(t *testing.T) {
 	}
 	if r.Effort != agentkit.Effort("high") {
 		t.Errorf("researcher Effort = %q, want high", r.Effort)
+	}
+	if r.Model != "deep" {
+		t.Errorf("researcher Model = %q, want deep", r.Model)
 	}
 	if want := "You are a researcher.\nDig deep."; r.Instructions != want {
 		t.Errorf("researcher Instructions = %q, want %q", r.Instructions, want)
@@ -120,12 +124,14 @@ func TestDiscover_NonDirEntries_Skipped(t *testing.T) {
 	}
 }
 
-// The new authority-surface fields parse: description, a wall-clock budget, and the autonomy dial.
-func TestDiscover_ParsesDescriptionBudgetAutonomy(t *testing.T) {
+// The fields parse: description and a wall-clock budget. An autonomy: line is no longer read: the
+// agent loads, and a diagnostic says where its meaning went.
+func TestDiscover_ParsesDescriptionBudget_ReportsAutonomy(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	writeAgent(t, dir, "watcher", "---\nname: watcher\ndescription: keeps an eye out\nbudget: 90s\nautonomy: guarded\n---\nWatch.\n")
+	writeAgent(t, dir, "plain", "---\nname: plain\n---\nbody\n")
 
 	var diag agentkit.Diagnostics
 	set := agent.Discover(dir, &diag)
@@ -133,43 +139,21 @@ func TestDiscover_ParsesDescriptionBudgetAutonomy(t *testing.T) {
 	if !ok {
 		t.Fatal("watcher not discovered")
 	}
-	if a.Description != "keeps an eye out" {
-		t.Errorf("Description = %q, want %q", a.Description, "keeps an eye out")
+	if a.Description != "keeps an eye out" || a.Budget != 90*time.Second {
+		t.Errorf("watcher = %+v", a)
 	}
-	if a.Budget != 90*time.Second {
-		t.Errorf("Budget = %v, want 90s", a.Budget)
-	}
-	if a.Autonomy != agent.Guarded {
-		t.Errorf("Autonomy = %q, want %q", a.Autonomy, agent.Guarded)
+	if diag.Len() != 1 || !strings.Contains(diag.All()[0].Message, "autonomy: is no longer read") {
+		t.Fatalf("diagnostics = %v, want one about autonomy:", diag.All())
 	}
 }
 
-// Autonomy defaults to Strict (fail-closed) when the field is absent — never Guarded by omission.
-func TestDiscover_AutonomyDefaultsStrict(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	writeAgent(t, dir, "plain", "---\nname: plain\n---\nbody\n")
-
-	var diag agentkit.Diagnostics
-	set := agent.Discover(dir, &diag)
-	a, ok := set.Get("plain")
-	if !ok {
-		t.Fatal("plain not discovered")
-	}
-	if a.Autonomy != agent.Strict {
-		t.Errorf("Autonomy = %q, want %q (a missing dial must not escalate)", a.Autonomy, agent.Strict)
-	}
-}
-
-// A bad budget or an unknown autonomy is fail-closed: the agent is skipped with a diagnostic rather
-// than run with the wrong bound or a looser-than-intended autonomy.
-func TestDiscover_BadBudgetOrAutonomy_Skipped(t *testing.T) {
+// A bad budget is fail-closed: the agent is skipped with a diagnostic rather than run with the wrong
+// bound.
+func TestDiscover_BadBudget_Skipped(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	writeAgent(t, dir, "badbudget", "---\nname: badbudget\nbudget: soon\n---\nbody\n")
-	writeAgent(t, dir, "badauto", "---\nname: badauto\nautonomy: full\n---\nbody\n")
 	writeAgent(t, dir, "good", "---\nname: good\n---\nbody\n")
 
 	var diag agentkit.Diagnostics
@@ -177,14 +161,8 @@ func TestDiscover_BadBudgetOrAutonomy_Skipped(t *testing.T) {
 	if _, ok := set.Get("good"); !ok || len(set) != 1 {
 		t.Fatalf("only the good agent must load, got %v", set)
 	}
-	if _, ok := set.Get("badbudget"); ok {
-		t.Error("an unparseable budget must skip the agent (fail-closed)")
-	}
-	if _, ok := set.Get("badauto"); ok {
-		t.Error("an unknown autonomy must skip the agent (fail-closed)")
-	}
-	if diag.Len() != 2 {
-		t.Errorf("want 2 diagnostics (bad budget + bad autonomy), got %d: %v", diag.Len(), diag.All())
+	if diag.Len() != 1 {
+		t.Errorf("want 1 diagnostic, got %d: %v", diag.Len(), diag.All())
 	}
 }
 
@@ -203,5 +181,45 @@ func TestDiscover_MalformedSkipped(t *testing.T) {
 	}
 	if diag.Len() != 1 {
 		t.Fatalf("want 1 diagnostic for the malformed agent, got %d: %v", diag.Len(), diag.All())
+	}
+}
+
+// A misspelled effort skips the agent rather than run it with a value every provider rejects.
+func TestDiscover_BadEffort_Skipped(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeAgent(t, dir, "eager", "---\neffort: maximum\n---\nbody\n")
+
+	var diag agentkit.Diagnostics
+	if set := agent.Discover(dir, &diag); len(set) != 0 {
+		t.Fatalf("Discover kept %v, want the agent skipped", set)
+	}
+	if diag.Len() != 1 {
+		t.Fatalf("want 1 diagnostic for the bad effort, got %v", diag.All())
+	}
+}
+
+// An agent's asks park by default when it runs on a schedule and wait when it runs by hand; park:
+// says otherwise either way.
+func TestDiscover_Park(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeAgent(t, dir, "cron", "---\nwhen: \"0 6 * * *\"\n---\nx\n")
+	writeAgent(t, dir, "manual", "---\n---\nx\n")
+	writeAgent(t, dir, "cronwaits", "---\nwhen: \"0 6 * * *\"\npark: false\n---\nx\n")
+	writeAgent(t, dir, "manualparks", "---\npark: true\n---\nx\n")
+
+	var diag agentkit.Diagnostics
+	set := agent.Discover(dir, &diag)
+	for name, want := range map[string]bool{"cron": true, "manual": false, "cronwaits": false, "manualparks": true} {
+		a, ok := set.Get(name)
+		if !ok {
+			t.Fatalf("no agent %s", name)
+		}
+		if a.Parks() != want {
+			t.Errorf("%s parks = %v, want %v", name, a.Parks(), want)
+		}
 	}
 }

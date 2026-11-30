@@ -18,6 +18,24 @@ type options struct {
 	version          string
 	onDevicesChanged func()
 	library          *library.Store
+	metricsToken     string
+	transcriber      Transcriber
+	transcriberBy    string
+}
+
+// WithTranscriber takes voice notes: a recording uploaded to a chat is sent to t for its words, which
+// become the message. by names where the recording goes ("openrouter.ai (vendor/model)"), and the
+// app shows it to the owner. Without it a recording is refused and the app offers no microphone; that
+// is also what an owner who keeps their voice on this machine gets (ADR-31).
+func WithTranscriber(t Transcriber, by string) Option {
+	return func(o *options) { o.transcriber, o.transcriberBy = t, by }
+}
+
+// WithMetrics serves GET /metrics (the Prometheus text format) to a scraper presenting token as a
+// bearer. An empty token leaves the endpoint off: it names installed MCP servers, which say what a
+// household uses, so it is not served to whoever can reach the port.
+func WithMetrics(token string) Option {
+	return func(o *options) { o.metricsToken = token }
 }
 
 // WithWebUI serves h for every path the protocol does not claim, so the browser front-end and the
@@ -54,7 +72,7 @@ func WithVersion(v string) Option {
 //
 // Named On… rather than With…, which breaks the usual functional-option convention on purpose: it
 // registers a hook, not a value, and On… is what this codebase already calls that everywhere it
-// happens (workspace.OnChatUpdate, OnNotification, OnReminderChange, chat.Manager.OnEvent). Reading
+// happens (workspace.Chats.OnUpdate, OnNotification, OnReminderChange, chat.Manager.OnEvent). Reading
 // consistently with its neighbours is worth more here than reading consistently with WithWebUI.
 func OnDevicesChanged(fn func()) Option {
 	return func(o *options) { o.onDevicesChanged = fn }

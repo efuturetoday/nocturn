@@ -23,6 +23,10 @@ var (
 	ErrDeniedUnattended = fmt.Errorf("unattended, no approver: %w", ErrDenied)
 	// ErrDeniedDeclined — a human was asked and declined.
 	ErrDeniedDeclined = fmt.Errorf("declined by human: %w", ErrDenied)
+	// ErrDeniedUnconfigured — Check ran on a ctx with no permission machinery (or machinery without
+	// a Policy). That is a wiring mistake, so it fails closed: a forgotten install must never mean
+	// "everything is allowed". Run ungated on purpose with Open.
+	ErrDeniedUnconfigured = fmt.Errorf("no permission machinery installed: %w", ErrDenied)
 )
 
 type permsKey struct{}
@@ -36,10 +40,30 @@ type perms struct {
 }
 
 // With installs the permission machinery into ctx: a Policy, a Grants store and an Approver (nil =
-// unattended). It flows to nested tool calls and sub-agents through ctx, so one install covers the
-// whole tree; a nested run inherits it and cannot widen it (only a human, via the Approver, widens).
+// unattended). The Policy is required; a nil one denies every action (ErrDeniedUnconfigured). It
+// flows to nested tool calls and sub-agents through ctx, so one install covers the whole tree; a
+// nested run inherits it and cannot widen it (only a human, via the Approver, widens).
+//
+// It also installs the name check as agentkit's CallGuard: every ToolSet.Call under ctx is gated on
+// the tool's name (Action{Kind: name}) before the tool runs, whichever set the call came from. A tool
+// that reaches a runtime target (a host, a path) calls Check itself with that Target as well.
 func With(ctx context.Context, p Policy, g Grants, a Approver) context.Context {
-	return context.WithValue(ctx, permsKey{}, &perms{policy: p, grants: g, approver: a})
+	ctx = context.WithValue(ctx, permsKey{}, &perms{policy: p, grants: g, approver: a})
+	return agentkit.WithCallGuard(ctx, checkName)
+}
+
+// checkName is the CallGuard With installs: a call is an action of the tool's name, with no target.
+func checkName(ctx context.Context, name string) error {
+	return Check(ctx, Action{Tool: name, Kind: name})
+}
+
+// allowAll is the policy Open installs.
+var allowAll = PolicyFunc(func(context.Context, Action) Ruling { return Allowed() })
+
+// Open installs machinery that allows every action: the explicit way to run ungated, for tests,
+// examples and consumers that do their own gating. Without it (or With), Check denies.
+func Open(ctx context.Context) context.Context {
+	return With(ctx, allowAll, nil, nil)
 }
 
 // WithLogger installs the logger that Check traces every decision through — kept separate from With
@@ -69,23 +93,26 @@ func from(ctx context.Context) *perms {
 //	                wall-clock is paused via agentkit.Pause while the human decides) and the answer is
 //	                remembered at the more restrictive of the policy's Recall and the human's choice.
 //
-// No machinery in ctx = open (returns nil): gating is opt-in per install. A tool calls Check before a
-// targeted action (Action{Kind: "net", Target: host}), passing the Matcher for that axis's target
-// semantics and any suggested widenings the human may pick (e.g. Grant{"net", "*.example.com"}); Wrap
-// calls it for a name-only tool with a nil matcher and no suggestions.
-func Check(ctx context.Context, a Action, match Matcher, suggest ...Grant) error {
-	p := from(ctx)
-	if p == nil {
-		return nil // no machinery installed = open
+// No machinery in ctx, or machinery without a Policy, = ErrDeniedUnconfigured: gating fails closed,
+// and running ungated is the explicit choice Open makes. A tool calls Check before a targeted action
+// (Action{Kind: "net", Target: host}); the name check every ToolSet.Call meets is Check of the tool's
+// name. What a target pattern means, and which wider grants a human may pick instead, are the
+// policy's: it knows the targets, and offers the widenings with its Ask (AskWith). An empty a.Tool is
+// the calling tool's name from the ctx.
+func Check(ctx context.Context, a Action) error {
+	if a.Tool == "" {
+		a.Tool = agentkit.CallingTool(ctx)
 	}
 	// Decision tracing: every allow/deny/ask/remember is logged so the human-in-the-loop core is not
-	// a black box. Only the action's Kind/Target (never any secret) reach the log.
-	lg := loggerFrom(ctx).WithContext(ctx).With("component", "gate", "kind", a.Kind, "target", a.Target)
+	// a black box. Only the action's Tool/Kind/Target (never any secret) reach the log.
+	lg := loggerFrom(ctx).WithContext(ctx).With("component", "gate", "tool", a.Tool, "kind", a.Kind, "target", a.Target)
 
-	ruling := Allowed()
-	if p.policy != nil {
-		ruling = p.policy.Decide(a)
+	p := from(ctx)
+	if p == nil || p.policy == nil {
+		lg.Error("gate deny", "reason", "unconfigured") // a wiring mistake, not a decision
+		return ErrDeniedUnconfigured
 	}
+	ruling := p.policy.Decide(ctx, a)
 	switch ruling.decision {
 	case decisionAllow:
 		lg.Debug("gate allow", "source", "policy")
@@ -97,7 +124,7 @@ func Check(ctx context.Context, a Action, match Matcher, suggest ...Grant) error
 
 	// Ask. A standing grant covers it — unless this Kind is never remembered, in which case the cache
 	// is skipped and a human must approve every time.
-	if ruling.recall != RecallNever && p.grants != nil && p.grants.Allowed(a, match) {
+	if ruling.recall != RecallNever && p.grants != nil && p.grants.Allowed(ctx, a) {
 		lg.Debug("gate allow", "source", "grant")
 		return nil
 	}
@@ -111,7 +138,7 @@ func Check(ctx context.Context, a Action, match Matcher, suggest ...Grant) error
 	// The ceiling goes WITH the question. An approver that does not know it offers answers this
 	// function then quietly narrows, which is how a person comes to believe they settled something
 	// once and for all and gets asked again tomorrow.
-	approved, g, chosen, err := p.approver.Ask(ctx, a, ruling.recall, suggest)
+	approved, g, chosen, err := p.approver.Ask(ctx, a, ruling.recall, ruling.suggest)
 	resume()
 	if err != nil {
 		lg.Warn("gate deny", "reason", "approver-error", "err", err)
@@ -128,8 +155,13 @@ func Check(ctx context.Context, a Action, match Matcher, suggest ...Grant) error
 	// it from widening the policy, and it is why ignoring the ceiling is a honesty bug rather than a
 	// security one.
 	if effective := min(ruling.recall, chosen); effective != RecallNever && p.grants != nil {
-		p.grants.Remember(g, effective)
-		lg.Info("gate grant remembered", "grant_target", g.Target, "recall", effective)
+		if err := p.grants.Remember(ctx, a, g, effective); err != nil {
+			// The human said yes to this call, and it runs; only the remembering failed, so the next
+			// one asks again. Loud, because a person believes they settled it.
+			lg.Error("gate grant not remembered", "grant_target", g.Target, "recall", effective, "err", err)
+		} else {
+			lg.Info("gate grant remembered", "grant_target", g.Target, "recall", effective)
+		}
 	}
 	lg.Debug("gate allow", "source", "approved")
 	return nil

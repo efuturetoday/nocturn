@@ -1,0 +1,177 @@
+:host {
+  display: block;
+}
+/* Cells on the page itself, small ones two to a line (one alone keeps its half), divided by
+   hairlines; a wide or tall cell takes the line. The block opens and closes with the group rule. */
+.grid {
+  margin-top: var(--n-space-2);
+  border-bottom: var(--n-line) solid var(--n-rule-group);
+}
+.row {
+  display: grid;
+  grid-template-columns: 1fr;
+  border-top: var(--n-line) solid var(--n-rule);
+}
+.row:first-child {
+  border-top: 0;
+}
+.row.halves {
+  grid-template-columns: 1fr 1fr;
+}
+.row.halves app-block + app-block {
+  padding-left: var(--n-space-3);
+  border-left: var(--n-line) solid var(--n-rule);
+}
+.row.halves app-block:first-child {
+  padding-right: var(--n-space-3);
+}
+/* Arranging: each widget a slot in a dashed outline, as wide as its size (small half a line, wide and
+   tall the line), wrapping as the cells do; the widget in it is inert. */
+.arrange-note {
+  margin: var(--n-space-2) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--n-space-2);
+  margin-top: var(--n-space-3);
+}
+.slot {
+  box-sizing: border-box;
+  flex: 0 0 calc(50% - var(--n-space-2) / 2);
+  min-width: 0;
+  padding: 0 var(--n-space-2) var(--n-space-2);
+  border: var(--n-line) dashed var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: var(--n-bg);
+}
+.slot.span {
+  flex-basis: 100%;
+}
+.slot app-block {
+  padding-top: 0;
+}
+.slot-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  min-height: 44px;
+}
+.grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: calc(-1 * var(--n-space-2));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text);
+  cursor: grab;
+  touch-action: none;
+}
+.grip:active {
+  background: var(--n-fill);
+  cursor: grabbing;
+}
+.grip:focus-visible,
+.slot-remove:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: -2px;
+}
+.slot-place {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--n-text-faint);
+}
+.slot-remove {
+  flex: none;
+  min-height: 44px;
+  margin-right: calc(-1 * var(--n-space-2));
+  padding: 0 var(--n-space-2);
+  border: 0;
+  background: none;
+  color: var(--n-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.slot-remove:active {
+  background: var(--n-fill);
+}
+.slot-remove:disabled {
+  color: var(--n-text-faint);
+  cursor: default;
+}
+.slot-size {
+  margin-top: var(--n-space-1);
+}
+/* The slot under the finger, as the page shows it while it moves, and the gap it leaves. */
+.slot.cdk-drag-preview {
+  border-style: solid;
+  border-color: var(--n-text);
+}
+.slot.cdk-drag-placeholder {
+  border-color: var(--n-text-faint);
+  background: var(--n-fill);
+}
+.slot.cdk-drag-placeholder > * {
+  visibility: hidden;
+}
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A slot let go glides to its place, unless motion is reduced: then it is there at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .slot.cdk-drag-animating {
+    transition: transform var(--n-dur-fast) ease-out;
+  }
+}
+.field {
+  padding-bottom: var(--n-space-4);
+}
+.label {
+  display: block;
+  padding-bottom: var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-body);
+}
+input:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 1px;
+}
+.hint {
+  margin: var(--n-space-3) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}

@@ -5,9 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efuturetoday/nocturn/internal/view"
 	tui "github.com/grindlemire/go-tui"
-
-	"github.com/efuturetoday/nocturn/internal/chat"
 )
 
 // The command palette answers "what can I do from here" without the reader having to know the
@@ -287,7 +286,7 @@ func (a *app) conversationEntries(act func(kind, id string) func()) []paletteEnt
 		return nil
 	}
 	metas := append(slices.Clone(a.chats.Get()), a.runs.Get()...)
-	slices.SortFunc(metas, func(x, y chat.Meta) int { return y.Updated.Compare(x.Updated) })
+	slices.SortFunc(metas, func(x, y view.Chat) int { return y.Updated.Compare(x.Updated) })
 	if len(metas) > paletteLimit {
 		metas = metas[:paletteLimit]
 	}
@@ -296,7 +295,7 @@ func (a *app) conversationEntries(act func(kind, id string) func()) []paletteEnt
 	out := make([]paletteEntry, 0, len(metas))
 	for _, m := range metas {
 		kind, who := "user", "you"
-		if m.Source == chat.SourceAgent {
+		if m.Source == view.SourceAgent {
 			kind, who = "agent", m.Agent
 		}
 		out = append(out, paletteEntry{
@@ -317,10 +316,10 @@ func (a *app) deleteChat(id string) {
 		return
 	}
 	kind := "user"
-	if m, ok := a.metaFor(id); ok && m.Source == chat.SourceAgent {
+	if m, ok := a.metaFor(id); ok && m.Source == view.SourceAgent {
 		kind = "agent"
 	}
-	if err := a.ws.ChatManager(kind).Delete(id); err != nil {
+	if err := a.ws.Chats().Manager(kind).Delete(id); err != nil {
 		a.say("delete " + short(id) + ": " + err.Error())
 		return
 	}

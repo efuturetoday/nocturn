@@ -4,8 +4,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/efuturetoday/nocturn/internal/chat"
+	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/internal/agent"
 	"github.com/efuturetoday/nocturn/internal/tui/transcript"
+	"github.com/efuturetoday/nocturn/internal/view"
 )
 
 // command runs a slash command typed into the composer and reports whether it handled the line. An
@@ -63,7 +65,7 @@ func (a *app) openCommand(id string) {
 		return
 	}
 	kind := "user"
-	if m, ok := a.metaFor(id); ok && m.Source == chat.SourceAgent {
+	if m, ok := a.metaFor(id); ok && m.Source == view.SourceAgent {
 		kind = "agent"
 	}
 	a.openIn(kind, id)
@@ -95,7 +97,8 @@ func (a *app) fire(rest string) {
 		a.say("still opening the workspace…")
 		return
 	}
-	id, err := a.ws.FireAgent(a.ctx, name, strings.TrimSpace(task))
+	start := agentkit.Input{Context: strings.TrimSpace(task), ContextLabel: agent.StartedBy("by you")}
+	id, err := a.ws.FireAgent(a.ctx, name, start)
 	if err != nil {
 		a.say("fire " + name + ": " + err.Error())
 		return

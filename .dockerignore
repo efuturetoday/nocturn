@@ -1,0 +1,18 @@
+# Everything a build does not read, and everything that must never reach an image layer.
+.git
+**/node_modules
+mobile/dist
+mobile/android
+mobile/ios
+mobile/.angular
+docs
+media
+satellite
+nocturn-data
+.env
+*.env
+/nocturn
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+*.onnx
+internal/script/qjs/.buildcache

@@ -1,0 +1,93 @@
+{
+  "name": "fuel-prices",
+  "version": "1",
+  "tools": [
+    {
+      "name": "stations",
+      "description": "Fuel prices at the stations near one of the household's places (Tankerkönig, Germany), cheapest first, at most 10. The place is a name from the household profile, such as home.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "place": { "type": "string", "description": "A place of the household profile, e.g. home" },
+          "fuel": { "type": "string", "enum": ["e5", "e10", "diesel"], "description": "Which fuel (default e5)" }
+        },
+        "required": ["place"]
+      },
+      "target": { "type": "glob", "args": ["/place"] },
+      "readOnly": true
+    }
+  ],
+  "uses": ["http_read"],
+  "hosts": ["creativecommons.tankerkoenig.de"],
+  "profile": ["places"],
+  "credentials": [
+    { "name": "apikey", "host": "creativecommons.tankerkoenig.de", "query": "apikey", "label": "Tankerkönig API key" }
+  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "radius": { "type": "integer", "title": "Search radius (km)", "minimum": 1, "maximum": 25, "default": 5 }
+    }
+  },
+  "widgets": [
+    {
+      "id": "cheapest",
+      "title": "Cheapest fuel",
+      "description": "The cheapest station near a place, for one fuel.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "place": { "type": "string", "title": "Place", "default": "home", "maxLength": 64 },
+          "fuel": { "type": "string", "title": "Fuel", "enum": ["e5", "e10", "diesel"], "default": "e5" }
+        }
+      },
+      "source": { "tool": "stations", "args": { "place": "{{param.place}}", "fuel": "{{param.fuel}}" } },
+      "refresh": { "interval": { "every": "15m" } },
+      "runs": "background",
+      "places": ["chat", "pinned"],
+      "map": {
+        "price": "$.cheapest.price | number:3",
+        "name": "$.cheapest.name",
+        "stations": {
+          "each": "$.stations",
+          "fields": { "name": "@.name", "street": "@.street", "price": "@.price | number:3", "dist": "@.dist | number:1" }
+        }
+      },
+      "demo": {"place": "home", "fuel": "e5", "sample": true, "cheapest": {"name": "Jet", "brand": "JET", "street": "Am Ring 40", "dist": 2.1, "price": 1.699}, "stations": [{"name": "Jet", "brand": "JET", "street": "Am Ring 40", "dist": 2.1, "price": 1.699, "open": true}, {"name": "Aral", "brand": "ARAL", "street": "Hauptstraße 12", "dist": 0.8, "price": 1.729, "open": true}, {"name": "Total", "brand": "TOTAL", "street": "Bahnhofstraße 21", "dist": 4.6, "price": 1.739, "open": true}, {"name": "Shell", "brand": "SHELL", "street": "Kantstraße 3", "dist": 1.4, "price": 1.749, "open": false}]},
+      "view": { "stat": { "value": "price", "unit": "€", "caption": "name", "glyph": "fuel" } },
+      "controls": [
+        { "segment": { "param": "fuel", "options": [ { "label": "E5", "value": "e5" }, { "label": "E10", "value": "e10" }, { "label": "Diesel", "value": "diesel" } ] } },
+        { "picker": { "param": "place", "places": true } },
+        { "drill": { "label": "All stations", "view": { "list": { "items": "stations", "title": "name", "subtitle": "street", "trailing": "price", "badge": "dist", "max": 10 } } } }
+      ]
+    },
+    {
+      "id": "nearby",
+      "title": "Fuel nearby",
+      "description": "The stations near a place, cheapest first, for one fuel.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "place": { "type": "string", "title": "Place", "default": "home", "maxLength": 64 },
+          "fuel": { "type": "string", "title": "Fuel", "enum": ["e5", "e10", "diesel"], "default": "e5" }
+        }
+      },
+      "source": { "tool": "stations", "args": { "place": "{{param.place}}", "fuel": "{{param.fuel}}" } },
+      "refresh": { "interval": { "every": "15m" } },
+      "runs": "background",
+      "places": ["chat", "pinned"],
+      "map": {
+        "stations": {
+          "each": "$.stations",
+          "fields": { "name": "@.name", "street": "@.street", "price": "@.price | number:3", "dist": "@.dist | number:1" }
+        }
+      },
+      "demo": {"place": "home", "fuel": "e5", "sample": true, "cheapest": {"name": "Jet", "brand": "JET", "street": "Am Ring 40", "dist": 2.1, "price": 1.699}, "stations": [{"name": "Jet", "brand": "JET", "street": "Am Ring 40", "dist": 2.1, "price": 1.699, "open": true}, {"name": "Aral", "brand": "ARAL", "street": "Hauptstraße 12", "dist": 0.8, "price": 1.729, "open": true}, {"name": "Total", "brand": "TOTAL", "street": "Bahnhofstraße 21", "dist": 4.6, "price": 1.739, "open": true}, {"name": "Shell", "brand": "SHELL", "street": "Kantstraße 3", "dist": 1.4, "price": 1.749, "open": false}]},
+      "view": { "list": { "items": "stations", "title": "name", "subtitle": "street", "trailing": "price", "badge": "dist", "max": 10 } },
+      "controls": [
+        { "segment": { "param": "fuel", "options": [ { "label": "E5", "value": "e5" }, { "label": "E10", "value": "e10" }, { "label": "Diesel", "value": "diesel" } ] } },
+        { "picker": { "param": "place", "places": true } }
+      ]
+    }
+  ]
+}

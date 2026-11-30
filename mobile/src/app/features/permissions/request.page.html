@@ -1,0 +1,70 @@
+<n-page-header [heading]="name() + ' asks for'" [sub]="sub()" close (closed)="leave()" />
+
+<ion-content>
+  <n-strip kind="info">
+    An agent starts with nothing. It runs unattended: <b>Ask</b> reaches you on this phone and the run waits.
+  </n-strip>
+
+  <n-page-body end="foot">
+    @if (perms.requestError(); as why) {
+      <n-state kind="error" title="The request could not be read." [text]="why" (retry)="perms.request(name())" />
+    } @else if (!request()) {
+      <n-state kind="loading" [rows]="4" />
+    } @else if (!lines().length) {
+      <n-state
+        kind="empty"
+        [count]="0"
+        title="Nothing requested"
+        [text]="name() + '’s tools: list is empty. What it may do is set on the tree.'"
+      />
+    } @else {
+      <n-section-head label="Requested" [count]="lines().length + (lines().length === 1 ? ' line' : ' lines')" />
+      @for (l of lines(); track l.tool.tool) {
+        <n-row mono [name]="l.tool.tool" [sub]="targetWords(l.tool.tool)">
+          <span below class="state">{{ holds(l.tool) }}</span>
+          @if (l.changed) {
+            <span below class="changed"><n-led state="ask" />changed · proposed {{ l.tool.proposed }}</span>
+          }
+          <n-switch3
+            [value]="l.value"
+            [disabled]="!online() || granting()"
+            [label]="l.tool.tool + ' for ' + name()"
+            (valueChange)="choose(l.tool.tool, $event)"
+          />
+        </n-row>
+      }
+      <p class="note">
+        @if (changedCount()) {
+          You changed {{ changedCount() }} of {{ lines().length }} lines from what the agent proposed.
+        } @else {
+          These are the cells the agent proposed. Change a line before granting it.
+        }
+      </p>
+
+      @if (held().length) {
+        <n-section-head label="Holds, not requested" [count]="held().length" />
+        @for (t of held(); track t.tool) {
+          <n-row mono [name]="t.tool" sub="change it on the tree">
+            <n-led-cell [state]="t.has!" [word]="t.has!" />
+          </n-row>
+        }
+      }
+    }
+  </n-page-body>
+</ion-content>
+
+<ion-footer class="buttons">
+  <n-page-body end="none" class="keys">
+    <button n-button type="button" [grow]="1" (click)="leave()">Not now</button>
+    <button
+      n-button
+      kind="primary"
+      type="button"
+      [grow]="1.9"
+      [disabled]="!online() || !lines().length || granting()"
+      (click)="grant()"
+    >
+      Grant these
+    </button>
+  </n-page-body>
+</ion-footer>

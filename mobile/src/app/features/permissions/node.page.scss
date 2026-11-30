@@ -1,0 +1,165 @@
+.note {
+  margin-top: var(--n-space-3);
+}
+.facts {
+  padding-top: var(--n-space-2);
+}
+.warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* The holders by kind, above the list: as the patterns' selector, a row or two of one selector. */
+.segments {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--n-space-1) 0 var(--n-space-2);
+}
+.patterns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: var(--n-space-2);
+}
+
+/* "WHO MAY READ FROM *.home.example": a cap label, the identifier in its own case, then the hairline. */
+.who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 0 6px;
+}
+.who .cap {
+  flex: none;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.who .id {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--n-type-value);
+  color: var(--n-text-muted);
+}
+.who .rule {
+  flex: 1;
+  height: var(--n-line);
+  background: var(--n-rule);
+}
+.why {
+  margin: 4px 0 8px;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.why code {
+  font: var(--n-type-value);
+}
+
+/* Back to default: a small underlined key under the where-line, its target 44pt tall. */
+.reset {
+  position: relative;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-decoration: underline;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.reset::before {
+  content: '';
+  position: absolute;
+  inset: -14px -8px;
+}
+.reset:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.lock {
+  margin-top: var(--n-space-3);
+  border-top: var(--n-line) solid var(--n-rule);
+}
+.actions {
+  padding-top: var(--n-space-5);
+}
+.foot {
+  margin: var(--n-space-5) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}
+.add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-3);
+}
+.field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-id);
+}
+.field:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 1px;
+}
+textarea.field {
+  min-height: 96px;
+  padding: var(--n-space-2) var(--n-space-3);
+  resize: none;
+}
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.preview li {
+  display: flex;
+  gap: var(--n-space-2);
+}
+.preview .mark {
+  flex: none;
+  width: 1ch;
+  font: var(--n-type-id);
+}
+.preview .what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.preview .bad {
+  color: var(--n-danger, var(--n-text));
+}
+.preview .skip {
+  color: var(--n-text-faint);
+}
+.give {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-2);
+}
+.why.bad {
+  color: var(--n-danger, var(--n-text));
+}
+/* The word answers in ink under a resting pointer (a desktop). */
+@media (hover: hover) and (pointer: fine) {
+  .reset:hover:not(:disabled) {
+    color: var(--n-text);
+  }
+}

@@ -7,10 +7,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/efuturetoday/nocturn/internal/chat"
 	"github.com/efuturetoday/nocturn/internal/tui/logring"
 	"github.com/efuturetoday/nocturn/internal/tui/transcript"
-	"github.com/efuturetoday/nocturn/internal/workspace"
+	"github.com/efuturetoday/nocturn/internal/view"
 	tui "github.com/grindlemire/go-tui"
 )
 
@@ -24,7 +23,7 @@ type app struct {
 	ctx context.Context
 	// ws is nil until the opener finishes. Every path that reaches it goes through ready(), so the
 	// UI is usable — and honest about what it cannot do yet — from the first frame.
-	ws       *workspace.Workspace
+	ws       Workspace
 	loaded   <-chan opened
 	feed     *Feed
 	approver *Approver
@@ -38,8 +37,8 @@ type app struct {
 	activeID   *tui.State[string]
 	activeKind *tui.State[string]
 	view       *tui.State[transcript.View]
-	chats      *tui.State[[]chat.Meta]
-	runs       *tui.State[[]chat.Meta]
+	chats      *tui.State[[]view.Chat]
+	runs       *tui.State[[]view.Chat]
 	cursor     *tui.State[int]
 	draft      *tui.State[string]
 	// flash is what just happened, with a deadline on it. Where you are, what is running and what it
@@ -103,7 +102,7 @@ type app struct {
 }
 
 type opened struct {
-	ws  *workspace.Workspace
+	ws  Workspace
 	err error
 }
 
@@ -119,8 +118,8 @@ func newApp(ctx context.Context, d Deps, loaded <-chan opened) *app {
 		activeID:       tui.NewState(""),
 		activeKind:     tui.NewState("user"),
 		view:           tui.NewState(transcript.View{}),
-		chats:          tui.NewState([]chat.Meta{}),
-		runs:           tui.NewState([]chat.Meta{}),
+		chats:          tui.NewState([]view.Chat{}),
+		runs:           tui.NewState([]view.Chat{}),
 		cursor:         tui.NewState(-1),
 		draft:          tui.NewState(""),
 		flash:          tui.NewState(flashMsg{}),

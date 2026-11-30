@@ -1,0 +1,141 @@
+/* Unencapsulated (the markup arrives through [innerHTML]), so every rule is scoped under .markdown
+   by hand. Colour means state in this app: headings, links and quotes are told apart by weight,
+   underline and rule, not by hue. */
+.markdown {
+  display: block;
+  font: var(--n-type-body);
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown p {
+  margin: 0 0 var(--n-space-2);
+}
+/* Running text keeps a readable line on a tablet; code and tables take the whole column. */
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote,
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  max-width: var(--n-measure-prose);
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  margin: var(--n-space-4) 0 6px;
+  font: var(--n-type-head);
+}
+.markdown h1 {
+  font: var(--n-type-title);
+  letter-spacing: var(--n-track-title);
+}
+.markdown h4 {
+  color: var(--n-text-muted);
+}
+
+.markdown ul,
+.markdown ol {
+  margin: 0 0 var(--n-space-2);
+  padding-left: 22px;
+}
+.markdown li {
+  margin: 2px 0;
+}
+.markdown li::marker {
+  color: var(--n-text-faint);
+}
+
+.markdown a {
+  color: var(--n-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markdown strong {
+  font-weight: 600;
+}
+.markdown hr {
+  margin: 14px 0;
+  border: none;
+  border-top: var(--n-line) solid var(--n-rule);
+}
+
+/* Inline code is set in Mono, nothing more: no tint behind it (rules, not fills). */
+.markdown code {
+  font-family: var(--n-font-mono);
+  font-size: 0.9em;
+}
+/* A code block between hairlines, not in a tinted box. */
+.markdown pre {
+  margin: 0 0 var(--n-space-2);
+  padding: 10px 0;
+  border-block: var(--n-line) solid var(--n-rule);
+  overflow-x: auto;
+}
+.markdown pre code {
+  font: var(--n-type-log);
+}
+
+.markdown blockquote {
+  margin: 0 0 var(--n-space-2);
+  padding-left: var(--n-space-3);
+  border-left: var(--n-line-mark) solid var(--n-rule-strong);
+  color: var(--n-text-muted);
+}
+
+.markdown .table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 0 0 var(--n-space-2);
+  -webkit-overflow-scrolling: touch;
+}
+/* A table as the table block draws one: hairlines between the rows and none between the columns,
+   the head over a rule-strong line, no grid. */
+.markdown table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font: var(--n-type-sub);
+}
+.markdown th,
+.markdown td {
+  padding: var(--n-space-2) var(--n-space-4) var(--n-space-2) 0;
+  border-bottom: var(--n-line) solid var(--n-rule);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap; /* let the table exceed its box and scroll, rather than squish columns */
+}
+.markdown th:last-child,
+.markdown td:last-child {
+  padding-right: 0;
+}
+.markdown th {
+  border-bottom-color: var(--n-rule-strong);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.markdown .md-img {
+  color: var(--n-text);
+}
+/* A link answers in ink under a resting pointer (a desktop) and while pressed. */
+@media (hover: hover) and (pointer: fine) {
+  .markdown a:hover {
+    color: var(--n-text-muted);
+  }
+}
+.markdown a:active {
+  color: var(--n-text-muted);
+}

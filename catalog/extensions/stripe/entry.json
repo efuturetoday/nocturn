@@ -5,5 +5,9 @@
   "tags": [
     "work"
   ],
+  "category": "money",
+  "publisher": "Stripe",
+  "pitch": "Customers, payments and invoices in your Stripe account.",
+  "example": "Which invoices are overdue?",
   "serial": 1
 }

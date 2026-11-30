@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/agentkit/gate"
 )
 
 const (
@@ -32,7 +33,7 @@ const (
 // (openat2 / RESOLVE_BENEATH — kernel-enforced, not string arithmetic), so it can never become a
 // generic filesystem probe.
 func ReadTool(dirs map[string]string) (agentkit.Tool, error) {
-	return agentkit.NewTool(
+	t, err := agentkit.NewTool(
 		readToolName,
 		readToolDescription,
 		func(_ context.Context, args string) (string, error) {
@@ -92,4 +93,9 @@ func ReadTool(dirs map[string]string) (agentkit.Tool, error) {
 		).Require("name", "path")),
 		agentkit.WithMaxChars(maxResourceBytes),
 	)
+	if err != nil {
+		return nil, err
+	}
+	// It reads a skill's file and changes nothing.
+	return gate.WithReadOnly(t), nil
 }

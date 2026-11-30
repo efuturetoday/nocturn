@@ -5,5 +5,9 @@
   "tags": [
     "dev"
   ],
+  "category": "developer",
+  "publisher": "GitHub",
+  "pitch": "Issues, pull requests and code search in your GitHub.",
+  "example": "Which pull requests wait for my review?",
   "serial": 1
 }

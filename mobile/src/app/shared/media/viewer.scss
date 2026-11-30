@@ -1,0 +1,67 @@
+/* The whole screen, on the page colour: no sheet edge and no rounding, a picture is not a form. */
+:host {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--n-bg);
+  color: var(--n-text);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--n-size-header);
+  padding: var(--n-safe-top) var(--n-space-1) 0 var(--n-gutter);
+}
+.count {
+  flex: 1;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  color: var(--n-text-faint);
+}
+
+/* Pictures side by side, one screen each, snapped. Sideways is the browser's scroll; everything else
+   (the pull that closes, a pinch) is the viewer's own. Zoomed, the picture takes every gesture. */
+.strip {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  padding-bottom: var(--n-safe-bottom);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  overscroll-behavior: contain;
+}
+.strip::-webkit-scrollbar {
+  display: none;
+}
+.strip.zoomed {
+  overflow-x: hidden;
+  touch-action: none;
+}
+.slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  scroll-snap-align: center;
+}
+app-attachment-image,
+img.local {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: center;
+}
+img.local {
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.remove,
+.edit {
+  margin-right: var(--n-space-2);
+}

@@ -39,11 +39,22 @@ import (
 // ever touches the file or the environment. "" with an OAuth block runs the
 // OAuth flow instead; "" with no block means no credential (a public server).
 // "token" and an OAuth block are mutually exclusive (one credential, one source).
+//
+// Secret names a secret node of the permission tree by its alias instead ("portainer-api"): its value
+// rides the connection's header host-side, once the tree lets the server's own column use it with the
+// server's host. It is exclusive with Auth and OAuth too.
+//
+// Targets are the owner's target mappings, by the server's own tool name (extension.Target): which
+// arguments of a tool name what it acts on. One here wins over the publisher's for the same tool (the
+// extension's manifest.json). A tool with neither is decided whole, and the connection proposes a
+// mapping from its input schema instead (Tool.Proposed).
 type Server struct {
-	Name  string     `json:"name,omitempty"` // defaults to the folder name; see discovery.ResolveName
-	URL   string     `json:"url"`
-	Auth  string     `json:"auth,omitempty"`
-	OAuth *OAuthDecl `json:"oauth,omitempty"`
+	Name    string                      `json:"name,omitempty"` // defaults to the folder name; see discovery.ResolveName
+	URL     string                      `json:"url"`
+	Auth    string                      `json:"auth,omitempty"`
+	OAuth   *OAuthDecl                  `json:"oauth,omitempty"`
+	Secret  string                      `json:"secret,omitempty"`
+	Targets map[string]extension.Target `json:"targets,omitempty"`
 }
 
 // OAuthDecl mirrors plugin.OAuthDecl: config-supplied endpoints + client id —
@@ -65,6 +76,10 @@ type OAuthDecl struct {
 // rejected with HTTP 400), so the server name forbids dots and is length-capped
 // to leave room for the "_<tool>" suffix inside 64 chars.
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// secretAliasRe is a secret node's alias: segments of lower-case letters, digits, dots, underscores
+// and hyphens, "/" between them ("portainer-api", "vault/api-key").
+var secretAliasRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$`)
 
 // ConfigFile is the server declaration inside a server's folder.
 const ConfigFile = "mcp.json"
@@ -90,6 +105,14 @@ func (s Server) Validate() error {
 	if s.Auth == "oauth" && s.OAuth != nil {
 		return fmt.Errorf("mcpcap: server %q: auth \"oauth\" (spec discovery) and a manual oauth block are mutually exclusive", s.Name)
 	}
+	if s.Secret != "" {
+		if s.Auth != "" || s.OAuth != nil {
+			return fmt.Errorf("mcpcap: server %q: a secret and auth or oauth are mutually exclusive", s.Name)
+		}
+		if !secretAliasRe.MatchString(s.Secret) {
+			return fmt.Errorf("mcpcap: server %q: secret %q is not an alias of the permission tree", s.Name, s.Secret)
+		}
+	}
 	if o := s.OAuth; o != nil {
 		if o.ClientID == "" || len(o.Scopes) == 0 {
 			return fmt.Errorf("mcpcap: server %q: oauth needs a client_id and at least one scope", s.Name)
@@ -97,6 +120,9 @@ func (s Server) Validate() error {
 		if !isHTTPSURL(o.AuthURL) || !isHTTPSURL(o.TokenURL) {
 			return fmt.Errorf("mcpcap: server %q: oauth auth_url and token_url must be https URLs", s.Name)
 		}
+	}
+	if err := extension.ValidateTargets(s.Targets); err != nil {
+		return fmt.Errorf("mcpcap: server %q: %w", s.Name, err)
 	}
 	return nil
 }

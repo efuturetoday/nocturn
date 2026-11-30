@@ -40,7 +40,7 @@ const writeToolDescription = "Store something you should still know in a future 
 // so a note can neither arrive without a catalog line nor carry a hand-built YAML header that a
 // colon or a quote in the text would silently break.
 func (s *Store) writeTool() (agentkit.Tool, error) {
-	return agentkit.NewTool(
+	t, err := agentkit.NewTool(
 		"memory_write",
 		writeToolDescription,
 		s.write,
@@ -50,6 +50,10 @@ func (s *Store) writeTool() (agentkit.Tool, error) {
 			agentkit.Prop("content", agentkit.String("The note itself, as Markdown")),
 		).Require("path", "summary", "content")),
 	)
+	if err != nil {
+		return nil, err
+	}
+	return gate.WithTargets(t, "/path"), nil
 }
 
 func (s *Store) write(ctx context.Context, args string) (string, error) {
@@ -96,7 +100,7 @@ func (s *Store) write(ctx context.Context, args string) (string, error) {
 			return "", fmt.Errorf("egress blocked: %w", err)
 		}
 	}
-	if err := gate.Check(ctx, gate.Action{Kind: Kind, Target: target}, pathMatch, dirSuggestions(target)...); err != nil {
+	if err := gate.Check(ctx, gate.Action{Kind: Kind, Target: target}); err != nil {
 		return "", err
 	}
 
@@ -134,25 +138,4 @@ func (s *Store) write(ctx context.Context, args string) (string, error) {
 		return "", err
 	}
 	return string(b), nil
-}
-
-// pathMatch reports whether a granted path pattern covers a target path, using path.Match glob
-// semantics ("*" does not cross "/"), plus "*" for any.
-func pathMatch(pattern, target string) bool {
-	if pattern == "*" || pattern == target {
-		return true
-	}
-	ok, err := path.Match(pattern, target)
-	return err == nil && ok
-}
-
-// dirSuggestions offers the human one widening beyond the exact path: allow the whole containing
-// directory ("people/lina.md" -> a "people/*" grant). A note at the memory root yields no widening:
-// a root grant would be a grant over the whole store, which is not a step, it is the whole thing.
-func dirSuggestions(target string) []gate.Grant {
-	dir := path.Dir(target)
-	if dir == "." || dir == "/" || dir == "" {
-		return nil
-	}
-	return []gate.Grant{{Kind: Kind, Target: dir + "/*"}}
 }

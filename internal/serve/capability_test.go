@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"context"
 	"testing"
 
 	"github.com/efuturetoday/nocturn/internal/auth"
@@ -22,6 +23,51 @@ func TestCapabilities_UnknownClassMayDoNothing(t *testing.T) {
 func TestCapabilities_ApplianceMayNotApproveOrEnrol(t *testing.T) {
 	if got := capabilitiesOf(auth.ClassAppliance); got.approve || got.enrol {
 		t.Errorf("appliance got %+v, want nothing", got)
+	}
+}
+
+// What an appliance may do is speak in its own room, and nothing a surface does: a bearer lifted from
+// a satellite's flash must not drive the typed assistant or read the household.
+func TestCapabilities_ApplianceOnlySpeaks(t *testing.T) {
+	if got := capabilitiesOf(auth.ClassAppliance); got != needsSpeak {
+		t.Errorf("appliance got %+v, want only speak", got)
+	}
+}
+
+// Every domain but voice is closed to an appliance as a whole, reads included, and the refusal comes
+// before the domain's own handler — so a domain added later is closed until its floor says otherwise.
+func TestDispatch_AnApplianceReachesTheVoiceDomainAlone(t *testing.T) {
+	for name := range domains {
+		c := testConn()
+		c.can = capabilitiesOf(auth.ClassAppliance)
+		c.dispatch(context.Background(), []byte(`{"cmd":"`+name+`.list","ws":"main"}`))
+		msg := recv(t, c)
+		e, ok := msg.(ErrorEvent)
+		if name == "voice" {
+			if ok && contains(e.Text, "may not use") {
+				t.Errorf("an appliance was refused the voice domain: %q", e.Text)
+			}
+			continue
+		}
+		if !ok || !contains(e.Text, "may not use "+name) {
+			t.Errorf("%s: an appliance got %+v, want the domain refused", name, msg)
+		}
+	}
+}
+
+// Every class that holds a surface still reaches the domains a surface uses, whose handlers then judge
+// command by command, so nothing the app, the browser or the command line did before is refused at
+// the floor. The app and the browser hold spoken sessions of their own, on the voice screen.
+func TestCapabilities_SurfacesChatAndTheAppSpeaks(t *testing.T) {
+	for _, class := range []auth.Class{auth.ClassApp, auth.ClassWeb, auth.ClassTool} {
+		if !capabilitiesOf(class).covers(needsChat) {
+			t.Errorf("%s may not use what a surface uses", class)
+		}
+	}
+	for _, class := range []auth.Class{auth.ClassApp, auth.ClassWeb} {
+		if !capabilitiesOf(class).covers(needsSpeak) {
+			t.Errorf("%s may not hold a spoken session", class)
+		}
 	}
 }
 
@@ -156,5 +202,36 @@ func TestCovers_NoDeviceMayExceedItself(t *testing.T) {
 	// requires the enrol capability, which it does not have.
 	if !appliance.covers(appliance) {
 		t.Error("covers should be reflexive even for the empty set")
+	}
+}
+
+// A remote agent may call the exposed tools and nothing else: it approves nothing (it would answer its
+// own asks), enrols nothing, administers nothing, records nothing, opens nothing.
+func TestCapabilities_AgentMayOnlyCallTools(t *testing.T) {
+	if got := capabilitiesOf(auth.ClassAgent); got != (capabilities{tools: true}) {
+		t.Errorf("agent got %+v, want only tools", got)
+	}
+	// Whoever may enrol and holds tools covers it: an app, a browser.
+	for _, class := range []auth.Class{auth.ClassApp, auth.ClassWeb} {
+		if !capabilitiesOf(class).covers(capabilitiesOf(auth.ClassAgent)) {
+			t.Errorf("%q does not cover an agent and could not enrol one", class)
+		}
+	}
+	// And an agent covers no device worth having, so even a stolen agent bearer escalates nowhere.
+	for _, class := range []auth.Class{auth.ClassApp, auth.ClassWeb, auth.ClassTool} {
+		if capabilitiesOf(auth.ClassAgent).covers(capabilitiesOf(class)) {
+			t.Errorf("an agent covers %q", class)
+		}
+	}
+	// An agent present does not make the household look like it needs no pairing code.
+	s, err := auth.New(t.TempDir() + "/devices.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Mint("claude", auth.ClassAgent); err != nil {
+		t.Fatal(err)
+	}
+	if householdCanEnrol(s) {
+		t.Error("an agent counts as a device that can enrol")
 	}
 }

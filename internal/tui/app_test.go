@@ -88,7 +88,7 @@ func TestApprovalDigitAnswersTheOpenAsk(t *testing.T) {
 	a := newTestApp(t)
 	_, res := pendingAsk(t, a)
 
-	press(t, a.KeyMap(), '2') // "this session"
+	press(t, a.KeyMap(), '2') // "for a while"
 
 	got := <-res
 	if !got.approved || got.recall != gate.RecallSession {

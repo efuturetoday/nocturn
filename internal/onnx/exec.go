@@ -2,6 +2,7 @@ package onnx
 
 import (
 	"fmt"
+	"maps"
 	"math"
 )
 
@@ -25,12 +26,8 @@ func (g *Graph) Run(inputs map[string]*Tensor) ([]*Tensor, error) {
 	}
 
 	values := make(map[string]*Tensor, len(g.Init)+len(g.Nodes))
-	for name, t := range g.Init {
-		values[name] = t
-	}
-	for name, t := range inputs {
-		values[name] = t
-	}
+	maps.Copy(values, g.Init)
+	maps.Copy(values, inputs)
 
 	for i := range g.Nodes {
 		n := &g.Nodes[i]

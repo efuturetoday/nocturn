@@ -7,6 +7,7 @@ import (
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/netgate"
 	"github.com/efuturetoday/nocturn/internal/secret"
 	"github.com/efuturetoday/nocturn/internal/tools"
 )
@@ -21,7 +22,7 @@ func dnsResolve(t *testing.T, cfg tools.Config) agentkit.Tool {
 // before any lookup — proven by denying a host whose lookup would otherwise fail with a resolver error;
 // we get gate.ErrDenied instead, so the gate ran first.
 func TestDNS_GateDeniesUnknownHost(t *testing.T) {
-	resolve := dnsResolve(t, tools.Config{})
+	resolve := dnsResolve(t, tools.Config{Scanner: testScanner()})
 	// "invalid." never resolves; if the lookup ran we'd see a resolver error, not ErrDenied.
 	_, err := resolve.Call(denyAll(context.Background()), `{"host":"nonexistent.invalid","type":"A"}`)
 	if err == nil {
@@ -55,7 +56,7 @@ func TestDNS_Egress_ScansQueriedName(t *testing.T) {
 
 // TestDNS_MissingHost_Rejected proves an empty host is refused before the gate.
 func TestDNS_MissingHost_Rejected(t *testing.T) {
-	resolve := dnsResolve(t, tools.Config{})
+	resolve := dnsResolve(t, tools.Config{Scanner: testScanner()})
 	_, err := resolve.Call(allowAll(context.Background()), `{"host":"","type":"A"}`)
 	if err == nil || !strings.Contains(err.Error(), "missing required field: host") {
 		t.Fatalf("empty host not clearly rejected: %v", err)
@@ -68,7 +69,7 @@ func TestDNS_MissingHost_Rejected(t *testing.T) {
 func TestDNS_RecordTypeNotAnAuthorityAxis(t *testing.T) {
 	var seen []gate.Action
 	ctx := capturePolicy(context.Background(), &seen, func(gate.Action) gate.Ruling { return gate.Denied() })
-	resolve := dnsResolve(t, tools.Config{})
+	resolve := dnsResolve(t, tools.Config{Scanner: testScanner()})
 
 	for _, typ := range []string{"A", "TXT", "MX"} {
 		if _, err := resolve.Call(ctx, `{"host":"blocked.example","type":`+jsonQuote(typ)+`}`); err == nil {
@@ -76,7 +77,7 @@ func TestDNS_RecordTypeNotAnAuthorityAxis(t *testing.T) {
 		}
 	}
 	for _, a := range seen {
-		if a.Kind != tools.NetKind || a.Target != "blocked.example" {
+		if a.Kind != netgate.Kind || a.Target != "blocked.example" {
 			t.Fatalf("dns gated on %+v, want net/blocked.example regardless of type", a)
 		}
 	}
@@ -85,7 +86,7 @@ func TestDNS_RecordTypeNotAnAuthorityAxis(t *testing.T) {
 // TestDNS_NormalizeRecordType_DefaultA proves an omitted type defaults to A. It resolves "localhost",
 // which is answered from the hosts file without touching the network.
 func TestDNS_NormalizeRecordType_DefaultA(t *testing.T) {
-	resolve := dnsResolve(t, tools.Config{})
+	resolve := dnsResolve(t, tools.Config{Scanner: testScanner()})
 	out, err := resolve.Call(allowAll(context.Background()), `{"host":"localhost"}`)
 	if err != nil {
 		t.Skipf("localhost did not resolve in this environment: %v", err)

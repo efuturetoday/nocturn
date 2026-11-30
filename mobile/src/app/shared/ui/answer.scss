@@ -1,0 +1,48 @@
+:host {
+  --n-answer-height: var(--n-size-btn);
+  --n-answer-outline: var(--n-rule-strong);
+  --n-answer-pressed: var(--n-fill);
+  --n-answer-hover: var(--n-hover);
+
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: var(--n-line) solid var(--n-answer-outline);
+  border-radius: var(--n-radius);
+  overflow: hidden;
+}
+.deny {
+  min-width: 0;
+  height: var(--n-answer-height);
+  padding: 0 var(--n-space-4);
+  border: 0;
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-btn);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* Hovered (a desktop), the quieter hover fill; pressed, lit at once (fill), let go over the short
+   duration, as every key is. The inverted half has no pressed fill and no hover. */
+@media (hover: hover) and (pointer: fine) {
+  .deny:hover:not(:disabled) {
+    background: var(--n-answer-hover);
+  }
+}
+.deny:active:not(:disabled) {
+  background: var(--n-answer-pressed);
+  transition: none;
+}
+.deny:disabled {
+  color: var(--n-text-faint);
+  cursor: default;
+}
+/* The inverted half: square inside the segment, the hairline where it begins. */
+n-hold-button {
+  --n-hold-height: var(--n-answer-height);
+  --n-hold-radius: 0;
+
+  border-inline-start: var(--n-line) solid var(--n-answer-outline);
+}

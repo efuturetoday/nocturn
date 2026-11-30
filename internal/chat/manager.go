@@ -4,13 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/runtime"
-	"github.com/efuturetoday/nocturn/internal/tools"
+	"github.com/efuturetoday/nocturn/internal/turnctx"
 )
 
 // idleTTL: a live session with no running turn is unloaded this long after its last turn ended. It
@@ -34,6 +36,7 @@ type Manager struct {
 	mu     sync.Mutex
 	active map[string]*live // by chat id
 	emit   func(chatID string, ev agentkit.Event)
+	retry  func(chatID string)
 	wg     sync.WaitGroup // one per running pump; CloseAll waits so no session outlives shutdown
 	stop   chan struct{}  // closed once by CloseAll to stop the reaper
 	closed bool
@@ -49,13 +52,47 @@ type Manager struct {
 type live struct {
 	sess      *agentkit.Session
 	running   bool
+	settling  bool // the turn has ended and its outcome (forest, Err) is still being written
 	idleSince time.Time
 
 	// in-flight turn (guarded by Manager.mu); cleared on TurnEnd(frame 0)
-	input  string           // the current turn's user message — not yet persisted, not a stream event
+	input  agentkit.Input   // the running turn's user message — not yet persisted, not a stream event
 	events []agentkit.Event // the turn's events so far, replayed to a client reopening mid-turn
 	forest *forest          // the turn's tool calls (nested) — for PERSISTING the forest group at close
+
+	// pending are the inputs submitted and not started yet, oldest first: a turn submitted while
+	// another runs waits in the session's queue, and each TurnStart(frame 0) takes the oldest as its
+	// input.
+	pending []agentkit.Input
 }
+
+// submitted reports whether an input was recorded for a turn that has not ended: the running one's,
+// or one queued behind it. Guarded by Manager.mu.
+func (lv *live) submitted() bool { return given(lv.input) || len(lv.pending) > 0 }
+
+// given reports whether in carries anything a turn runs on.
+func given(in agentkit.Input) bool {
+	return in.Text != "" || in.Context != "" || len(in.Images) > 0 || in.Audio != nil
+}
+
+// queued is the input a client reopening now is shown: the running turn's, else the oldest queued
+// one, which runs next. Guarded by Manager.mu.
+func (lv *live) queued() agentkit.Input {
+	if !given(lv.input) && len(lv.pending) > 0 {
+		return lv.pending[0]
+	}
+	return lv.input
+}
+
+// busy reports whether a turn is submitted (running or queued), running, or still writing its
+// outcome. Guarded by Manager.mu.
+func (lv *live) busy() bool { return lv.running || lv.settling || lv.submitted() }
+
+// ErrBusy refuses a retry while the chat has a turn submitted or running.
+var ErrBusy = errors.New("chat: a turn is running")
+
+// ErrClosed refuses a retry once the manager is closed.
+var ErrClosed = errors.New("chat: this chat manager is closed")
 
 // NewManager builds a Manager over a per-chat runtime resolver and a Store and starts its
 // idle-session reaper. resolve reports which runtime a chat id spins under: a user manager returns a
@@ -79,6 +116,15 @@ func NewManager(resolve func(id string) *runtime.Runtime, store *Store, log *slo
 func (m *Manager) OnEvent(fn func(chatID string, ev agentkit.Event)) {
 	m.mu.Lock()
 	m.emit = fn
+	m.mu.Unlock()
+}
+
+// OnRetry registers the sink told that a chat's last turn was dropped for a retry (Retry), after
+// the drop and before the turn that replaces it starts — so a surface showing the chat takes the
+// turn's answer away before the new one streams in. Set once, at wiring time.
+func (m *Manager) OnRetry(fn func(chatID string)) {
+	m.mu.Lock()
+	m.retry = fn
 	m.mu.Unlock()
 }
 
@@ -107,8 +153,17 @@ func (m *Manager) openLocked(id string) *agentkit.Session {
 	// Background, not a request ctx: the session outlives any connection; only Close ends it. The
 	// chat id is stamped on the ctx so the wake tool can resume THIS chat by id — a plain tag, no
 	// resume logic here (the manager stays wake-agnostic).
-	ctx := tools.WithChatID(context.Background(), id)
-	lv := &live{sess: m.resolve(id).Session(ctx, agentkit.WithStore(m.store, id)), idleSince: time.Now()}
+	//
+	// The chat's settings are asked once per turn rather than read here, so a model or effort changed
+	// while the session is open (Configure) answers the next message, whichever path submits it — a
+	// device, a wake, the terminal.
+	ctx := turnctx.WithChatID(context.Background(), id)
+	sess := m.resolve(id).Session(ctx,
+		agentkit.WithStore(m.store, id),
+		agentkit.WithModelFunc(func() string { return m.store.Settings(id).Model }),
+		agentkit.WithEffortFunc(func() agentkit.Effort { return m.store.Settings(id).Effort }),
+	)
+	lv := &live{sess: sess, idleSince: time.Now()}
 	m.active[id] = lv
 	m.wg.Add(1)
 	go m.pump(id, lv)
@@ -116,32 +171,101 @@ func (m *Manager) openLocked(id string) *agentkit.Session {
 	return lv.sess
 }
 
-// Submit sends text to chat id (opening it if needed) and records the input as the in-flight turn's
-// user message, so a client that reopens before the turn ends still sees the message and the running
-// state (the transcript only gets it at TurnEnd). Every caller mints its own id with NewID: only
-// Submit records the in-flight input, so a path that skipped it would leave a reopening client
-// looking at a running turn whose question is missing.
-func (m *Manager) Submit(id, text string) {
+// Submit sends an input to chat id (opening it if needed) and records it as a turn's user message,
+// so a client that reopens before the turn ends still sees the message and the running state (the
+// transcript only gets it at TurnEnd). A chat whose turn is running queues it: the session runs it
+// next, and until then the chat counts as busy. Every caller mints its own id with NewID: only Submit
+// records the in-flight input, so a path that skipped it would leave a reopening client looking at a
+// running turn whose question is missing. The input's model and effort, when set, override the chat's
+// settings for this turn alone.
+func (m *Manager) Submit(id string, in agentkit.Input) {
 	m.mu.Lock()
 	sess := m.openLocked(id)
 	if lv := m.active[id]; lv != nil {
-		lv.input = text
+		lv.pending = append(lv.pending, in)
 	}
 	m.mu.Unlock()
 	if sess == nil {
 		return // the manager is closed; openLocked said so
 	}
-	m.touch(id, text)
-	sess.Submit(text)
+	m.touch(id, heading(in.Message()))
+	sess.Submit(in)
 }
 
+// LastTurn returns chat id's last turn, the owner's message in it, which Retry runs again: ErrBusy
+// while a turn is submitted or running, ErrNoTurn when the chat has none.
+func (m *Manager) LastTurn(id string) (Turn, error) {
+	m.mu.Lock()
+	lv := m.active[id]
+	busy := lv != nil && lv.busy()
+	m.mu.Unlock()
+	if busy {
+		return Turn{}, ErrBusy
+	}
+	return m.store.lastTurn(id)
+}
+
+// Retry runs chat id's last turn again, failed or not (a failed one is retried, a good one
+// regenerated), on the existing transcript: it drops what the turn left
+// (the owner's message and the answer after it, Store.dropLastTurn), clears the chat's Err, and submits in on a session loaded from the store as it now is — so the store and the
+// model see the owner's message once. turn is what LastTurn read and in its message as the chat's
+// current model takes it; in's model and effort are ignored, so the turn runs on the chat's settings
+// as they are now, a model changed since included. Checking that turn is still the chat's last and
+// dropping it are one step, under the manager's lock and the store's: a turn that ended since
+// LastTurn is never dropped for the older message (ErrStale). A live session is replaced: its
+// history still holds the dropped turn. ErrBusy while a turn is submitted or running, ErrNoTurn when
+// the chat has no turn, ErrClosed after CloseAll. OnRetry is told before the turn starts; the turn
+// streams as any other.
+func (m *Manager) Retry(id string, turn Turn, in agentkit.Input) error {
+	in.Model, in.Effort = "", "" // the chat's settings answer a retry, never a per-turn override
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return ErrClosed
+	}
+	stale := m.active[id]
+	if stale != nil && stale.busy() {
+		m.mu.Unlock()
+		return ErrBusy
+	}
+	meta, err := m.store.dropLastTurn(id, turn)
+	if err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	delete(m.active, id)
+	sess := m.openLocked(id)
+	m.active[id].pending = []agentkit.Input{in}
+	retried := m.retry
+	m.mu.Unlock()
+	if stale != nil {
+		stale.sess.Close() // idle: its pump exits once the stream closes
+	}
+	m.log.Info("turn retried", "chat", id)
+	m.store.fireSaved(meta)
+	if retried != nil {
+		retried(id)
+	}
+	m.touch(id, heading(in.Message()))
+	sess.Submit(in)
+	return nil
+}
+
+// Configure sets how chat id's turns are answered from its next message on (Store.Configure).
+func (m *Manager) Configure(id string, settings Settings) error {
+	return m.store.Configure(id, settings)
+}
+
+// Settings returns how chat id's turns are answered.
+func (m *Manager) Settings(id string) Settings { return m.store.Settings(id) }
+
 // Fire starts an agent run: it stamps the run's owner (so the runtime resolver spins it under that
-// agent's runtime), opens a fresh live session, and submits the task — after which the run behaves
-// exactly like any chat (its pump persists the transcript, builds the forest, and streams events to
-// OnEvent). It is fire-and-forget: the run outlives the caller (the session runs on the manager's own
+// agent's runtime), opens a fresh live session, and submits the task in, its Context what the model
+// is given to go with it — after which the run behaves exactly like any chat (its pump persists the
+// transcript, builds the forest, and streams events to OnEvent). It is fire-and-forget: the run outlives the caller (the session runs on the manager's own
 // background ctx), so a scheduled or manually-triggered run is unaffected by a connection closing.
-// Intended for the agent manager; agentName must be the run's owning agent.
-func (m *Manager) Fire(id, agentName, task string) {
+// Intended for the agent manager; agentName must be the run's owning agent, settings what it declares.
+func (m *Manager) Fire(id, agentName string, settings Settings, in agentkit.Input) {
 	m.mu.Lock()
 	// The owner is stamped INSIDE the critical section, and before openLocked because the resolver
 	// reads it back through OwnerOf. Outside it, a Fire racing CloseAll would write an owner record
@@ -149,14 +273,14 @@ func (m *Manager) Fire(id, agentName, task string) {
 	// moved to .trash — and only then discover there is no session to run it in.
 	var sess *agentkit.Session
 	if !m.closed {
-		if err := m.store.SetOwner(id, agentName); err != nil {
+		if err := m.store.SetOwner(id, agentName, settings); err != nil {
 			m.mu.Unlock()
 			m.log.Error("agent run: stamping owner failed", "chat", id, "agent", agentName, "err", err)
 			return
 		}
 		sess = m.openLocked(id)
 		if lv := m.active[id]; lv != nil {
-			lv.input = task
+			lv.pending = append(lv.pending, in)
 		}
 	}
 	m.mu.Unlock()
@@ -164,8 +288,8 @@ func (m *Manager) Fire(id, agentName, task string) {
 		return // the manager is closed; openLocked said so
 	}
 	m.log.Info("agent run fired", "chat", id, "agent", agentName)
-	m.touch(id, task)
-	sess.Submit(task)
+	m.touch(id, heading(in.Message()))
+	sess.Submit(in)
 }
 
 // touch bumps the chat's list metadata (Updated + Preview) from the submitted text so the chat rises
@@ -222,6 +346,9 @@ func (m *Manager) observe(id string, lv *live, ev agentkit.Event) {
 			lv.running = true
 			lv.events = nil
 			lv.forest = newForest()
+			if len(lv.pending) > 0 {
+				lv.input, lv.pending = lv.pending[0], lv.pending[1:]
+			}
 		}
 	case agentkit.ToolStart:
 		if lv.forest != nil {
@@ -229,7 +356,7 @@ func (m *Manager) observe(id string, lv *live, ev agentkit.Event) {
 		}
 	case agentkit.ToolEnd:
 		if lv.forest != nil {
-			lv.forest.end(e.ID, e.Result, errText(e.Err), e.Duration.Milliseconds())
+			lv.forest.end(e.ID, e.Result, errText(e.Err), e.Duration.Milliseconds(), e.Blocks)
 		}
 	case agentkit.TurnEnd:
 		if e.Frame == 0 {
@@ -238,8 +365,9 @@ func (m *Manager) observe(id string, lv *live, ev agentkit.Event) {
 				nodes = lv.forest.snapshot()
 			}
 			lv.running = false
+			lv.settling = true
 			lv.idleSince = time.Now()
-			lv.input = ""
+			lv.input = agentkit.Input{}
 			lv.events = nil
 			lv.forest = nil
 			m.mu.Unlock()
@@ -252,6 +380,12 @@ func (m *Manager) observe(id string, lv *live, ev agentkit.Event) {
 			if e.Err != nil {
 				m.log.Warn("turn ended with error", "chat", id, "err", e.Err)
 			}
+			if err := m.store.SetErr(id, errText(e.Err)); err != nil {
+				m.log.Warn("turn outcome persist failed", "chat", id, "err", err)
+			}
+			m.mu.Lock()
+			lv.settling = false
+			m.mu.Unlock()
 			return
 		}
 	}
@@ -267,15 +401,34 @@ func (m *Manager) observe(id string, lv *live, ev agentkit.Event) {
 // Tools returns a chat's persisted per-turn tool forest, for rebuilding the nested forest on snapshot.
 func (m *Manager) Tools(id string) ([][]ToolNode, error) { return m.store.LoadTools(id) }
 
-// InflightTurn is the running turn handed to a client reopening mid-turn: the user's input (recorded
-// on submit, not yet persisted, not a stream event) plus the raw events streamed so far. The client
-// replays the events through the SAME fold as the live stream, so a reopen and a live turn render by
-// one path — no server-side render model to keep in sync. Running is false (zero value) when no turn
-// is active; then the transcript alone is current.
+// InflightTurn is the running turn handed to a client reopening mid-turn: the user's input, the
+// images that came with it, the recording it was spoken as and the context it carries for the model
+// with its label (recorded on submit, not yet persisted, not a stream event) plus the raw
+// events streamed so far. The client replays the events through the SAME fold as the live stream, so
+// a reopen and a live turn render by one path — no server-side render model to keep in sync. Running
+// is false (zero value) when no turn is active; then the transcript alone is current.
 type InflightTurn struct {
-	Running bool
-	Input   string
-	Events  []agentkit.Event
+	Running      bool
+	Input        string
+	Images       []agentkit.Image
+	Audio        *agentkit.Audio
+	Context      string
+	ContextLabel string
+	Events       []agentkit.Event
+}
+
+// Running lists the chats whose turn is running now, sorted.
+func (m *Manager) Running() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ids []string
+	for id, lv := range m.active {
+		if lv.busy() { // until the outcome is written, so a run listed as finished has its Err
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // Inflight returns the running turn's state for id (zero value if the chat is not live or idle). The
@@ -284,15 +437,20 @@ func (m *Manager) Inflight(id string) InflightTurn {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	lv := m.active[id]
-	if lv == nil || (!lv.running && lv.input == "") {
+	if lv == nil || (!lv.running && !lv.submitted()) {
 		return InflightTurn{}
 	}
 	events := make([]agentkit.Event, len(lv.events))
 	copy(events, lv.events)
+	in := lv.queued()
 	return InflightTurn{
-		Running: true, // input recorded or turn started — a turn is in progress
-		Input:   lv.input,
-		Events:  events,
+		Running:      true, // input recorded or turn started — a turn is in progress
+		Input:        in.Text,
+		Images:       in.Images,
+		Audio:        in.Audio,
+		Context:      in.Context,
+		ContextLabel: in.ContextLabel,
+		Events:       events,
 	}
 }
 
@@ -324,10 +482,11 @@ func (f *forest) start(id, parent uint64, tool, args string) {
 	f.order = append(f.order, id)
 }
 
-// end fills in a call's result once it returns. A missing start (should not happen) is ignored.
-func (f *forest) end(id uint64, result, errText string, durationMs int64) {
+// end fills in a call's result, and the blocks it showed, once it returns. A missing start (should
+// not happen) is ignored.
+func (f *forest) end(id uint64, result, errText string, durationMs int64, blocks []agentkit.Block) {
 	if n := f.nodes[id]; n != nil {
-		n.Result, n.Err, n.DurationMs = result, errText, durationMs
+		n.Result, n.Err, n.DurationMs, n.Blocks = result, errText, durationMs, blocks
 	}
 }
 
@@ -360,7 +519,7 @@ func (m *Manager) reapIdle() {
 	var reaped []string
 	m.mu.Lock()
 	for id, lv := range m.active {
-		if !lv.running && now.Sub(lv.idleSince) > idleTTL {
+		if !lv.busy() && now.Sub(lv.idleSince) > idleTTL {
 			dead = append(dead, lv.sess)
 			reaped = append(reaped, id)
 			delete(m.active, id) // remove FIRST so a concurrent Open spins a fresh one
@@ -378,6 +537,12 @@ func (m *Manager) List() ([]Meta, error) { return m.store.Metas() }
 
 // Transcript returns a chat's persisted messages, for rendering a snapshot on open.
 func (m *Manager) Transcript(id string) ([]agentkit.Message, error) { return m.store.Load(id) }
+
+// MarkRead advances a chat's shared read cursor to its latest change (see Store.MarkRead).
+func (m *Manager) MarkRead(id string) error { return m.store.MarkRead(id) }
+
+// Rename gives a chat a name of the person's own (see Store.Rename).
+func (m *Manager) Rename(id, name string) error { return m.store.Rename(id, name) }
 
 // Delete stops a chat's live session (if any) and removes its transcript.
 func (m *Manager) Delete(id string) error {

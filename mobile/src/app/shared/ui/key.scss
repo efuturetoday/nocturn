@@ -1,0 +1,82 @@
+:host {
+  --n-key-size: var(--n-size-key);
+  --n-key-bg: transparent;
+  --n-key-color: var(--n-text);
+  --n-key-outline: var(--n-rule-strong);
+  --n-key-pressed: var(--n-fill);
+  --n-key-hover: var(--n-hover);
+
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--n-key-size);
+  height: var(--n-key-size);
+  padding: 0 10px;
+  border: var(--n-line) solid var(--n-key-outline);
+  border-radius: var(--n-radius);
+  background: var(--n-key-bg);
+  color: var(--n-key-color);
+  font: var(--n-type-cap);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* Hovered (a desktop), a key takes the quieter hover fill, the inverted key a step towards its pressed
+   dim (accent-hover), a lit key keeps its fill and softens its outline.
+   Pressed: a key lights (fill) at once and lets go over the short duration; the inverted key dims. */
+@media (hover: hover) and (pointer: fine) {
+  :host(:hover:not(:disabled, .inverted, .lit)) {
+    --n-key-bg: var(--n-key-hover);
+  }
+  :host(.inverted:hover:not(:disabled)) {
+    --n-key-bg: var(--n-accent-hover);
+    --n-key-outline: var(--n-accent-hover);
+  }
+  :host(.lit:hover:not(:disabled)) {
+    --n-key-outline: var(--n-text-muted);
+  }
+}
+:host(:active:not(:disabled)) {
+  --n-key-bg: var(--n-key-pressed);
+
+  transition: none;
+}
+:host(.inverted:active:not(:disabled)) {
+  --n-key-bg: var(--n-text-muted);
+  --n-key-outline: var(--n-text-muted);
+}
+/* Drawn 36px; the target reaches the target size (44px). */
+:host::before {
+  content: '';
+  position: absolute;
+  inset: calc((var(--n-key-size) - var(--n-size-target)) / 2);
+}
+:host(.inverted) {
+  --n-key-bg: var(--n-accent);
+  --n-key-color: var(--n-on-accent);
+  --n-key-outline: var(--n-accent);
+}
+:host(.lit) {
+  --n-key-outline: var(--n-text);
+}
+:host(.bare) {
+  --n-key-size: var(--n-size-target);
+  --n-key-outline: transparent;
+
+  padding: 0;
+}
+/* Disabled: as a disabled button, no fill, a rule-strong outline (none when bare), faint ink. */
+:host(:disabled) {
+  --n-key-bg: transparent;
+  --n-key-color: var(--n-text-faint);
+
+  cursor: default;
+}
+:host(:disabled:not(.bare)) {
+  --n-key-outline: var(--n-rule-strong);
+}

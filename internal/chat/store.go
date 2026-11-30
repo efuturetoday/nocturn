@@ -5,16 +5,20 @@
 package chat
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 )
 
 // ErrInvalidID rejects a chat id that isn't a safe filename — a client mints its own ids, so the
@@ -37,7 +41,6 @@ func ValidID(id string) bool {
 
 const (
 	ext          = ".json" // chat transcript file extension
-	tmpSuffix    = ".tmp"  // suffix for the write-then-rename temp file
 	nameLimit    = 40      // max runes of the first message kept as a chat name
 	previewLimit = 80      // max runes of the last message kept as a list preview
 )
@@ -64,6 +67,19 @@ type Meta struct {
 	Read    time.Time `json:"read,omitzero"` // shared read cursor; unread when Updated is later
 	Turns   int       `json:"turns"`
 	Preview string    `json:"preview,omitempty"` // last message's first line, for the list (à la Apple Mail)
+	// Err is how the last turn ended when it did not end well ("" = it did): what an agent run's
+	// outcome is, read from the list without opening the transcript.
+	Err string `json:"err,omitempty"`
+	Settings
+}
+
+// Settings is how a chat's turns are answered: the model preset it runs on and its reasoning effort,
+// each "" for the default. A chat keeps them in its Meta (Configure; an agent run is stamped with its
+// agent's at SetOwner), and every turn of its session asks them anew, so a change reaches the next
+// message. A submit may still override either for one turn.
+type Settings struct {
+	Model  string          `json:"model,omitempty"`
+	Effort agentkit.Effort `json:"effort,omitempty"`
 }
 
 // ToolNode is one captured tool call in a turn's forest — an OBSERVABILITY artifact, kept beside the
@@ -71,14 +87,19 @@ type Meta struct {
 // is the enclosing live call id (0 = top level), so it reconstructs the nesting the live event stream
 // shows — INCLUDING nested host-bridge calls (code_run→http_read) and sub-agent internals, neither of
 // which ever reaches the transcript.
+//
+// It is also where what a call SHOWED the person is kept (Blocks: a chart, a table, a page, from
+// agentkit.Show), because a block belongs to the call that drew it, nested or not, and must never be
+// re-sent to the model the way the transcript is.
 type ToolNode struct {
-	ID         uint64 `json:"id"`
-	Parent     uint64 `json:"parent"`
-	Tool       string `json:"tool"`
-	Args       string `json:"args,omitempty"`
-	Result     string `json:"result,omitempty"`
-	Err        string `json:"err,omitempty"`
-	DurationMs int64  `json:"durationMs,omitempty"`
+	ID         uint64           `json:"id"`
+	Parent     uint64           `json:"parent"`
+	Tool       string           `json:"tool"`
+	Args       string           `json:"args,omitempty"`
+	Result     string           `json:"result,omitempty"`
+	Err        string           `json:"err,omitempty"`
+	DurationMs int64            `json:"durationMs,omitempty"`
+	Blocks     []agentkit.Block `json:"blocks,omitempty"`
 }
 
 // record is the on-disk shape: metadata, the agentkit transcript, and the per-turn tool forest. Tools
@@ -93,10 +114,11 @@ type record struct {
 // Store is a file-backed agentkit.Store: one JSON file per chat under dir. A chat's file appears on
 // its first save, never before. Every chat it saves is stamped with the store's Source.
 type Store struct {
-	dir    string
-	source Source
-	mu     sync.Mutex
-	onSave func(Meta) // fired (outside the lock) after every persist, for pushing chat activity
+	dir      string
+	source   Source
+	mu       sync.Mutex
+	onSave   func(Meta)     // fired (outside the lock) after every persist, for pushing chat activity
+	onDelete func([]string) // fired (outside the lock) with the attachment refs of a deleted chat
 }
 
 // OnSave registers a callback run after every persist (a turn save, a markRead), for broadcasting
@@ -116,6 +138,15 @@ func (s *Store) fireSaved(m Meta) {
 	if fn != nil {
 		fn(m)
 	}
+}
+
+// OnDelete registers a callback run after a chat that carried images or recordings is deleted, with
+// their refs, so whoever keeps them can let go of the ones no other chat holds. Set once, at wiring
+// time.
+func (s *Store) OnDelete(fn func(refs []string)) {
+	s.mu.Lock()
+	s.onDelete = fn
+	s.mu.Unlock()
 }
 
 // Option configures a Store.
@@ -278,11 +309,12 @@ func (s *Store) OwnerOf(id string) string {
 	return rec.Meta.Agent
 }
 
-// SetOwner stamps the owning agent's name on a run, creating the record if needed. It runs BEFORE the
-// run's session is opened, so the manager's resolver (via OwnerOf) sees the owner on the first
-// resolve; a later Touch/Save preserves it (both keep an existing record's Meta). It does not fire the
-// save callback — no list-visible change happens until the run's first Touch.
-func (s *Store) SetOwner(id, agent string) error {
+// SetOwner stamps the owning agent's name on a run, and the settings its agent declares, creating the
+// record if needed. It runs BEFORE the run's session is opened, so the manager's resolver (via
+// OwnerOf) sees the owner on the first resolve and the first turn runs on the agent's model; a later
+// Touch/Save preserves both (both keep an existing record's Meta). It does not fire the save callback
+// — no list-visible change happens until the run's first Touch.
+func (s *Store) SetOwner(id, agent string, settings Settings) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, err := s.read(id)
@@ -294,7 +326,88 @@ func (s *Store) SetOwner(id, agent string) error {
 		rec = &record{Meta: Meta{ID: id, Source: s.source, Created: now}}
 	}
 	rec.Meta.Agent = agent
+	rec.Meta.Settings = settings
 	return s.write(rec)
+}
+
+// Configure sets how a chat's turns are answered, creating its record if the chat has not begun: a
+// person may pick a model before the first message. Such a record has no name yet and is not listed
+// (Metas) until that message gives it one; only a chat that is listed fires the save callback, so no
+// device is shown a chat nobody has written in.
+func (s *Store) Configure(id string, settings Settings) error {
+	s.mu.Lock()
+	rec, err := s.read(id)
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	if rec == nil {
+		rec = &record{Meta: Meta{ID: id, Source: s.source, Created: time.Now()}}
+	}
+	rec.Meta.Settings = settings
+	err = s.write(rec)
+	meta := rec.Meta
+	s.mu.Unlock()
+	if err == nil && meta.Name != "" {
+		s.fireSaved(meta)
+	}
+	return err
+}
+
+// Settings returns how chat id's turns are answered; a chat without a record, or one that cannot be
+// read, has the default settings (the zero value).
+func (s *Store) Settings(id string) Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.read(id)
+	if err != nil || rec == nil {
+		return Settings{}
+	}
+	return rec.Meta.Settings
+}
+
+// AttachmentRefs is the set of every image and recording ref any chat of this store carries, for
+// deciding which kept files are still wanted.
+func (s *Store) AttachmentRefs() (map[string]bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	refs := map[string]bool{}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ext) {
+			continue
+		}
+		rec, err := s.read(strings.TrimSuffix(e.Name(), ext))
+		if err != nil {
+			// A record that cannot be read may still hold attachments: refuse to answer rather than let
+			// a caller delete them.
+			return nil, err
+		}
+		for _, ref := range attachmentRefs(rec) {
+			refs[ref] = true
+		}
+	}
+	return refs, nil
+}
+
+// attachmentRefs lists the refs of the images and recordings rec's messages carry.
+func attachmentRefs(rec *record) []string {
+	if rec == nil {
+		return nil
+	}
+	var refs []string
+	for _, m := range rec.Messages {
+		for _, img := range m.Images {
+			refs = append(refs, img.Ref)
+		}
+		if m.Audio != nil {
+			refs = append(refs, m.Audio.Ref)
+		}
+	}
+	return refs
 }
 
 // List returns every stored chat id.
@@ -324,7 +437,9 @@ func (s *Store) Metas() ([]Meta, error) {
 			continue
 		}
 		rec, err := s.read(strings.TrimSuffix(e.Name(), ext))
-		if err != nil || rec == nil {
+		// A record without a name has not begun: it was configured or stamped before anything was
+		// said in it, and listing it would show an empty chat.
+		if err != nil || rec == nil || rec.Meta.Name == "" {
 			continue
 		}
 		metas = append(metas, rec.Meta)
@@ -333,16 +448,139 @@ func (s *Store) Metas() ([]Meta, error) {
 	return metas, nil
 }
 
-// Rename sets a chat's display name.
-func (s *Store) Rename(id, name string) error {
+// SetErr records how the last turn of a chat ended: the error text, or "" for a turn that ended well.
+// A chat that is unknown, or already says so, is left alone and does not fire the save callback.
+func (s *Store) SetErr(id, text string) error {
+	s.mu.Lock()
+	rec, err := s.read(id)
+	if err != nil || rec == nil || rec.Meta.Err == text {
+		s.mu.Unlock()
+		return err
+	}
+	rec.Meta.Err = text
+	err = s.write(rec)
+	meta := rec.Meta
+	s.mu.Unlock()
+	if err == nil {
+		s.fireSaved(meta)
+	}
+	return err
+}
+
+// ErrNoTurn refuses a retry of a chat that holds no message of the owner's to run again.
+var ErrNoTurn = errors.New("chat: no turn to run again")
+
+// ErrStale refuses a retry of a turn that is no longer the chat's last: another turn ended, or the
+// turn was retried, since it was read.
+var ErrStale = errors.New("chat: the last turn changed since it was read; read it again")
+
+// Turn is a chat's last turn as LastTurn read it: the owner's message, and where the turn stood in
+// the transcript, which Retry checks before it drops anything.
+type Turn struct {
+	Message agentkit.Message
+	at, n   int // the message's index, and how many messages the transcript held
+}
+
+// lastTurn is chat id's last turn: the transcript's last user message, which agentkit appends before
+// the turn runs and persists with whatever the turn produced, failure or not. ErrNoTurn when the chat
+// is unknown or holds no user message.
+func (s *Store) lastTurn(id string) (Turn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, err := s.read(id)
+	if err != nil {
+		return Turn{}, err
+	}
+	i := lastTurnAt(rec)
+	if i < 0 {
+		return Turn{}, ErrNoTurn
+	}
+	return Turn{Message: rec.Messages[i], at: i, n: len(rec.Messages)}, nil
+}
+
+// dropLastTurn takes chat id's last turn, failed or not, out of its record, so the turn can run again on the
+// transcript before it: the owner's message and everything after it (the partial answer, the tool
+// calls and results it persisted) go, the turn's tool forest group with them, the turn's count is
+// taken back and Err is cleared. The retried turn appends the message again, once. It returns the new
+// metadata and does NOT fire the save callback: the Manager calls it under its own lock and announces
+// it after. It drops only turn, the one lastTurn read: ErrStale when the transcript moved on since,
+// so a turn that ended in between is never the one dropped. Reading and dropping are one step under
+// the store's lock.
+func (s *Store) dropLastTurn(id string, turn Turn) (Meta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.read(id)
+	if err != nil {
+		return Meta{}, err
+	}
+	i := lastTurnAt(rec)
+	if i < 0 {
+		return Meta{}, ErrNoTurn
+	}
+	if i != turn.at || len(rec.Messages) != turn.n {
+		return Meta{}, ErrStale
+	}
+	rec.Messages = rec.Messages[:i]
+	// The forest is index-aligned to the user messages: keep one group per message that stays.
+	turns := 0
+	for _, m := range rec.Messages {
+		if m.Role == agentkit.RoleUser {
+			turns++
+		}
+	}
+	if len(rec.Tools) > turns {
+		rec.Tools = rec.Tools[:turns]
+	}
+	rec.Meta.Turns = max(rec.Meta.Turns-1, 0)
+	rec.Meta.Preview = previewFrom(rec.Messages)
+	rec.Meta.Err = ""
+	if err := s.write(rec); err != nil {
+		return Meta{}, err
+	}
+	return rec.Meta, nil
+}
+
+// lastTurnAt is the index of the owner's message of rec's last turn, -1 when there is none.
+func lastTurnAt(rec *record) int {
+	if rec == nil {
+		return -1
+	}
+	for i, m := range slices.Backward(rec.Messages) {
+		if m.Role == agentkit.RoleUser {
+			return i
+		}
+	}
+	return -1
+}
+
+// MaxNameRunes is the longest name a person may give a chat.
+const MaxNameRunes = 120
+
+// ErrInvalidName is a name that is empty, spans lines or is longer than MaxNameRunes.
+var ErrInvalidName = errors.New("chat: a name is one line of 1 to 120 characters")
+
+// Rename sets a chat's display name, which is what a person calls it and nothing else: the transcript
+// and the id stay. A chat that does not exist is left alone. The save callback fires, so every device's
+// list shows the new name.
+func (s *Store) Rename(id, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > MaxNameRunes || strings.ContainsAny(name, "\r\n") {
+		return ErrInvalidName
+	}
+	s.mu.Lock()
+	rec, err := s.read(id)
 	if err != nil || rec == nil {
+		s.mu.Unlock()
 		return err
 	}
 	rec.Meta.Name = name
-	return s.write(rec)
+	err = s.write(rec)
+	meta := rec.Meta
+	s.mu.Unlock()
+	if err == nil {
+		s.fireSaved(meta)
+	}
+	return err
 }
 
 // PruneAgent caps how many runs one agent keeps: it deletes all but the keepN most-recently-updated
@@ -372,15 +610,24 @@ func (s *Store) PruneAgent(agent string, keepN int) (int, error) {
 	return deleted, nil
 }
 
-// Delete removes a chat's file. A missing chat is not an error.
+// Delete removes a chat's file and then tells OnDelete which images and recordings it carried. A missing chat is not
+// an error.
 func (s *Store) Delete(id string) error {
 	if !ValidID(id) {
 		return ErrInvalidID
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	// Read before removing, to know its attachments; a record that cannot be read is removed all the
+	// same and its attachments are left for a later sweep.
+	rec, _ := s.read(id)
 	if err := os.Remove(s.path(id)); err != nil && !os.IsNotExist(err) {
+		s.mu.Unlock()
 		return err
+	}
+	fn := s.onDelete
+	s.mu.Unlock()
+	if refs := attachmentRefs(rec); len(refs) > 0 && fn != nil {
+		fn(refs)
 	}
 	return nil
 }
@@ -410,22 +657,18 @@ func (s *Store) write(rec *record) error {
 	if err != nil {
 		return err
 	}
-	tmp := s.path(rec.Meta.ID) + tmpSuffix
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path(rec.Meta.ID))
+	return fsutil.WriteFileAtomic(s.path(rec.Meta.ID), data, 0o600)
 }
 
 // previewFrom is the last user/assistant message's first line, trimmed to previewLimit — the
 // "what happened last" hint for the chat list (like Apple Mail), far more telling than a turn count.
 func previewFrom(msgs []agentkit.Message) string {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		m := msgs[i]
+	for _, m := range slices.Backward(msgs) {
+
 		if m.Role != agentkit.RoleUser && m.Role != agentkit.RoleAssistant {
 			continue
 		}
-		line := strings.TrimSpace(strings.SplitN(m.Content, "\n", 2)[0])
+		line := strings.TrimSpace(strings.SplitN(heading(m), "\n", 2)[0])
 		if line == "" {
 			continue
 		}
@@ -437,13 +680,17 @@ func previewFrom(msgs []agentkit.Message) string {
 	return ""
 }
 
+// heading is m as a list names and previews it: its words, or the label its context stands as when it
+// carries no words (an agent run's start, a wake).
+func heading(m agentkit.Message) string { return cmp.Or(m.Said(), m.ContextLabel) }
+
 // nameFrom derives a chat name from its first user message: the first line, trimmed to nameLimit.
 func nameFrom(msgs []agentkit.Message) string {
 	for _, m := range msgs {
 		if m.Role != agentkit.RoleUser {
 			continue
 		}
-		line := strings.TrimSpace(strings.SplitN(m.Content, "\n", 2)[0])
+		line := strings.TrimSpace(strings.SplitN(heading(m), "\n", 2)[0])
 		if r := []rune(line); len(r) > nameLimit {
 			line = strings.TrimSpace(string(r[:nameLimit])) + "…"
 		}

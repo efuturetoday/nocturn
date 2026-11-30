@@ -13,7 +13,7 @@ import (
 func pctEncodeAllUpper(s string) string {
 	var b strings.Builder
 	for i := range len(s) {
-		b.WriteString(fmt.Sprintf("%%%02X", s[i]))
+		fmt.Fprintf(&b, "%%%02X", s[i])
 	}
 	return b.String()
 }

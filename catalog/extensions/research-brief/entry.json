@@ -5,5 +5,9 @@
     "research",
     "work"
   ],
+  "category": "reading",
+  "publisher": "nocturn",
+  "pitch": "Sourced answers from your own knowledge base, gaps named.",
+  "example": "What do my notes say about heat pumps?",
   "serial": 1
 }

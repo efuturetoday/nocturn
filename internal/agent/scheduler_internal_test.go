@@ -299,3 +299,23 @@ func TestScheduler_FireDue_GraceWindowAndReArm(t *testing.T) {
 		t.Errorf("due[\"future\"] = %v, want it untouched at %v", due["future"].Format(time.RFC3339), want.Format(time.RFC3339))
 	}
 }
+
+// Day-of-week 7 is Sunday, as in standard cron and as the app's cron words write it: alone, in a
+// range ending the week and in a list. 8 stays out of bounds.
+func TestNextRun_DayOfWeekSevenIsSunday(t *testing.T) {
+	t.Parallel()
+
+	sat := time.Date(2026, 1, 3, 12, 0, 0, 0, time.UTC) // the day before sun
+	for _, spec := range []string{"0 0 * * 7", "0 0 * * 5-7", "0 0 * * 1,7", "0 0 * * 6-7"} {
+		got, ok := NextRun(spec, sat)
+		if !ok || !got.Equal(sun) {
+			t.Errorf("NextRun(%q) = (%v, %v), want %v", spec, got.Format(time.RFC3339), ok, sun.Format(time.RFC3339))
+		}
+	}
+	if got, ok := NextRun("0 0 * * 7", sun); !ok || got.Weekday() != time.Sunday {
+		t.Errorf("after one Sunday, the next 7 is %v (%v)", got.Format(time.RFC3339), ok)
+	}
+	if _, ok := NextRun("0 0 * * 8", sat); ok {
+		t.Error("day-of-week 8 was accepted")
+	}
+}

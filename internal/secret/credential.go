@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 )
@@ -12,6 +13,23 @@ import (
 // ErrNotFound is returned when a credential is referenced but not in the store,
 // so a caller can branch on it (e.g. to prompt the user to set it up).
 var ErrNotFound = errors.New("secret not found")
+
+// CredentialError is a bound credential that could not ride a request: it has no value
+// (errors.Is(err, ErrNotFound): nothing stored, or for an OAuth credential nobody has signed
+// in yet), the permission tree refused it, or its resolver failed (a refresh the authorization
+// server turned down). The request was not sent. It names the secret, so a caller can tell its
+// own credential's failure from another's without reading the message.
+type CredentialError struct {
+	Secret string
+	Host   string
+	Err    error
+}
+
+func (e *CredentialError) Error() string {
+	return fmt.Sprintf("credential %q for %s: %v", e.Secret, e.Host, e.Err)
+}
+
+func (e *CredentialError) Unwrap() error { return e.Err }
 
 // This file is the credential concern: binding a stored secret to a destination
 // host and injecting it, host-side, into outgoing requests bound for that host.
@@ -21,8 +39,9 @@ var ErrNotFound = errors.New("secret not found")
 // credential package once this grows); the store stays a plain byte store.
 
 // Binding declares that a stored secret rides along on a request: which secret
-// (by name), to which destination Host, into which Header (with an optional
-// Prefix like "Bearer ").
+// (by name), to which destination Host, and where in the request: into a Header
+// (with an optional Prefix like "Bearer "), or into the URL's Query parameter of
+// that name, for an API that takes its key only there. Exactly one of the two.
 //
 // Host is the sole scoping dimension — a request credential is inherently a
 // network credential, so a separate "kind" would be redundant; the host IS the
@@ -31,14 +50,15 @@ var ErrNotFound = errors.New("secret not found")
 // (via WithOwner) is the second boundary, so one plugin never rides another's
 // token even at a shared host.
 //
-// Placement is Header-only today. Query/path/body targets are a planned
-// extension; the placement is isolated in applyTo so Header+Prefix can later
-// become a Target sum type without disturbing Binding or its callers.
+// The placement is isolated in applyTo. A query credential is Set on the URL: it
+// replaces whatever value the caller put under that name, so a guest may send a
+// public demo key and a stored key overrides it on the way out.
 type Binding struct {
 	Secret string
 	Host   string
 	Header string
 	Prefix string
+	Query  string // a query parameter's name; "" for a header credential
 
 	// Ambient makes a binding ride ANY caller's request to its host, including the model's own
 	// http_read, while still belonging to the owner it was registered under.
@@ -54,7 +74,8 @@ type Binding struct {
 }
 
 // Request is an outgoing HTTP request the host performs on the guest's behalf.
-// The guest builds it WITHOUT credentials; the host injects them at the border.
+// The guest builds it WITHOUT credentials; the host injects them at the border,
+// into Headers, or a query credential into URL, which the sender must then use.
 type Request struct {
 	Method  string
 	URL     string
@@ -76,6 +97,8 @@ type storeResolver struct {
 	store *Store
 	name  string
 }
+
+var _ Resolver = storeResolver{}
 
 func (s storeResolver) Value(context.Context) ([]byte, error) {
 	v, ok := s.store.value(s.name)
@@ -105,7 +128,48 @@ type Injector struct {
 	store     *Store
 	resolvers map[string]Resolver // secret name -> source; seeded from the store
 	bindings  []ownedBinding
+	permit    Permit       // asked before an owned binding rides; nil = every binding rides
 	log       *slog.Logger // traces injection + fail-closed branches; nil = silent (never logs a value)
+}
+
+// Permit decides whether a binding its owner registered may ride a request to host: the permission
+// tree's cell for the owner's own column on the credential's secret node. An error refuses it, and
+// the request with it.
+type Permit func(ctx context.Context, owner string, b Binding, host string) error
+
+// SetPermit installs the check every owned binding passes before it is injected. Bindings without an
+// owner (app defaults handed to NewInjector) are not asked: nothing declared them.
+func (in *Injector) SetPermit(p Permit) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.permit = p
+}
+
+// Value resolves a bound secret's current value through its resolver, host-side: a refreshing OAuth
+// source refreshes, a static one reads the store. It is how a secret node that stands for an
+// extension's credential is used by a call that names it, without reading around the resolver (for
+// an OAuth credential the store holds the whole serialized token). ErrNotFound when nothing binds it.
+func (in *Injector) Value(ctx context.Context, name string) ([]byte, error) {
+	if in == nil {
+		return nil, fmt.Errorf("secret %q: %w", name, ErrNotFound)
+	}
+	in.mu.Lock()
+	src, ok := in.resolvers[name]
+	in.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("secret %q: %w", name, ErrNotFound)
+	}
+	return src.Value(ctx)
+}
+
+// ResetResolver puts a secret back on the static store read, undoing SetResolver: what a credential
+// that pointed at a source and no longer does falls back to.
+func (in *Injector) ResetResolver(name string) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if _, ok := in.resolvers[name]; ok {
+		in.resolvers[name] = storeResolver{store: in.store, name: name}
+	}
 }
 
 // SetLogger attaches a logger for injection tracing: a successful injection (Debug) and the two
@@ -205,7 +269,8 @@ func (in *Injector) SetResolver(name string, src Resolver) {
 // Resolver (a static store read, or a refreshing OAuth token). A missing source or
 // any Resolver error is fail-closed: no half-authenticated request leaves. It
 // returns the names of the injected secrets, so a later leak scan can redact them
-// if they echo back. A nil Injector injects nothing.
+// if they echo back; a failure is a *CredentialError naming the secret. A nil
+// Injector injects nothing.
 func (in *Injector) InjectMatching(ctx context.Context, req *Request, host string) ([]string, error) {
 	if in == nil {
 		return nil, nil
@@ -214,12 +279,14 @@ func (in *Injector) InjectMatching(ctx context.Context, req *Request, host strin
 	// Snapshot the matching (binding, source) pairs under the lock; resolve the
 	// values OUTSIDE it — Resolver.Value may refresh (I/O) and must not hold the lock.
 	type match struct {
-		b   Binding
-		src Resolver
+		owner string
+		b     Binding
+		src   Resolver
 	}
 	var matches []match
 	in.mu.Lock()
 	lg := in.log // snapshot under the lock; used unlocked below
+	permit := in.permit
 	if lg == nil {
 		lg = slog.New(slog.DiscardHandler) // a directly-constructed Injector may not have set one
 	}
@@ -230,35 +297,72 @@ func (in *Injector) InjectMatching(ctx context.Context, req *Request, host strin
 		src, ok := in.resolvers[ob.Secret]
 		if !ok { // a binding with no registered source is fail-closed
 			in.mu.Unlock()
-			lg.Warn("credential unavailable — request goes out unauthenticated", "secret", ob.Secret, "host", host)
-			return nil, fmt.Errorf("credential %q for %s: %w", ob.Secret, host, ErrNotFound)
+			lg.Warn("credential unavailable — request aborted", "secret", ob.Secret, "host", host)
+			return nil, &CredentialError{Secret: ob.Secret, Host: host, Err: ErrNotFound}
 		}
-		matches = append(matches, match{b: ob.Binding, src: src})
+		matches = append(matches, match{owner: ob.owner, b: ob.Binding, src: src})
 	}
 	in.mu.Unlock()
 
 	var injected []string
 	for _, m := range matches {
+		if permit != nil && m.owner != "" {
+			if err := permit(ctx, m.owner, m.b, host); err != nil {
+				lg.Warn("credential refused by the permission tree — request aborted", "secret", m.b.Secret, "host", host, "err", err)
+				return nil, &CredentialError{Secret: m.b.Secret, Host: host, Err: err}
+			}
+		}
 		value, err := m.src.Value(ctx)
 		if err != nil { // any source error aborts: no half-authenticated request
 			lg.Warn("credential resolver failed — request aborted", "secret", m.b.Secret, "host", host, "err", err)
-			return nil, fmt.Errorf("credential %q for %s: %w", m.b.Secret, host, err)
+			return nil, &CredentialError{Secret: m.b.Secret, Host: host, Err: err}
 		}
-		applyTo(req, m.b, value)
+		if err := applyTo(req, m.b, value); err != nil {
+			lg.Warn("credential could not be placed — request aborted", "secret", m.b.Secret, "host", host, "err", err)
+			return nil, &CredentialError{Secret: m.b.Secret, Host: host, Err: err}
+		}
 		injected = append(injected, m.b.Secret)
 		lg.Debug("credential injected", "secret", m.b.Secret, "host", host)
 	}
 	return injected, nil
 }
 
-// applyTo places the secret value into req per the binding. This is the single
-// placement point: today a header stamp; when query/path/body targets arrive it
-// becomes a switch over a Target, leaving Binding's callers untouched.
-func applyTo(req *Request, b Binding, value []byte) {
+// applyTo places the secret value into req per the binding: the single placement
+// point, a header stamp or a query parameter. A URL that cannot be parsed cannot
+// carry a query credential, and the request is not sent.
+func applyTo(req *Request, b Binding, value []byte) error {
+	if b.Query != "" {
+		u, err := url.Parse(req.URL)
+		if err != nil {
+			return errors.New("the request's URL cannot be read to put a query credential in")
+		}
+		u.RawQuery = setQuery(u.RawQuery, b.Query, string(value))
+		req.URL = u.String()
+		return nil
+	}
 	if req.Headers == nil {
 		req.Headers = make(map[string]string)
 	}
 	req.Headers[b.Header] = b.Prefix + string(value)
+	return nil
+}
+
+// setQuery sets one parameter of a raw query, keeping every other pair as the caller wrote it (order
+// and encoding included) and dropping each pair already under that name.
+func setQuery(raw, name, value string) string {
+	var kept []string
+	for pair := range strings.SplitSeq(raw, "&") {
+		if pair == "" {
+			continue
+		}
+		key, _, _ := strings.Cut(pair, "=")
+		if k, err := url.QueryUnescape(key); err == nil && k == name {
+			continue
+		}
+		kept = append(kept, pair)
+	}
+	kept = append(kept, url.QueryEscape(name)+"="+url.QueryEscape(value))
+	return strings.Join(kept, "&")
 }
 
 // ownerKey carries the identity of the plugin whose sandbox issued the current
@@ -272,6 +376,13 @@ type ownerKey struct{}
 // calls, or a script's — see only the unowned defaults.
 func WithOwner(ctx context.Context, owner string) context.Context {
 	return context.WithValue(ctx, ownerKey{}, owner)
+}
+
+// OwnerOf is the owner WithOwner put on ctx, if any: the extension whose own code (a plugin's guest,
+// an MCP server's connection) a request comes from.
+func OwnerOf(ctx context.Context) (string, bool) {
+	o := ownerFrom(ctx)
+	return o, o != ""
 }
 
 func ownerFrom(ctx context.Context) string {

@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -301,30 +302,60 @@ func TestStore_StoredVectorsAreUnitLength(t *testing.T) {
 	}
 }
 
-// A provider that fails partway must not leave a half-built index behind claiming to be current:
-// the next run would treat the files it did reach as unchanged and never come back for the rest.
-func TestStore_EmbeddingFailureLeavesNoPartialIndex(t *testing.T) {
+// One file that cannot be indexed does not stop the run: it is named in the report with why, the rest
+// of the corpus is indexed and kept, and the failed file is not marked done, so a later run comes
+// back for it.
+func TestStore_AFailingFileIsReportedAndTheRunGoesOn(t *testing.T) {
 	emb := &fakeEmbedder{model: "m", dims: 8, failOn: "poison"}
 	s, corpus := storeFixture(t, emb)
 	write(t, corpus, "a.md", "# A\n\nfine text\n")
 	write(t, corpus, "b-poison.md", "# B\n\nthis passage contains poison\n")
+	write(t, corpus, "c.md", "# C\n\nmore fine text\n")
 
-	if _, err := s.Index(t.Context()); err == nil {
-		t.Fatal("a failing provider was reported as a successful run")
-	}
-	if _, err := os.Stat(s.IndexPath()); !os.IsNotExist(err) {
-		t.Errorf("an index was written despite the run failing (stat err = %v)", err)
-	}
-
-	// With the provider healthy again, the whole corpus is indexed — nothing was silently marked done.
-	emb.setFailOn("")
 	rep, err := s.Index(t.Context())
+	if err != nil {
+		t.Fatalf("one failing file failed the run: %v", err)
+	}
+	if rep.Indexed != 2 || len(rep.Failed) != 1 || rep.Failed[0].Path != "b-poison.md" || rep.Failed[0].Reason == "" {
+		t.Fatalf("report = %+v, want a.md and c.md indexed and b-poison.md failed with a reason", rep)
+	}
+	if paths, _ := s.Paths(); !slices.Equal(paths, []string{"a.md", "c.md"}) {
+		t.Errorf("paths = %v", paths)
+	}
+
+	// With the provider healthy again, the failed file is indexed — it was never marked done.
+	emb.setFailOn("")
+	rep, err = s.Index(t.Context())
 	if err != nil {
 		t.Fatalf("Index after recovery: %v", err)
 	}
-	if rep.Indexed != 2 {
-		t.Errorf("report = %+v, want both files indexed after the earlier failure", rep)
+	if rep.Indexed != 1 || rep.Unchanged != 2 || len(rep.Failed) != 0 {
+		t.Errorf("report = %+v, want the failed file indexed after the earlier failure", rep)
 	}
+}
+
+// A reader that cannot make sense of a file fails that file, not the run.
+func TestStore_AFileItsReaderRefusesIsReported(t *testing.T) {
+	s, corpus := storeFixture(t, &fakeEmbedder{model: "m", dims: 8})
+	s.SetReaders(MarkdownReader{}, refusingReader{})
+	write(t, corpus, "a.md", "# A\n\nfine text\n")
+	write(t, corpus, "broken.bad", "not what it claims")
+
+	rep, err := s.Index(t.Context())
+	if err != nil {
+		t.Fatalf("a file its reader refused failed the run: %v", err)
+	}
+	if rep.Indexed != 1 || len(rep.Failed) != 1 || rep.Failed[0].Path != "broken.bad" {
+		t.Fatalf("report = %+v", rep)
+	}
+}
+
+// refusingReader takes .bad files and can read none of them.
+type refusingReader struct{}
+
+func (refusingReader) Handles(ext string) bool { return ext == ".bad" }
+func (refusingReader) Sections([]byte) ([]Section, error) {
+	return nil, errors.New("not a document")
 }
 
 // The point of the timestamp hint: a reconcile over an unchanged corpus opens nothing and writes

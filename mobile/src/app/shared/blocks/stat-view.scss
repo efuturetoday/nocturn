@@ -1,0 +1,59 @@
+:host {
+  display: block;
+}
+/* A glance and its glyph: the words take the line, the glyph stands at its end, at the figure's top. */
+.glance {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--n-space-3);
+}
+.text {
+  flex: 1;
+  min-width: 0;
+}
+app-glyph {
+  margin-top: 2px;
+}
+.label {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--n-space-1);
+  margin-top: var(--n-space-1);
+}
+.figure {
+  font: var(--n-type-big);
+  font-family: var(--n-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--n-text);
+}
+.value.compact .figure {
+  font: var(--n-type-title);
+  font-family: var(--n-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.unit,
+.at {
+  font: var(--n-type-id);
+  color: var(--n-text-muted);
+}
+.trend {
+  margin-left: var(--n-space-1);
+  font: var(--n-type-log);
+  font-variant-numeric: tabular-nums;
+  color: var(--n-text-muted);
+}
+.caption {
+  margin-top: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}

@@ -1,0 +1,192 @@
+<n-page-header heading="Components" sub="dev · shared/ui" back="/app/chat">
+  <button n-key tone="bare" end aria-label="Search"><svg lucideSearch [size]="20" /></button>
+</n-page-header>
+
+<ion-content>
+  <n-page-body>
+    <n-section-head label="Appearance" />
+    <n-select
+      [options]="appearances"
+      [value]="theme.appearance()"
+      (valueChange)="setAppearance($event)"
+      label="Appearance"
+    />
+
+    <n-section-head label="Strip" count="5 kinds" />
+  </n-page-body>
+  <n-strip kind="info" label="Sample data">Nothing leaves this phone. <b>Connect a server</b> to use your own.</n-strip>
+  <n-strip
+    kind="grant"
+    label="Allowed in this chat"
+    end="Until 16:40"
+    ident="portainer / deploy_stack"
+    [remaining]="0.58"
+  />
+  <n-strip kind="pairing" label="Pairing request"><b>iPad wants to pair.</b> Show it this code: 204 815</n-strip>
+  <n-strip kind="offline" label="Offline · retrying in 4 s"
+    ><b>No connection to homelab.</b> You can read; sending waits.</n-strip
+  >
+  <n-strip kind="error" label="Failed">The catalog address did not answer.</n-strip>
+
+  <n-page-body>
+    <n-section-head label="Tabs" />
+  </n-page-body>
+  <n-tabs [items]="tabs" [(value)]="tab" label="Inbox" />
+  <n-tabs [items]="holders" [(value)]="holder" label="Holder" />
+
+  <n-page-body>
+    <n-section-head label="Pager" count="drag the rows" />
+  </n-page-body>
+  <div class="pager-demo">
+    <n-tabs [items]="holders" [(value)]="paged" [pager]="pager" label="Paged holder" />
+    <ion-content [scrollY]="false">
+      <n-pager #pager [items]="holders" [(value)]="paged">
+        <ng-template nPane let-h>
+          <n-page-body>
+            @for (n of paneRows(h); track n) {
+              <n-row mono [name]="h + ' · row ' + n" sub="its own scroll position" interactive />
+            }
+          </n-page-body>
+        </ng-template>
+      </n-pager>
+    </ion-content>
+  </div>
+
+  <n-page-body>
+    <n-section-head label="Rows" link="All runs" />
+    <n-row kind="appr" name="1 approval waiting" sub="backup wants to write to nas.home.example">
+      <button n-button kind="amber" small>Review</button>
+    </n-row>
+    <n-row kind="run" name="morning-briefing finished" sub="Three items, nothing needing you · 07:02">
+      <n-led-cell state="allow" word="OK" />
+    </n-row>
+    <n-row kind="mcp" name="portainer" mono sub="12 tools · connected"><n-led-cell state="allow" word="On" /></n-row>
+    <n-row kind="mcp" name="linear" mono sub="Sign in to use it"
+      ><button n-button kind="amber" small>Sign in</button></n-row
+    >
+    <n-row kind="skill" name="standup" mono sub="Skill"><n-led-cell state="off" word="Off" hollow /></n-row>
+    <n-row action name="Add an MCP server by address" interactive />
+    <n-row name="Devices" sub="4 paired · this iPhone" interactive><span>4</span></n-row>
+    <n-row name="Voice" sub="Voice, language, wake" interactive><span>en · alloy</span></n-row>
+
+    <n-section-head label="Tree" count="Chat" />
+    <n-row name="http_read" mono sub="default"><n-led-cell state="ask" word="Ask" variant="default" /></n-row>
+    <n-row name="github.com" mono tree="mid" sub="chat “Install Immich” · ends 16:40">
+      <n-led-cell state="allow" word="Allow" variant="timed" detail="1h 08" />
+    </n-row>
+    <n-row name="*.home.example" mono tree="mid"><n-led-cell state="allow" word="Allow" /></n-row>
+    <n-row name="Any host" mono tree="last" sub="blank cheque"><n-led-cell state="off" word="Off" /></n-row>
+    <n-row name="http_write" mono sub="always asks"><n-led-cell state="ask" word="Ask" variant="locked" /></n-row>
+
+    <n-section-head label="State cells" />
+    <div class="cells">
+      <n-led-cell state="allow" word="Allow" />
+      <n-led-cell state="ask" word="Ask" variant="default" />
+      <n-led-cell state="allow" word="Allow" variant="timed" detail="2h" />
+      <n-led-cell state="ask" word="Ask" variant="locked" />
+      <n-led-cell state="allow" word="Done" />
+      <n-led-cell state="ask" word="Waiting" />
+      <n-led-cell state="off" word="Idle" hollow />
+      <n-led-cell state="danger" word="Failed" />
+    </div>
+    <div class="leds">
+      <n-led state="allow" /><n-led state="ask" /><n-led state="off" /><n-led state="danger" /><n-led state="text" />
+      <n-led state="faint" hollow /><n-led state="text" blink />
+    </div>
+
+    <n-section-head label="Log lines" />
+    <n-log-line key="OK" text="read immich.app, github.com · listed 6 stacks" duration="4.2s" />
+    <n-log-line key="Wait" text="waiting for you: opnsense / unbound_add" wait />
+    <n-log-line key="07:02" text="morning-briefing Three things today: the standup moved…" />
+
+    <n-section-head label="Who may read from *.home.example" />
+    <n-row name="Chat" sub="Set by your answer in “Install Immich”" wrap>
+      <n-switch3 [(value)]="chat" label="Chat" />
+    </n-row>
+    <n-row name="backup" mono sub="Agent · set by you"><n-switch3 [(value)]="agent" label="backup" /></n-row>
+    <n-row name="claude-desktop" mono sub="Remote · nothing by default">
+      <n-switch3 [(value)]="remote" [unavailable]="noAllow" label="claude-desktop" />
+    </n-row>
+    <n-row name="Always ask" sub="No answer can remember an allow here">
+      <n-toggle [(checked)]="alwaysAsk" label="Always ask" />
+    </n-row>
+    <n-row name="github.com · chat “Install Immich”" mono sub="Ends 16:40 · 1 h 08 left">
+      <button n-button small>End now</button>
+      <n-track below [value]="0.58" />
+    </n-row>
+
+    <n-section-head label="Selectors" />
+    <n-select [options]="hosts" [(value)]="host" lower label="Hosts" />
+    <div class="gap"></div>
+    <n-select [options]="filters" [(value)]="filter" size="sm" label="Kind" />
+    <div class="gap"></div>
+    <n-select [options]="rememberOptions" [(value)]="remember" label="Remember" />
+
+    <n-section-head label="Option list" />
+    <n-options [options]="models" [(value)]="model" label="Model for this chat" />
+    <n-row name="Use for new chats too"><n-toggle [(checked)]="forNew" label="Use for new chats too" /></n-row>
+
+    <n-section-head label="Buttons" />
+    <div class="stack">
+      <button n-button kind="primary" block>Grant these</button>
+      <button n-button block>Enter address</button>
+      <button n-button kind="destructive" block>Disconnect from homelab</button>
+      <div class="inline">
+        <button n-button kind="amber" small>Review</button>
+        <button n-button small>Connect</button>
+        <button n-button small disabled>Ask</button>
+      </div>
+    </div>
+
+    <n-section-head label="Hold to allow" [count]="allowed() + ' allowed'" />
+    <n-answer class="answer" (allow)="allowed.set(allowed() + 1)" />
+
+    <n-section-head label="Keys" />
+    <div class="inline">
+      <button n-key aria-label="Attach"><n-plus /></button>
+      <button n-key>Standard · medium ▾</button>
+      <span class="spacer"></span>
+      <button n-key aria-label="Dictate"><svg lucideMic [size]="20" /></button>
+      <button n-key tone="inverted" aria-label="Voice"><svg lucideAudioLines [size]="20" /></button>
+    </div>
+
+    <n-section-head label="Rich text" count="Markdown" />
+    <n-rich-text label="Body" [(value)]="rich" />
+
+    <n-section-head label="Notes" />
+    <div class="stack">
+      <n-note>No code on screen? Run <b>nocturn pair</b> on that machine. A code lasts five minutes.</n-note>
+      <n-note tone="ask"
+        >An agent starts with nothing. It runs unattended: <b>Ask</b> reaches you on this phone.</n-note
+      >
+    </div>
+
+    <n-section-head label="Loading" />
+    <n-state kind="loading" />
+    <n-section-head label="Empty" />
+    <n-state kind="empty" title="No reminders" text="Ask in a chat: “remind me on Thursday at nine”." />
+    <n-section-head label="Error" />
+    <n-state
+      kind="error"
+      title="Could not load the catalog."
+      text="The server answered, the catalog address did not."
+    />
+
+    <n-section-head label="Meter" />
+    <n-meter [level]="level()" readout="−18 dB" />
+
+    <n-section-head label="Sheet" />
+  </n-page-body>
+
+  <div class="sheet-frame">
+    <n-sheet label="Chat · Install Immich" heading="Add a DNS entry on fw.home.example?" dismissLabel="Later">
+      <n-fact label="Tool">opnsense / unbound_add</n-fact>
+      <n-fact label="Target">fw.home.example</n-fact>
+      <n-fact label="Secret" note="Sent only to fw.home.example. The assistant never sees it.">opnsense-api</n-fact>
+      <n-fact label="Request">photos.home.example → 192.168.1.42</n-fact>
+      <n-section-head label="Remember" />
+      <n-select [options]="rememberOptions" [(value)]="remember" label="Remember" />
+      <n-answer class="sheet-answer" (allow)="allowed.set(allowed() + 1)" />
+    </n-sheet>
+  </div>
+</ion-content>

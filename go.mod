@@ -32,6 +32,7 @@ require (
 	github.com/emersion/go-message v0.18.2
 	github.com/grindlemire/go-tui v0.19.0
 	github.com/lmittmann/tint v1.2.0
+	github.com/yuin/goldmark v1.8.7
 )
 
 replace (
@@ -39,7 +40,6 @@ replace (
 	github.com/efuturetoday/nocturn/agentkit/gate => ./agentkit/gate
 	github.com/efuturetoday/nocturn/agentkit/openai => ./agentkit/openai
 	github.com/efuturetoday/nocturn/agentkit/runtime => ./agentkit/runtime
-	github.com/efuturetoday/nocturn/agentkit/tools => ./agentkit/tools
 )
 
 replace github.com/efuturetoday/nocturn/agentkit/gemini => ./agentkit/gemini

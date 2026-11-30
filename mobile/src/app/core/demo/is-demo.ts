@@ -7,8 +7,8 @@
  * which the REAL reducers render. Nothing about it is a parallel UI, so it cannot show something
  * the app itself could not.
  *
- * It is reached through the host name alone: the existing "Enter server manually" dialog builds
- * `ws://demo:8765/ws` from `demo`, and everything downstream — remembering the host, the
+ * It is reached through the host name alone: "Look around with sample data" (or "Enter address" with
+ * the host `demo`) builds `ws://demo:8765/ws`, and everything downstream — remembering the host, the
  * connection guard re-dialling it on a cold start — works unchanged. Nothing else marks the mode,
  * so there is no flag to leave set by accident.
  */

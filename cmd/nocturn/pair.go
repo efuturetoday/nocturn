@@ -94,8 +94,8 @@ func cmdPair(addr string, open bool) int {
 	return 0
 }
 
-// httpBase turns a listen address into the daemon's HTTP origin, accepting the same shorthand as
-// wsURL — ":8080", "host:8080", or a full URL.
+// httpBase turns a listen address into the daemon's HTTP origin, accepting ":8080", "host:8080", or
+// a full URL (http, https, ws or wss).
 func httpBase(addr string) string {
 	switch {
 	case strings.HasPrefix(addr, "http://"), strings.HasPrefix(addr, "https://"):

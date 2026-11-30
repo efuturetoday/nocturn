@@ -3,6 +3,7 @@ package agentkit_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -242,6 +243,135 @@ func TestToolSet_Call_ToolErrorPropagatedOnToolEnd(t *testing.T) {
 	}
 }
 
+// A CallGuard on ctx is asked before the tool runs; its refusal is the call's error and the tool does
+// not run. The refusal still shows as a ToolEnd, so a client sees the call that was refused.
+func TestToolSet_Call_CallGuardRefuses(t *testing.T) {
+	var ran bool
+	set := newSet(t, newTool(t, "act", func(context.Context, string) (string, error) {
+		ran = true
+		return "done", nil
+	}))
+	refused := errors.New("refused")
+	var asked string
+	cs := &captureSink{}
+	ctx := agentkit.WithSink(context.Background(), cs.fn())
+	ctx = agentkit.WithCallGuard(ctx, func(_ context.Context, name string) error {
+		asked = name
+		return refused
+	})
+	if _, err := set.Call(ctx, "act", "{}"); !errors.Is(err, refused) {
+		t.Fatalf("Call err = %v, want the guard's refusal", err)
+	}
+	if ran || asked != "act" {
+		t.Fatalf("ran = %v, asked = %q; want not run, asked about act", ran, asked)
+	}
+	if ends := toolEndEvents(cs.all()); len(ends) != 1 || !errors.Is(ends[0].Err, refused) {
+		t.Fatalf("ToolEnd = %+v, want the refusal", ends)
+	}
+}
+
+// The guard rides the ctx, so a nested call (a tool calling the set again, as code_run does) meets it
+// too; a nil guard removes it.
+func TestToolSet_Call_CallGuardRidesTheCtx(t *testing.T) {
+	var inner agentkit.ToolSet
+	var names []string
+	outer := newTool(t, "outer", func(ctx context.Context, _ string) (string, error) {
+		return inner.Call(ctx, "leaf", "{}")
+	})
+	leaf := newTool(t, "leaf", func(context.Context, string) (string, error) { return "leaf", nil })
+	inner = newSet(t, leaf)
+	set := newSet(t, outer)
+	ctx := agentkit.WithCallGuard(context.Background(), func(_ context.Context, name string) error {
+		names = append(names, name)
+		return nil
+	})
+	if out, err := set.Call(ctx, "outer", "{}"); err != nil || out != "leaf" {
+		t.Fatalf("Call = %q, %v", out, err)
+	}
+	if strings.Join(names, ",") != "outer,leaf" {
+		t.Fatalf("guard asked about %v, want outer then leaf", names)
+	}
+	names = nil
+	if _, err := set.Call(agentkit.WithCallGuard(ctx, nil), "outer", "{}"); err != nil || len(names) != 0 {
+		t.Fatalf("a nil guard still asked: %v, %v", names, err)
+	}
+}
+
+// A ResultFilter on ctx rewrites what the tool produced, for the caller and for ToolEnd alike.
+func TestToolSet_Call_ResultFilterRewrites(t *testing.T) {
+	set := newSet(t,
+		newTool(t, "say", func(context.Context, string) (string, error) { return "the secret is S3CR3T", nil }),
+		newTool(t, "fail", func(context.Context, string) (string, error) { return "", errors.New("echo S3CR3T") }),
+	)
+	cs := &captureSink{}
+	ctx := agentkit.WithSink(context.Background(), cs.fn())
+	ctx = agentkit.WithResultFilter(ctx, func(_ context.Context, _ string, out string, err error) (string, error) {
+		out = strings.ReplaceAll(out, "S3CR3T", "[REDACTED]")
+		if err != nil {
+			err = errors.New(strings.ReplaceAll(err.Error(), "S3CR3T", "[REDACTED]"))
+		}
+		return out, err
+	})
+
+	out, err := set.Call(ctx, "say", "{}")
+	if err != nil || out != "the secret is [REDACTED]" {
+		t.Fatalf("Call = %q, %v", out, err)
+	}
+	if _, err := set.Call(ctx, "fail", "{}"); err == nil || strings.Contains(err.Error(), "S3CR3T") {
+		t.Fatalf("error = %v, want it filtered", err)
+	}
+	for _, e := range toolEndEvents(cs.all()) {
+		if strings.Contains(e.Result, "S3CR3T") || (e.Err != nil && strings.Contains(e.Err.Error(), "S3CR3T")) {
+			t.Fatalf("ToolEnd carries the unfiltered result: %+v", e)
+		}
+	}
+}
+
+// A refused call never ran, so there is nothing to filter: the filter is not asked.
+func TestToolSet_Call_ResultFilterSkippedWhenRefused(t *testing.T) {
+	set := newSet(t, echoTool(t, "echo", "R"))
+	var filtered bool
+	ctx := agentkit.WithCallGuard(context.Background(), func(context.Context, string) error { return errors.New("no") })
+	ctx = agentkit.WithResultFilter(ctx, func(_ context.Context, _ string, out string, err error) (string, error) {
+		filtered = true
+		return out, err
+	})
+	if _, err := set.Call(ctx, "echo", "{}"); err == nil || filtered {
+		t.Fatalf("err = %v, filtered = %v; want refused and unfiltered", err, filtered)
+	}
+}
+
+func TestFilterResult_NoFilterIsIdentity(t *testing.T) {
+	boom := errors.New("boom")
+	if out, err := agentkit.FilterResult(context.Background(), "x", "out", boom); out != "out" || err != boom {
+		t.Fatalf("FilterResult = %q, %v", out, err)
+	}
+}
+
+// An unknown name is answered with the names that exist, so the model can correct itself; a large
+// set is cut off with a count, and an empty one says so.
+func TestToolSet_Call_UnknownToolListsTheAvailable(t *testing.T) {
+	set := newSet(t, echoTool(t, "beta", "R"), echoTool(t, "alpha", "R"))
+	_, err := set.Call(context.Background(), "gamma", "{}")
+	if err == nil || !strings.Contains(err.Error(), "available: alpha, beta") {
+		t.Fatalf("err = %v, want the available tools, sorted", err)
+	}
+
+	var many []agentkit.Tool
+	for i := range 45 {
+		many = append(many, echoTool(t, fmt.Sprintf("tool_%02d", i), "R"))
+	}
+	_, err = newSet(t, many...).Call(context.Background(), "nope", "{}")
+	if err == nil || !strings.Contains(err.Error(), "tool_39") || strings.Contains(err.Error(), "tool_40") || !strings.Contains(err.Error(), "and 5 more") {
+		t.Fatalf("err = %v, want 40 names and a count of the rest", err)
+	}
+
+	_, err = agentkit.ToolSet{}.Call(context.Background(), "x", "{}")
+	if err == nil || !strings.Contains(err.Error(), "no tools are available") {
+		t.Fatalf("err = %v, want the empty-set message", err)
+	}
+}
+
 // --- local helpers ---
 
 // badSpecTool is a Tool whose Spec is invalid — used to exercise NewToolSet's validation.
@@ -250,4 +380,90 @@ type badSpecTool struct{ name string }
 func (b badSpecTool) Spec() agentkit.ToolSpec { return agentkit.ToolSpec{Name: b.name} }
 func (b badSpecTool) Call(context.Context, string) (string, error) {
 	return "", nil
+}
+
+// A tool sees its own name on the ctx while it runs, and a tool it calls sees that one's.
+func TestToolSet_Call_CallingTool(t *testing.T) {
+	var inner, outer string
+	in, err := agentkit.NewTool("inner", "", func(ctx context.Context, _ string) (string, error) {
+		inner = agentkit.CallingTool(ctx)
+		return "", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inSet, err := agentkit.NewToolSet(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := agentkit.NewTool("outer", "", func(ctx context.Context, _ string) (string, error) {
+		outer = agentkit.CallingTool(ctx)
+		return inSet.Call(ctx, "inner", "{}")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := agentkit.NewToolSet(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := set.Call(context.Background(), "outer", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if outer != "outer" || inner != "inner" {
+		t.Fatalf("CallingTool: outer saw %q, inner %q", outer, inner)
+	}
+	if got := agentkit.CallingTool(context.Background()); got != "" {
+		t.Fatalf("CallingTool outside a call = %q, want empty", got)
+	}
+}
+
+// A tool sees the arguments of its own call on the ctx while it runs.
+func TestToolSet_Call_CallArgs(t *testing.T) {
+	var seen string
+	tool, err := agentkit.NewTool("t", "", func(ctx context.Context, _ string) (string, error) {
+		seen = agentkit.CallArgs(ctx)
+		return "", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := agentkit.NewToolSet(tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := set.Call(context.Background(), "t", `{"a":1}`); err != nil {
+		t.Fatal(err)
+	}
+	if seen != `{"a":1}` {
+		t.Fatalf("CallArgs = %q, want the call's arguments", seen)
+	}
+	if got := agentkit.CallArgs(context.Background()); got != "" {
+		t.Fatalf("CallArgs outside a call = %q, want empty", got)
+	}
+}
+
+// noted is a tool of a family that brings a note for the system prompt.
+type noted struct {
+	agentkit.Tool
+	note string
+}
+
+func (n noted) PromptNote() string { return n.note }
+
+// A family says its note once, a tool without one says nothing, and a set without the family has no
+// note: what the prompt says follows what is offered.
+func TestToolSet_PromptNotes_OncePerFamily(t *testing.T) {
+	set := newSet(t,
+		noted{echoTool(t, "show_b", "R"), "show through the tools"},
+		noted{echoTool(t, "show_a", "R"), "show through the tools"},
+		noted{echoTool(t, "mail", "R"), "mail is slow"},
+		echoTool(t, "echo", "R"),
+	)
+	if got := set.PromptNotes(); strings.Join(got, "|") != "mail is slow|show through the tools" {
+		t.Fatalf("PromptNotes = %q, want each family's note once, by tool name", got)
+	}
+	if got := set.Select(func(n string) bool { return n == "echo" }).PromptNotes(); got != nil {
+		t.Fatalf("PromptNotes of a set without the families = %q, want none", got)
+	}
 }

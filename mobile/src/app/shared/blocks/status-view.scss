@@ -1,0 +1,37 @@
+:host {
+  display: block;
+}
+/* A glance and its glyph: the words take the line, the glyph stands at its end, at the figure's top. */
+.glance {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--n-space-3);
+}
+.text {
+  flex: 1;
+  min-width: 0;
+}
+app-glyph {
+  margin-top: 2px;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+}
+.state {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--n-type-title);
+  color: var(--n-text);
+}
+.state.compact {
+  font: var(--n-type-head);
+}
+.detail {
+  margin-top: var(--n-space-1);
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}

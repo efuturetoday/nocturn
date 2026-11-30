@@ -38,46 +38,89 @@ type installed struct {
 // Owner is the credential-injection owner of this extension.
 func (i installed) owner() string { return extension.Owner(i.Name) }
 
-// payloadFiles is what makes a folder carry a payload: the file whose presence says so.
-var payloadFiles = map[extension.Payload]string{
-	extension.PayloadSkill:  "SKILL.md",
-	extension.PayloadPlugin: plugin.ManifestFile,
-	extension.PayloadMCP:    mcp.ConfigFile,
+// payload is one kind of thing an extension folder may carry: the file whose presence says it does,
+// and what it declares beside manifest.json. A new kind of payload is one entry in payloads; neither
+// discovery nor DeclOf names a kind.
+type payload struct {
+	kind extension.Payload
+	file string
+	// declare adds what this payload declares beside manifest.json; nil = it declares nothing there.
+	declare func(f folder, d extension.Decl) extension.Decl
 }
 
-// foldPayloads completes a folder's declaration with what its payloads declare beside manifest.json:
-// a plugin states its credentials in its own manifest, because there they are covered by the
-// signature over the artifact, and a server's bearer is derived from its URL rather than written
-// down — the URL IS the declaration.
+// folder is what a payload reads its declaration from: the extension's name, its directory, and the
+// servers the caller already read (a discovery pass reads mcp.json once and uses it three times).
+type folder struct {
+	name, dir string
+	server    func(name string) *mcp.Server // nil result: no server declared for this folder
+}
+
+// payloads are the kinds a folder may carry.
 //
-// ONE helper rather than a fold per caller. Three partial assemblies is how "what does this extension
-// declare" comes to have three answers, and the failure they produce is silent in both directions:
-// an assembler missing the MCP half binds no bearer while `secret set` still resolves its key, so a
-// token is seeded into a shard that nothing ever injects.
-//
-// srv is nil for a folder that carries no server. A plugin that will not load contributes nothing —
-// the plugin discovery pass reports it; here it is one payload's declaration missing, not a reason to
-// drop the rest of the folder's.
-func foldPayloads(d extension.Decl, dir string, srv *mcp.Server) extension.Decl {
-	if loaded, err := plugin.Load(dir); err == nil {
-		d.Config = append(d.Config, loaded.Manifest.Config...)
-		d.Credentials = append(d.Credentials, loaded.Manifest.Credentials...)
+// A plugin states its credentials in its own manifest, because there they are covered by the
+// signature over the artifact. A server's bearer is derived from its URL rather than written down:
+// the URL IS the declaration. A skill declares nothing beyond manifest.json.
+var payloads = []payload{
+	{kind: extension.PayloadSkill, file: "SKILL.md"},
+	{kind: extension.PayloadPlugin, file: plugin.ManifestFile, declare: func(f folder, d extension.Decl) extension.Decl {
+		// A plugin that will not load contributes nothing: the plugin pass reports it, and here it is
+		// one payload's declaration missing, not a reason to drop the rest of the folder's.
+		if loaded, err := plugin.Load(f.dir); err == nil {
+			d.Config = append(d.Config, loaded.Manifest.Config...)
+			// What its extension points declare a person supplies (its settings) are config entries of
+			// their type: one store, one validation, one `nocturn config` (Load has checked them).
+			declared, _ := loaded.Manifest.DeclaredConfig()
+			d.Config = append(d.Config, declared...)
+			d.Credentials = append(d.Credentials, loaded.Manifest.Credentials...)
+		}
+		return d
+	}},
+	{kind: extension.PayloadMCP, file: mcp.ConfigFile, declare: func(f folder, d extension.Decl) extension.Decl {
+		if srv := f.server(f.name); srv != nil {
+			d.Credentials = append(d.Credentials, srv.Decl().Credentials...)
+		}
+		return d
+	}},
+}
+
+// carried lists the payloads present in a folder.
+func carried(dir string) []payload {
+	var out []payload
+	for _, p := range payloads {
+		if _, err := os.Stat(filepath.Join(dir, p.file)); err == nil {
+			out = append(out, p)
+		}
 	}
-	if srv != nil {
-		d.Credentials = append(d.Credentials, srv.Decl().Credentials...)
+	return out
+}
+
+// foldPayloads completes a folder's declaration with what each payload it carries declares beside
+// manifest.json.
+//
+// ONE helper rather than a fold per caller. Several partial assemblies is how "what does this
+// extension declare" comes to have several answers, and the failure they produce is silent in both
+// directions: an assembler missing the MCP half binds no bearer while `secret set` still resolves its
+// key, so a token is seeded into a shard that nothing ever injects.
+func foldPayloads(d extension.Decl, f folder) extension.Decl {
+	for _, p := range carried(f.dir) {
+		if p.declare != nil {
+			d = p.declare(f, d)
+		}
 	}
 	return d
 }
 
-// serverNamed picks the declared server belonging to one folder, or nil. The FOLDER is the identity
-// here, as it is for the owner and the shard key — mcp.Read sets it the same way.
-func serverNamed(servers []mcp.Server, name string) *mcp.Server {
-	for i := range servers {
-		if servers[i].Name == name {
-			return &servers[i]
+// serversByName looks a folder's server up among servers. The FOLDER is the identity here, as it is
+// for the owner and the shard key — mcp.Read sets it the same way.
+func serversByName(servers []mcp.Server) func(string) *mcp.Server {
+	return func(name string) *mcp.Server {
+		for i := range servers {
+			if servers[i].Name == name {
+				return &servers[i]
+			}
 		}
+		return nil
 	}
-	return nil
 }
 
 // discoverExtensions walks the extensions tree and reads every folder's declaration and configuration.
@@ -94,6 +137,7 @@ func discoverExtensions(dir string, servers []mcp.Server, diag *agentkit.Diagnos
 	if err != nil {
 		return nil
 	}
+	byName := serversByName(servers)
 	var out []installed
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -103,25 +147,19 @@ func discoverExtensions(dir string, servers []mcp.Server, diag *agentkit.Diagnos
 			discovery.Diagnose(diag, "extension:"+e.Name(), "skipped (the name is an owner and a shard key)")
 			continue
 		}
-		folder := filepath.Join(dir, e.Name())
-		carries := map[extension.Payload]bool{}
-		for payload, file := range payloadFiles {
-			if _, err := os.Stat(filepath.Join(folder, file)); err == nil {
-				carries[payload] = true
-			}
-		}
-		if len(carries) == 0 {
+		f := folder{name: e.Name(), dir: filepath.Join(dir, e.Name()), server: byName}
+		if len(carried(f.dir)) == 0 {
 			continue // a folder with no payload is not an extension, it is a directory
 		}
 		inst := installed{Name: e.Name(), Values: extension.Values{}}
 
-		decl, err := extension.LoadDecl(folder)
+		decl, err := extension.LoadDecl(f.dir)
 		if err != nil {
 			discovery.Diagnose(diag, "extension:"+e.Name(), "manifest ignored: "+err.Error())
 		}
-		inst.Decl = foldPayloads(decl, folder, serverNamed(servers, e.Name()))
+		inst.Decl = foldPayloads(decl, f)
 
-		values, err := extension.LoadValues(folder, inst.Decl)
+		values, err := extension.LoadValues(f.dir, inst.Decl)
 		if err != nil {
 			discovery.Diagnose(diag, "extension:"+e.Name(), "config ignored: "+err.Error())
 		} else {
@@ -182,11 +220,13 @@ func DeclOf(wsDir, name string) (extension.Decl, extension.Values, error) {
 	if err != nil {
 		return extension.Decl{}, nil, err
 	}
-	var srv *mcp.Server
-	if s, err := mcp.Read(root, name); err == nil {
-		srv = &s
+	server := func(name string) *mcp.Server {
+		if s, err := mcp.Read(root, name); err == nil {
+			return &s
+		}
+		return nil
 	}
-	decl = foldPayloads(decl, dir, srv)
+	decl = foldPayloads(decl, folder{name: name, dir: dir, server: server})
 	values, err := extension.LoadValues(dir, decl)
 	if err != nil {
 		return extension.Decl{}, nil, err
@@ -227,10 +267,4 @@ func CredentialHosts(wsDir, name string) []string {
 		hosts = append(hosts, host)
 	}
 	return hosts
-}
-
-// ExtensionCredentialHosts is CredentialHosts for this workspace — the form the serve layer needs
-// before it removes something.
-func (w *Workspace) ExtensionCredentialHosts(name string) []string {
-	return CredentialHosts(w.dir, name)
 }

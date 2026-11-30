@@ -5,5 +5,9 @@
     "work",
     "writing"
   ],
+  "category": "work",
+  "publisher": "nocturn",
+  "pitch": "Raw notes in, decisions and owned action items out.",
+  "example": "Here are my notes from the planning call.",
   "serial": 1
 }

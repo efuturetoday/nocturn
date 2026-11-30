@@ -87,18 +87,18 @@ func TestSource_RefreshYieldsFreshTokenAndOnChange(t *testing.T) {
 // the ONLY exported method. No getter may hand out the refresh token or a
 // *oauth2.Token — that reaches the host solely via onChange.
 func TestSource_TokenNeverExposedToGuest(t *testing.T) {
-	typ := reflect.TypeOf((*oauth.Source)(nil))
+	typ := reflect.TypeFor[*oauth.Source]()
 
 	var methods []string
-	for i := range typ.NumMethod() {
-		methods = append(methods, typ.Method(i).Name)
+	for method := range typ.Methods() {
+		methods = append(methods, method.Name)
 	}
 	if len(methods) != 1 || methods[0] != "Value" {
 		t.Fatalf("Source exported methods = %v, want exactly [Value] — no getter may leak the refresh token or *oauth2.Token", methods)
 	}
 
 	m, _ := typ.MethodByName("Value")
-	if got, want := m.Type.Out(0), reflect.TypeOf([]byte(nil)); got != want {
+	if got, want := m.Type.Out(0), reflect.TypeFor[[]byte](); got != want {
 		t.Errorf("Value first return = %v, want %v (only raw access bytes cross the boundary)", got, want)
 	}
 

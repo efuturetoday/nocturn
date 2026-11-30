@@ -231,10 +231,10 @@ func TestChatOpen_UnknownWorkspace_Errors(t *testing.T) {
 
 func TestChatList_EmptyWorkspace_EmptyList(t *testing.T) {
 	c := connWith(openWorkspace(t))
-	c.chatList(context.Background(), ChatList{Ws: "main", Kind: "user"})
-	res, ok := recv(t, c).(ChatListResult)
+	c.chatList(context.Background(), ChatListCmd{Ws: "main", Kind: "user"})
+	res, ok := recv(t, c).(ChatList)
 	if !ok {
-		t.Fatalf("want ChatListResult")
+		t.Fatalf("want ChatList")
 	}
 	if res.Type != "chat.list" || res.Ws != "main" {
 		t.Errorf("got %+v", res)

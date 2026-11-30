@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 )
 
 // This file is the vault: the encrypted persistence of the Store. The design is
@@ -129,6 +131,20 @@ func OpenVault(path string, key []byte, opts ...Option) (*Vault, error) {
 	return v, nil
 }
 
+// Reload reads the file again and replaces the in-memory store with what it holds, so a value another
+// process wrote (`nocturn secret set` beside the daemon) is seen without a restart. The file must
+// still authenticate under the vault's key; if it does not, nothing is replaced.
+func (v *Vault) Reload() error {
+	fresh, err := OpenVault(v.path, v.key, WithAAD(v.aad))
+	if err != nil {
+		return err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.store.Reset(fresh.store)
+	return nil
+}
+
 // Store returns the in-memory store the vault loaded — the surface the injector and
 // scanner (and, as GuestView, a guest) work against.
 func (v *Vault) Store() *Store { return v.store }
@@ -200,11 +216,7 @@ func (v *Vault) persistSnapshot(secrets map[string][]byte) error {
 	if err := os.MkdirAll(filepath.Dir(v.path), 0o700); err != nil {
 		return err
 	}
-	tmp := v.path + ".tmp"
-	if err := os.WriteFile(tmp, ciphertext, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, v.path)
+	return fsutil.WriteFileAtomic(v.path, ciphertext, 0o600)
 }
 
 // seal encrypts plaintext with AES-256-GCM under key + aad: magic | format | nonce | ct+tag.

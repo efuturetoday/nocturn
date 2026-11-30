@@ -2,9 +2,18 @@ import { inject, signal, computed, effect, untracked } from '@angular/core';
 import { ConnectionService } from './connection.service';
 import { WorkspaceService } from './workspace.service';
 import { ApprovalService } from './approval.service';
-import type { ServerEvent, Source } from '../protocol/nocturn-protocol';
+import type { Audio, Effort, Image, ServerEvent, Source } from '../protocol/nocturn-protocol';
 import type { ToolView } from './chat-view';
-import { ChatView, EMPTY, seed, applyEvent, pushUser } from './chat-model';
+import { ChatView, EMPTY, seed, applyEvent, pushUser, retryTurn } from './chat-model';
+
+/** What a submit may carry besides its text. `audio` makes it a voice note, whose text is the
+    transcript the upload was answered with: shown at once, never sent (the daemon has its own). */
+export interface SubmitExtra {
+  images?: Image[];
+  audio?: Audio;
+  model?: string;
+  effort?: Effort;
+}
 
 /**
  * ConversationService is the ONE active conversation's assembled state — a thin signal shell over the
@@ -33,12 +42,16 @@ export abstract class ConversationService {
   private readonly _view = signal<ChatView>(EMPTY);
   readonly messages = computed(() => this._view().messages);
   readonly running = computed(() => this._view().running);
+  /** Why the last sent message was refused before any turn began, if it was. */
+  readonly refusal = computed(() => this._view().failed);
+  /** The refusal was of a RETRY (`chat.retry`), not of a new message: the failed turn still stands. */
+  readonly refusedRetry = computed(() => !!this._view().failed && !!this._view().retried);
 
   /** The ids of every tool call frozen by an open approval: each approval's named tool frame PLUS its
       ancestors, walked up the parentId chain in THIS conversation's tool map. A parallel sibling
       branch, still executing, keeps ticking; a frame from another conversation isn't in this map. */
   readonly parkedToolIds = computed(() => {
-    const frames = this.approvals.frames();
+    const frames = this.approvals.framesIn(this._activeChatId());
     const out = new Set<number>();
     if (frames.size === 0) return out;
     const byId = new Map<number, ToolView>();
@@ -84,14 +97,54 @@ export abstract class ConversationService {
 
   /** Send a message: optimistically echo the user bubble, then stream the reply (the assistant bubble
       emerges from the stream's first frame-0 event, so a local turn and a backend-initiated one render
-      identically). Addressed by the active id. */
-  submit(input: string): void {
+      identically). Addressed by the active id. A message may be pictures alone; `images` are uploaded
+      already (POST /attachments), and `model`/`effort` override the chat's settings for this turn. */
+  submit(input: string, extra: SubmitExtra = {}): void {
+    this.deliver(input, extra, true);
+  }
+
+  /** Send the owner's last message again, after the daemon refused it before any turn began (it never
+      reached the chat): its bubble is shown already, so none is added. */
+  resend(input: string, extra: SubmitExtra = {}): void {
+    this.deliver(input, extra, false);
+  }
+
+  /** RETRY of the last turn, failed or not (a good answer is regenerated): the daemon runs it again on
+      the owner's message it keeps, after dropping what the turn left (`chat.retry`). No bubble is
+      added; the turn's answer goes at once here, and by `chat.retried` on every other device. */
+  retry(): void {
+    const ws = this.ws.active();
+    const id = this._activeChatId();
+    if (!ws || !id) return;
+    this._view.update((v) => ({ ...retryTurn(v), retried: true }));
+    this.conn.send({ cmd: 'chat.retry', ws, kind: this.kind, id });
+  }
+
+  /** A `chat.submit` of the message, its bubble echoed first when `echo`. */
+  private deliver(input: string, extra: SubmitExtra, echo: boolean): void {
     const text = input.trim();
     const ws = this.ws.active();
     const id = this._activeChatId();
-    if (!text || !ws || !id) return;
-    this._view.update((v) => ({ ...pushUser(v, text), running: true }));
-    this.conn.send({ cmd: 'chat.submit', ws, kind: this.kind, text, id });
+    const images = extra.images ?? [];
+    const audio = extra.audio;
+    if ((!text && !images.length && !audio) || !ws || !id) return;
+    this._view.update((v) => ({
+      ...(echo ? pushUser(v, text, images, audio) : v),
+      running: true,
+      failed: undefined,
+      retried: false,
+    }));
+    this.conn.send({
+      cmd: 'chat.submit',
+      ws,
+      kind: this.kind,
+      text: audio ? '' : text,
+      id,
+      ...(images.length ? { images: images.map((i) => i.ref) } : {}),
+      ...(audio ? { audio: { ref: audio.ref, durationMs: audio.durationMs } } : {}),
+      ...(extra.model ? { model: extra.model } : {}),
+      ...(extra.effort ? { effort: extra.effort } : {}),
+    });
   }
 
   cancel(): void {
@@ -117,6 +170,13 @@ export abstract class ConversationService {
     if (e.type === 'chat.snapshot') {
       if (e.id !== this._activeChatId()) return;
       this._view.set(seed(e, Date.now()));
+      return;
+    }
+    // An `error` names no chat: it answers a command of this connection. The fold takes it only while
+    // a message or a retry of the active conversation waits for its turn (its refusal) and ignores it
+    // otherwise.
+    if (e.type === 'error') {
+      this._view.update((v) => applyEvent(v, e, Date.now()));
       return;
     }
     if (!('chatId' in e) || e.chatId !== this._activeChatId()) return;

@@ -1,0 +1,122 @@
+/* A cell of a panel (Home's front panel): on the page itself, no fill, no box; the panel draws the
+   hairlines between cells. A cap line with the title and `…` (an LED and a word for a live block),
+   the drawing small, the controls under it. */
+:host(.compact) {
+  position: relative;
+  padding: var(--n-space-3) 0 var(--n-space-3);
+  border: 0;
+  background: var(--n-bg);
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+/* A glance's ambience lies behind the whole cell: placed against the cell, first; every part of the
+   cell is placed too, after it, and paints over it. */
+.cell-head,
+.cell-line,
+.cell-view,
+app-block-controls {
+  position: relative;
+}
+.cell-head {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  min-height: 24px;
+}
+.cell-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-muted);
+}
+.cell-word {
+  flex: none;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--n-text-faint);
+}
+/* "Go answer this": the head's ask LED says it waits; the key is a plain outline, the word in ink. */
+.cell-review {
+  min-height: 24px;
+  padding: 0 var(--n-space-2);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.cell-more {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: var(--n-type-id);
+  cursor: pointer;
+}
+.cell-more::before {
+  content: '';
+  position: absolute;
+  inset: -10px -8px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cell-review:hover,
+  .cell-more:hover {
+    background: var(--n-hover);
+  }
+}
+.cell-review:active,
+.cell-more:active {
+  background: var(--n-fill);
+}
+.cell-line {
+  margin: 2px 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.cell-view {
+  margin-top: var(--n-space-2);
+  border-radius: var(--n-radius);
+  transition: background-color var(--n-dur-fast);
+}
+.cell-view.tappable {
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cell-view.tappable:hover {
+    background: var(--n-hover);
+  }
+}
+.cell-view.tappable:active {
+  background: var(--n-fill);
+  transition: none;
+}
+.cell-view:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+:host(.stale) .cell-view {
+  opacity: 0.55;
+}
+.quiet {
+  margin: 0;
+  padding: var(--n-space-2) 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}
+.cell-detail {
+  padding-bottom: var(--n-space-4);
+}

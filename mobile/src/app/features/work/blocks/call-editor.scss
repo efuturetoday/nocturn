@@ -1,0 +1,126 @@
+:host {
+  display: block;
+}
+.label {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.field {
+  display: block;
+  padding: var(--n-space-3) 0 var(--n-space-1);
+}
+.label {
+  display: block;
+  padding-bottom: var(--n-space-2);
+}
+input,
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+}
+input {
+  min-height: 44px;
+  padding: 0 var(--n-space-3);
+  font: var(--n-type-body);
+}
+textarea {
+  display: block;
+  padding: var(--n-space-3);
+  font: var(--n-type-body);
+  /* No grip: the field grows with what is written (field-sizing), and scrolls past its cap. */
+  resize: none;
+  field-sizing: content;
+  max-height: 60vh;
+}
+textarea.mono {
+  font: var(--n-type-value);
+}
+input[readonly],
+textarea[readonly] {
+  border-color: var(--n-rule);
+  color: var(--n-text-muted);
+}
+input::placeholder {
+  color: var(--n-text-faint);
+}
+input:focus-visible,
+textarea:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 1px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--n-space-1);
+  min-height: 44px;
+  padding: var(--n-space-1);
+  box-sizing: border-box;
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  align-items: center;
+}
+.chips.off {
+  border-color: var(--n-rule);
+}
+.chips input {
+  flex: 1 1 120px;
+  min-height: 32px;
+  border: 0;
+  padding: 0 var(--n-space-2);
+  font: var(--n-type-value);
+}
+.chips input:focus-visible {
+  outline: none;
+}
+/* A recipient: the address in Mono inside a hairline outline, no fill; its remove key is a bare ×
+   whose target reaches 44px. An address that does not read as one gets an ask outline. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 0 0 var(--n-space-2);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  font: var(--n-type-value);
+  color: var(--n-text);
+}
+.chip.odd {
+  border-color: var(--n-ask);
+}
+/* Marked by a first Backspace: the next one removes it. */
+.chip.marked {
+  border-color: var(--n-text);
+}
+.chip button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--n-text-faint);
+  cursor: pointer;
+}
+.chip button::before {
+  content: '';
+  position: absolute;
+  inset: -7px -6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chip button:hover {
+    color: var(--n-text);
+  }
+}
+.chip button:active {
+  color: var(--n-text);
+}

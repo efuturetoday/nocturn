@@ -1,0 +1,12 @@
+:host {
+  --n-plus-size: var(--n-size-icon);
+
+  display: inline-flex;
+  flex: none;
+  width: var(--n-plus-size);
+  height: var(--n-plus-size);
+}
+svg {
+  width: 100%;
+  height: 100%;
+}

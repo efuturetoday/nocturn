@@ -7,7 +7,6 @@ import (
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/internal/chat"
 	"github.com/efuturetoday/nocturn/internal/tools"
-	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
 // Kind tags what an Item carries. The UI switches on it exhaustively.
@@ -63,14 +62,14 @@ func (f *Feed) Close() { f.once.Do(func() { close(f.done) }) }
 
 // Attach registers the feed as the workspace's one set of sinks. Call it after the workspaces are
 // open and before the agent schedulers start.
-func (f *Feed) Attach(ws *workspace.Workspace) {
-	ws.Chats().OnEvent(func(id string, ev agentkit.Event) {
+func (f *Feed) Attach(ws EventSource) {
+	ws.Chats().User().OnEvent(func(id string, ev agentkit.Event) {
 		f.push(Item{Kind: KindChat, ChatID: id, Event: ev})
 	})
-	ws.AgentChats().OnEvent(func(id string, ev agentkit.Event) {
+	ws.Chats().Agent().OnEvent(func(id string, ev agentkit.Event) {
 		f.push(Item{Kind: KindAgent, ChatID: id, Event: ev})
 	})
-	ws.OnChatUpdate(func(m chat.Meta) {
+	ws.Chats().OnUpdate(func(m chat.Meta) {
 		f.push(Item{Kind: KindMeta, ChatID: m.ID})
 	})
 	ws.OnNotification(func(n tools.Notification) {

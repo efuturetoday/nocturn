@@ -1,0 +1,17 @@
+:host {
+  display: flex;
+  align-items: baseline;
+  gap: var(--n-space-2);
+  padding: var(--n-space-2) var(--n-space-3);
+  border: var(--n-line) solid var(--n-danger);
+  border-radius: var(--n-radius);
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+  overflow-wrap: anywhere;
+}
+.led {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--n-danger);
+}
