@@ -6,18 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service';
 import { ConnectionService } from './connection.service';
 import { NotificationService } from './notification.service';
-import { NEWEST_WAITING, PUSH_DECLINED_KEY, PushService, landing } from './push.service';
+import { NEWEST_WAITING, PUSH_DECLINED_KEY, PUSH_PLUGIN, PushService, landing } from './push.service';
 import { WorkspaceService } from './workspace.service';
 import { Navigator } from '../navigation/navigator';
 
-// The plugin is a native bridge; on the test's "phone" it is these four calls.
-const PushNotifications = vi.hoisted(() => ({
+// The plugin is a native bridge; on the test's "phone" it is these four calls, handed in by token.
+const PushNotifications = {
   addListener: vi.fn(async () => ({ remove: async () => undefined })),
   checkPermissions: vi.fn(async () => ({ receive: 'prompt' })),
   requestPermissions: vi.fn(async () => ({ receive: 'granted' })),
   register: vi.fn(async () => undefined),
-}));
-vi.mock('@capacitor/push-notifications', () => ({ PushNotifications }));
+};
 
 describe('where a tapped push lands', () => {
   it('an approval on its sheet, by its id, with the push text to show meanwhile', () => {
@@ -62,6 +61,7 @@ describe('asking for notifications', () => {
         { provide: NotificationService, useValue: { openTarget: vi.fn() } },
         { provide: WorkspaceService, useValue: { active: signal('main'), setActive: vi.fn() } },
         { provide: Navigator, useValue: { open } },
+        { provide: PUSH_PLUGIN, useValue: PushNotifications },
       ],
     });
   });

@@ -1,4 +1,4 @@
-import { Injectable, effect, inject } from '@angular/core';
+import { Injectable, InjectionToken, effect, inject } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { PushNotifications } from '@capacitor/push-notifications';
@@ -8,6 +8,16 @@ import { NotificationService } from './notification.service';
 import { WorkspaceService } from './workspace.service';
 import { isDemoUrl } from '../demo/is-demo';
 import { Navigator } from '../navigation/navigator';
+
+/**
+ * The native push plugin, as a token so a test hands its own. `vi.mock` of the package is not
+ * reliable under the Angular test runner (a worker that loaded the real module first keeps it), and
+ * the real one throws "not implemented on web".
+ */
+export const PUSH_PLUGIN = new InjectionToken<typeof PushNotifications>('PUSH_PLUGIN', {
+  providedIn: 'root',
+  factory: () => PushNotifications,
+});
 
 /** Set once the owner said "Not now" to notifications: the app does not ask the system again. */
 export const PUSH_DECLINED_KEY = 'nocturn.push.declined';
@@ -68,17 +78,18 @@ export class PushService {
   private readonly notifications = inject(NotificationService);
   private readonly workspaces = inject(WorkspaceService);
   private readonly navigator = inject(Navigator);
+  private readonly push = inject(PUSH_PLUGIN);
   private started = false;
 
   constructor() {
     if (!Capacitor.isNativePlatform()) return;
 
-    void PushNotifications.addListener('registration', (t) => {
+    void this.push.addListener('registration', (t) => {
       const url = this.conn.currentUrl();
       if (url) void this.auth.registerPush(url, t.value);
     });
 
-    void PushNotifications.addListener('pushNotificationActionPerformed', (a) => {
+    void this.push.addListener('pushNotificationActionPerformed', (a) => {
       void this.open((a.notification.data ?? {}) as PushData, a.notification.body);
     });
 
@@ -117,12 +128,12 @@ export class PushService {
     if (isDemoUrl(this.conn.currentUrl())) return;
     this.started = true;
     try {
-      let perm = await PushNotifications.checkPermissions();
+      let perm = await this.push.checkPermissions();
       if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
         if (await this.declined()) return;
-        perm = await PushNotifications.requestPermissions();
+        perm = await this.push.requestPermissions();
       }
-      if (perm.receive === 'granted') await PushNotifications.register();
+      if (perm.receive === 'granted') await this.push.register();
     } catch {
       // No push on this device: the app works without, and Settings says so.
     }
