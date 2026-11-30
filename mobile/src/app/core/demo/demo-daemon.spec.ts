@@ -82,7 +82,7 @@ describe('the state-sync commands', () => {
       { cmd: 'chat.list', ws: WS, kind: 'user' },
       { cmd: 'chat.list', ws: WS, kind: 'agent' },
       { cmd: 'agent.list', ws: WS },
-      { cmd: 'reminder.list', ws: WS },
+      { cmd: 'work.list', ws: WS },
       { cmd: 'auth.list', ws: WS },
       { cmd: 'join.list' },
     );
@@ -92,7 +92,7 @@ describe('the state-sync commands', () => {
       'chat.list',
       'chat.list',
       'agent.list',
-      'reminder.list',
+      'work.list',
       'auth.accounts',
       'join.list',
     ]);
@@ -115,11 +115,12 @@ describe('the state-sync commands', () => {
     expect(list.chats.some((c) => !c.read || c.updated > c.read)).toBe(true);
   });
 
-  it('answers join.list with an EMPTY list — a pending join would auto-present a modal', () => {
+  it('answers join.list with the device asking to pair — it waits in the Inbox, not in a modal', () => {
     const { host } = play({ cmd: 'join.list' });
     const [joins] = host.events.filter((e) => e.type === 'join.list');
 
-    expect(joins.joins).toEqual([]);
+    expect(joins.joins.map((j) => j.name)).toEqual(['iPad']);
+    expect(joins.joins[0].code).toMatch(/^\d{6}$/);
   });
 
   it('refuses an account connect rather than opening an external browser', () => {
@@ -132,10 +133,22 @@ describe('the state-sync commands', () => {
 
   it('says nothing for the commands that have no answer', () => {
     const { host } = play(
-      { cmd: 'presence.set', active: true },
+      // A device going to the background; coming to the foreground re-presents what waits
+      // (data/approvals.spec.ts).
+      { cmd: 'presence.set', active: false },
       { cmd: 'auth.callback', ws: WS, id: 'x', code: 'c', state: 's' },
     );
 
+    expect(host.events).toEqual([]);
+  });
+
+  it('ignores a command no domain knows, without throwing and without an error toast', () => {
+    const unknown = { cmd: 'media.upload', ws: WS, id: 'x' } as unknown as ClientCommand;
+    const host = new TestHost();
+    const daemon = new DemoDaemon(host);
+
+    expect(() => daemon.handle(unknown)).not.toThrow();
+    host.drain();
     expect(host.events).toEqual([]);
   });
 });
@@ -307,6 +320,19 @@ describe('the library', () => {
     expect(lists.at(-1)!.items.find((s) => s.name === 'weather')!.state).toBe('connected');
   });
 
+  it('removes an installed plugin and answers with the set that is left', () => {
+    const { host } = play(
+      { cmd: 'library.install', ws: WS, id: 'gmail' },
+      { cmd: 'plugin.remove', ws: WS, name: 'gmail' },
+    );
+    const lists = host.events.filter((e) => e.type === 'plugin.list');
+
+    // The widget plugins are installed from the start; gmail comes and goes beside them.
+    expect(lists[0].items.map((p) => p.name)).toContain('gmail');
+    expect(lists.at(-1)!.items.map((p) => p.name)).not.toContain('gmail');
+    expect(lists.at(-1)!.items.length).toBe(lists[0].items.length - 1);
+  });
+
   it('refuses a server the workspace already declares — the catalog holds linear, so does the demo', () => {
     const { host } = play({ cmd: 'library.install', ws: WS, id: 'linear' });
 
@@ -419,6 +445,78 @@ describe('the scripted turn', () => {
   });
 });
 
+describe('a retried turn', () => {
+  const ID = 'dd44ee55ff66';
+  const retry: ClientCommand = { cmd: 'chat.retry', ws: WS, kind: 'user', id: ID };
+  const failing: ClientCommand = { cmd: 'chat.submit', ws: WS, kind: 'user', id: ID, text: 'fail 404' };
+
+  function snapshotOf(host: TestHost, daemon: DemoDaemon) {
+    host.events.length = 0;
+    daemon.handle({ cmd: 'chat.open', ws: WS, kind: 'user', id: ID });
+    host.drain();
+    return host.events.find((e) => e.type === 'chat.snapshot')!;
+  }
+
+  it('runs the failed turn again on the same message, which the transcript keeps once', () => {
+    const { host, daemon } = play(failing);
+    expect(host.events.find((e) => e.type === 'chat.turnEnd')).toMatchObject({ err: expect.stringContaining('404') });
+    const before = view(host.events, ID, afterSubmit('fail 404'));
+
+    host.events.length = 0;
+    daemon.handle(retry);
+    host.drain();
+    const types = typesOf(host.events.filter((e) => 'chatId' in e && e.chatId === ID));
+    expect(types.indexOf('chat.retried')).toBeLessThan(types.indexOf('chat.turnStart'));
+    expect(host.events.some((e) => e.type === 'chat.activity' && e.chat.id === ID && !e.chat.err)).toBe(true);
+
+    const v = view(host.events, ID, { ...before, running: false });
+    expect(v.messages.filter((m) => m.role === 'user').map((m) => m.content)).toEqual(['fail 404']);
+    expect(v.messages.filter((m) => m.role === 'assistant')).toHaveLength(1);
+
+    const ask = host.events.find((e) => e.type === 'approval.request')!;
+    daemon.handle({ cmd: 'approval.resolve', id: ask.id, option: 'once' });
+    host.drain();
+    const snap = snapshotOf(host, daemon);
+    expect(snap.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+    expect(snap.messages.at(-1)).toMatchObject({ role: 'assistant' });
+    expect(snap.tools).toHaveLength(1);
+  });
+
+  it('regenerates a turn that went well on the same message, which the transcript keeps once', () => {
+    const { host, daemon } = play({ cmd: 'chat.submit', ws: WS, kind: 'user', id: ID, text: 'hello' });
+    const ask = host.events.find((e) => e.type === 'approval.request');
+    if (ask) {
+      daemon.handle({ cmd: 'approval.resolve', id: ask.id, option: 'once' });
+      host.drain();
+    }
+    host.events.length = 0;
+    daemon.handle(retry);
+    host.drain();
+    expect(host.events.some((e) => e.type === 'error')).toBe(false);
+    expect(host.events.some((e) => e.type === 'chat.retried')).toBe(true);
+    const next = host.events.find((e) => e.type === 'approval.request');
+    if (next) {
+      daemon.handle({ cmd: 'approval.resolve', id: next.id, option: 'once' });
+      host.drain();
+    }
+    const snap = snapshotOf(host, daemon);
+    expect(snap.messages.filter((m) => m.role === 'user').map((m) => m.content)).toEqual(['hello']);
+    expect(snap.messages.filter((m) => m.role === 'assistant')).toHaveLength(1);
+  });
+
+  it('is refused when the chat has no turn and while one runs', () => {
+    const { host, daemon } = play(retry);
+    expect(host.events.at(-1)).toMatchObject({ type: 'error', text: expect.stringContaining('no turn') });
+
+    host.events.length = 0;
+    daemon.handle({ cmd: 'chat.submit', ws: WS, kind: 'user', id: ID, text: 'File an issue.' });
+    daemon.handle(retry);
+    host.drain();
+    expect(host.events.some((e) => e.type === 'error' && e.text.includes('running'))).toBe(true);
+    expect(host.events.some((e) => e.type === 'chat.retried')).toBe(false);
+  });
+});
+
 describe('snapshots', () => {
   it('hands over the persisted transcript with its nested tool forest', () => {
     const { host } = play(
@@ -491,19 +589,6 @@ describe('the rest of the world', () => {
     const [activity] = host.events.filter((e) => e.type === 'chat.activity');
 
     expect(activity.chat.read).toBe(activity.chat.updated);
-  });
-
-  it('drops a reminder and lets the client re-list rather than guessing', () => {
-    const host = new TestHost();
-    const daemon = new DemoDaemon(host);
-    daemon.handle({ cmd: 'reminder.cancel', ws: WS, id: 'r-dentist' });
-    host.drain();
-    expect(host.events.some((e) => e.type === 'reminder.changed')).toBe(true);
-
-    daemon.handle({ cmd: 'reminder.list', ws: WS });
-    host.drain();
-    const list = host.events.filter((e) => e.type === 'reminder.list').at(-1)!;
-    expect(list.reminders.map((r) => r.id)).not.toContain('r-dentist');
   });
 
   it('fires an agent into the agent store and wakes the device when it finishes', () => {

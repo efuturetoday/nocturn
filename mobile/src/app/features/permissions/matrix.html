@@ -1,0 +1,195 @@
+@if (matrix(); as m) {
+  <div
+    #matrixEl
+    class="matrix"
+    [style.--n-perm-template]="template()"
+    (focusin)="focused($event)"
+    (wheel)="wheel($event)"
+  >
+    <div class="mhead">
+      <span class="mplace">Place</span>
+      @for (h of heads().fixed; track h.holder.id) {
+        @if (h.pinned) {
+          <button
+            type="button"
+            class="mholder pinned"
+            [attr.aria-label]="'Stop comparing ' + h.holder.label"
+            (click)="togglePin(h.holder.id)"
+          >
+            <span class="hname" [class.ident]="h.holder.ident" [title]="h.holder.label">{{ h.holder.label }}</span>
+            <small><svg lucidePin class="pin" [size]="11" aria-hidden="true" />{{ h.holder.cap }}</small>
+          </button>
+        } @else {
+          <span class="mholder">
+            <span class="hname" [class.ident]="h.holder.ident" [title]="h.holder.label">{{ h.holder.label }}</span>
+            <small>{{ h.holder.cap }}</small>
+          </span>
+        }
+      }
+      @for (g of heads().before; track g.id) {
+        <ng-container [ngTemplateOutlet]="groupHead" [ngTemplateOutletContext]="{ $implicit: g }" />
+      }
+      @if (heads().open; as o) {
+        <div class="mseg-head">
+          <button
+            type="button"
+            class="mgroup open"
+            aria-expanded="true"
+            [attr.aria-label]="'Fold the ' + o.named + ' into one column'"
+            (click)="toggleGroup(o.id)"
+          >
+            <span class="hname">{{ o.label }}<svg lucideChevronUp [size]="12" [strokeWidth]="2" /></span>
+            <small>{{ o.count }}</small>
+          </button>
+          <div #segHead class="mseg-scroll" (scroll)="scrolled($event)">
+            @for (h of o.holders; track h.id) {
+              <button
+                type="button"
+                class="mholder"
+                [disabled]="heads().full"
+                [attr.aria-label]="
+                  heads().full
+                    ? h.label + ': ' + maxPins + ' holders are compared already'
+                    : 'Compare ' + h.label + ' beside Chat'
+                "
+                (click)="togglePin(h.id)"
+              >
+                <span class="hname" [class.ident]="h.ident" [title]="h.label">{{ h.label }}</span>
+                <small><svg lucidePin class="pin hollow" [size]="11" aria-hidden="true" />{{ h.cap }}</small>
+              </button>
+            }
+          </div>
+        </div>
+      }
+      @for (g of heads().after; track g.id) {
+        <ng-container [ngTemplateOutlet]="groupHead" [ngTemplateOutletContext]="{ $implicit: g }" />
+      }
+    </div>
+
+    @for (s of m; track s.key) {
+      @if (s.group; as g) {
+        <n-section-head [label]="s.label" [ident]="s.ident" [link]="s.count" (follow)="openGroup(g.id)" />
+      } @else {
+        <n-section-head [label]="s.label" />
+      }
+      @for (x of s.rows; track x.row.key) {
+        <div class="mrow">
+          <button type="button" class="mname" [class.child]="!!x.row.guide" (click)="open(x.row)">
+            @if (x.row.guide) {
+              <span class="guide" aria-hidden="true">{{ x.row.guide === 'last' ? '└' : '├' }}</span>
+            }
+            <span class="mtext"
+              >{{ x.row.name }}
+              @if (x.row.warn) {
+                <small class="warn">{{ x.row.warn }}</small>
+              }
+            </span>
+          </button>
+          @for (c of x.fixed; track c.holder.id) {
+            <ng-container [ngTemplateOutlet]="holderCell" [ngTemplateOutletContext]="{ $implicit: c, row: x.row }" />
+          }
+          @for (g of x.before; track g.group.group.id) {
+            <ng-container [ngTemplateOutlet]="groupCell" [ngTemplateOutletContext]="{ $implicit: g, row: x.row }" />
+          }
+          @if (x.open; as cells) {
+            <div class="mseg">
+              <div class="mseg-in">
+                @for (c of cells; track c.holder.id) {
+                  <ng-container
+                    [ngTemplateOutlet]="holderCell"
+                    [ngTemplateOutletContext]="{ $implicit: c, row: x.row }"
+                  />
+                }
+              </div>
+            </div>
+          }
+          @for (g of x.after; track g.group.group.id) {
+            <ng-container [ngTemplateOutlet]="groupCell" [ngTemplateOutletContext]="{ $implicit: g, row: x.row }" />
+          }
+        </div>
+      }
+    } @empty {
+      <n-state
+        kind="empty"
+        [count]="0"
+        [title]="query() ? 'Nothing matches' : 'Nothing to show'"
+        [text]="
+          query()
+            ? 'No tool, host or secret in this tree matches that.'
+            : 'No holder’s cell is ' + filter() + ' anywhere. Choose All to see every place.'
+        "
+      />
+    }
+  </div>
+}
+
+<!-- A folded group's head: it unfolds the group into its holders' columns. -->
+<ng-template #groupHead let-g>
+  <button
+    type="button"
+    class="mgroup"
+    aria-expanded="false"
+    [attr.aria-label]="g.label + ': show the ' + g.named + ' one by one'"
+    (click)="toggleGroup(g.id)"
+  >
+    <span class="hname">{{ g.label }}<svg lucideChevronDown [size]="12" [strokeWidth]="2" /></span>
+    <small>{{ g.count }}</small>
+  </button>
+</ng-template>
+
+<!-- One holder's cell in a matrix line; a dash where the holder cannot reach the place. -->
+<ng-template #holderCell let-c let-row="row">
+  @if (c.look; as l) {
+    <button
+      type="button"
+      class="mcell"
+      [attr.data-cell]="row.key + '|' + c.holder.id"
+      [attr.aria-label]="'Change ' + c.holder.label + ' at ' + row.name + ', now ' + l.word"
+      (click)="editCell(row, c.holder.id)"
+    >
+      <n-led-cell [state]="l.state" [word]="l.word" [variant]="l.variant" [detail]="l.detail" />
+    </button>
+  } @else {
+    <span class="mcell beyond" role="img" [attr.aria-label]="c.holder.label + ' cannot reach ' + row.name">–</span>
+  }
+</ng-template>
+
+<!-- A group's cell: its strongest state and how many hold it; it opens who allows and asks. -->
+<ng-template #groupCell let-g let-row="row">
+  @if (g.summary.look; as l) {
+    <button
+      type="button"
+      class="mcell"
+      aria-haspopup="dialog"
+      [attr.aria-label]="g.summary.label + ' at ' + row.name + '. Show which'"
+      (click)="openGroupCell(row, g.group, g.summary)"
+    >
+      <n-led-cell [state]="l.state" [word]="l.word" [variant]="l.variant" [detail]="l.detail" />
+    </button>
+  } @else {
+    <span class="mcell beyond" role="img" [attr.aria-label]="g.summary.label">–</span>
+  }
+</ng-template>
+
+<!-- From md: a group's cell, who of the group allows and asks there. -->
+<ion-modal
+  [isOpen]="!!grouping()"
+  [handle]="false"
+  [breakpoints]="sheet.breakpoints"
+  [initialBreakpoint]="sheet.initialBreakpoint"
+  [cssClass]="sheet.cssClass"
+  (didDismiss)="groupSheetGone()"
+>
+  <ng-template>
+    @if (grouping(); as g) {
+      <app-group-sheet
+        [at]="g"
+        [pins]="pins()"
+        (reveal)="reveal($event)"
+        (compare)="togglePin($event)"
+        (expand)="expandFromSheet()"
+        (closed)="grouping.set(null)"
+      />
+    }
+  </ng-template>
+</ion-modal>

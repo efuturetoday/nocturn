@@ -16,6 +16,7 @@ package secret
 // a Shannon-entropy threshold, exactly as gitleaks does it.
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	aho "github.com/petar-dambovaliev/aho-corasick"
 )
@@ -86,6 +88,44 @@ type Scanner struct {
 	kwToRules [][]int // keyword (Aho-Corasick pattern index) -> rule indices
 	hasAC     bool
 	log       *slog.Logger // security-event trace; nil = silent (never logs a secret value)
+
+	mu      sync.Mutex
+	learned map[string]struct{} // values Remember added: material resolved from a source, not stored here
+}
+
+// Remember makes values known to Tier 1 for the life of the scanner, beside the store's: material a
+// source resolved at the moment of use (a Bitwarden password put into a header) is in no store, and a
+// response that echoes it must still be redacted. A value shorter than the Tier 1 minimum is not
+// learned, as a stored one would not be scanned for.
+func (sc *Scanner) Remember(values ...[]byte) {
+	if sc == nil {
+		return
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	for _, v := range values {
+		if len(v) < minSecretLen {
+			continue
+		}
+		if sc.learned == nil {
+			sc.learned = map[string]struct{}{}
+		}
+		sc.learned[string(v)] = struct{}{}
+	}
+}
+
+// knownValues is every value Tier 1 scans for: the store's and what Remember learned.
+func (sc *Scanner) knownValues() [][]byte {
+	var out [][]byte
+	if sc.store != nil {
+		out = sc.store.knownValues()
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	for v := range sc.learned {
+		out = append(out, []byte(v))
+	}
+	return out
 }
 
 // SetLogger attaches a logger for security events — a blocked egress (Warn) and an ingress
@@ -220,7 +260,7 @@ func (sc *Scanner) RedactIngress(b []byte) []byte {
 // variants (raw + percent/plus, upper/lower hex). This is Tier 1.
 func (sc *Scanner) scanExact(text string) [][2]int {
 	var spans [][2]int
-	for _, v := range sc.store.knownValues() {
+	for _, v := range sc.knownValues() {
 		if len(v) < minSecretLen {
 			continue
 		}
@@ -414,3 +454,30 @@ func shannon(s string) float64 {
 	}
 	return e
 }
+
+// RedactResult redacts a tool call's result and error message the way RedactIngress redacts a
+// response: every stored value and block/redact pattern becomes [REDACTED]. Its signature is
+// agentkit.ResultFilter's, so sc.RedactResult is installed as the filter every tool result passes
+// through before the model, a script or a transcript sees it — one place, instead of trusting each
+// tool to redact what it returns.
+//
+// A redacted error keeps the original underneath (errors.Is and errors.As still see it); only its
+// message changes. An error with nothing to redact is returned as it was.
+func (sc *Scanner) RedactResult(_ context.Context, _ string, out string, err error) (string, error) {
+	out = string(sc.RedactIngress([]byte(out)))
+	if err != nil {
+		if msg := string(sc.RedactIngress([]byte(err.Error()))); msg != err.Error() {
+			err = &redactedError{msg: msg, err: err}
+		}
+	}
+	return out, err
+}
+
+// redactedError is an error whose message was redacted; Unwrap keeps the original reachable.
+type redactedError struct {
+	msg string
+	err error
+}
+
+func (e *redactedError) Error() string { return e.msg }
+func (e *redactedError) Unwrap() error { return e.err }

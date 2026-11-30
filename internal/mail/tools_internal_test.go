@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
 	"github.com/efuturetoday/nocturn/internal/secret"
 )
@@ -42,7 +43,7 @@ func (r *recordingApprover) actions() []gate.Action {
 // askEverything is the strictest useful policy for a test: every kind reaches the approver, so a tool
 // that skips the gate is visible as an ask that never happened.
 func askEverything() gate.Policy {
-	return gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallAlways) })
+	return gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallAlways) })
 }
 
 // sentMessage is what the fake send path captured.
@@ -96,22 +97,6 @@ func TestSendAsksOncePerRecipient(t *testing.T) {
 	}
 }
 
-// TestSendOffersTheDomainWidening pins that the human is offered the widening the matcher understands
-// — the two halves are separate functions and a suggestion nothing covers is an approval that
-// silently does nothing.
-func TestSendOffersTheDomainWidening(t *testing.T) {
-	m, ap, _, ctx := harness(t, true)
-	if _, err := m.sendTool(ctx, `{"to":["chef@firma.de"],"subject":"x","body":"y"}`); err != nil {
-		t.Fatalf("sendTool: %v", err)
-	}
-	if len(ap.suggests) != 1 || len(ap.suggests[0]) != 1 {
-		t.Fatalf("expected one suggestion, got %v", ap.suggests)
-	}
-	if got := ap.suggests[0][0]; got.Kind != SendKind || got.Target != "*@firma.de" {
-		t.Errorf("suggestion = %+v, want {%s *@firma.de}", got, SendKind)
-	}
-}
-
 // TestSendStopsAtADenial pins fail-closed: a declined recipient means nothing leaves at all, not that
 // the rest of the list goes out without it.
 func TestSendStopsAtADenial(t *testing.T) {
@@ -152,6 +137,23 @@ func TestSendRefusesAMessageCarryingASecret(t *testing.T) {
 	}
 }
 
+// TestSendRefusesASecretSplitByMarkdown: the body goes out rendered too, where markup between the
+// parts of a stored value disappears. The scanner reads what the recipient would see.
+func TestSendRefusesASecretSplitByMarkdown(t *testing.T) {
+	m, _, sent, ctx := harness(t, true)
+	store := secret.NewStore()
+	store.Set("mail.smtp.password", []byte("hunter2-und-noch-viel-mehr"))
+	m.scanner = secret.NewScanner(store)
+
+	_, err := m.sendTool(ctx, `{"to":["chef@firma.de"],"subject":"x","body":"das passwort ist hunter2-**und**-noch-*viel*-mehr"}`)
+	if err == nil {
+		t.Fatal("a message whose rendering shows a stored secret was sent")
+	}
+	if len(*sent) != 0 {
+		t.Fatalf("a blocked message still went out: %v", *sent)
+	}
+}
+
 // TestSendChecksBeforeItSends pins the order. A scan or a gate that ran after submission would be a
 // report, not a control.
 func TestSendChecksBeforeItSends(t *testing.T) {
@@ -182,6 +184,49 @@ func TestSendRejectsAnAddressWithoutADomain(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Error("an invalid address still produced a send")
 	}
+}
+
+// TestSendDeclaresItsRecipientsAsAddresses: what tells a draft's editor that "to" holds e-mail
+// addresses is the schema's format, not the parameter's name.
+func TestSendDeclaresItsRecipientsAsAddresses(t *testing.T) {
+	m, _, _, _ := harness(t, true)
+	tools, err := m.Tools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools {
+		if spec := tool.Spec(); spec.Name == "mail_send" {
+			to := spec.Parameters.Properties["to"]
+			if to == nil || to.Items == nil || to.Items.Format != agentkit.FormatEmail {
+				t.Fatalf("mail_send's to = %+v, want a list of format email", to)
+			}
+			return
+		}
+	}
+	t.Fatal("no mail_send")
+}
+
+// TestSendDeclaresItsBodyAsMarkdown: what gives a draft's body the rich editor is the schema's
+// format, and the description tells the model what it may write there.
+func TestSendDeclaresItsBodyAsMarkdown(t *testing.T) {
+	m, _, _, _ := harness(t, true)
+	tools, err := m.Tools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools {
+		if spec := tool.Spec(); spec.Name == "mail_send" {
+			body := spec.Parameters.Properties["body"]
+			if body == nil || body.Format != agentkit.FormatMarkdown {
+				t.Fatalf("mail_send's body = %+v, want format markdown", body)
+			}
+			if !strings.Contains(body.Description, "Markdown") {
+				t.Errorf("the body's description does not say it is Markdown: %q", body.Description)
+			}
+			return
+		}
+	}
+	t.Fatal("no mail_send")
 }
 
 // TestReadingNeverReachesTheGate is the counterpart invariant to the send tests, and it runs under a

@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 )
 
 // ErrPairing is returned by Pair when the bootstrap code is wrong, expired, or already spent.
@@ -40,7 +42,7 @@ type Class string
 const (
 	// ClassUnknown is the zero value, and carries the least authority. A record that failed to say
 	// what it is must never be assumed trustworthy — the same reasoning as gate.RecallNever and
-	// agent.Strict.
+	// permtree.Unset.
 	ClassUnknown Class = ""
 	// ClassApp is a paired companion app: a screen, a lock, and a person holding it. Someone at it
 	// is identified, so what it reports can be taken as that person's answer.
@@ -64,6 +66,10 @@ const (
 	// answer while its tab is open. It therefore never fills the unattended role the companion app
 	// exists for, which is why it is a class of its own rather than another way of spelling ClassApp.
 	ClassWeb Class = "web"
+	// ClassAgent is a remote AI agent — an MCP client such as Claude — calling the tools a workspace
+	// exposes to it. Nobody is identified at it and its input is whatever the model on the far side
+	// decided, so like an appliance it consents to nothing: what it asks to do is asked of a person.
+	ClassAgent Class = "agent"
 )
 
 // Device is one paired device. The bearer itself is never stored — only its hash.
@@ -287,6 +293,28 @@ func (s *Store) RegisterPush(bearer, token, platform string) error {
 	return nil
 }
 
+// DropPushToken clears token from whichever device holds it, reporting whether one did. A push
+// provider calls it for a token it reports as permanently invalid (the app was removed, the token
+// rotated), so the device is not pushed to again until it registers a fresh one. The device itself
+// stays paired.
+func (s *Store) DropPushToken(token string) bool {
+	if token == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.devices {
+		if s.devices[i].PushToken == token {
+			s.devices[i].PushToken = ""
+			if err := s.save(); err != nil {
+				return false
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // PushTargets returns every device reachable out of band (has a push token).
 func (s *Store) PushTargets() []PushTarget {
 	s.mu.Lock()
@@ -380,9 +408,5 @@ func (s *Store) save() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return fsutil.WriteFileAtomic(s.path, data, 0o600)
 }

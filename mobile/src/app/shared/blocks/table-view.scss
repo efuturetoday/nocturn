@@ -1,0 +1,71 @@
+/* Rows between hairlines, no fills; numbers in Mono on the right. Inline the rows scroll inside a
+   capped box, in full screen the page scrolls. */
+:host {
+  --n-table-max-height: 360px;
+  --n-table-cell-pad: 6px 12px 6px 0;
+
+  display: block;
+  min-width: 0;
+}
+:host(.full) {
+  --n-table-max-height: none;
+}
+.scroll {
+  max-height: var(--n-table-max-height);
+  overflow: auto;
+}
+.scroll:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font: var(--n-type-sub);
+}
+th,
+td {
+  padding: var(--n-table-cell-pad);
+  border-bottom: var(--n-line) solid var(--n-rule);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+td {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--n-text);
+}
+:host(.full) td {
+  white-space: normal;
+  max-width: 320px;
+}
+th {
+  position: sticky;
+  top: 0;
+  background: var(--n-bg);
+  border-bottom-color: var(--n-rule-strong);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.num {
+  text-align: right;
+  font-family: var(--n-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+th.num {
+  font: var(--n-type-cap);
+}
+tr > :last-child {
+  padding-right: 0;
+}
+.count {
+  margin-top: 6px;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}

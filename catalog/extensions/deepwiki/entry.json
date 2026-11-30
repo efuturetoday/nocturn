@@ -6,5 +6,9 @@
     "dev",
     "reading"
   ],
-  "serial": 1
+  "category": "developer",
+  "publisher": "Cognition",
+  "pitch": "Ask any public GitHub repository how it works.",
+  "example": "How does routing work in angular/angular?",
+  "serial": 2
 }

@@ -34,7 +34,7 @@ func fileToolWithScanner(t *testing.T, root, name string, sc *secret.Scanner) ag
 // toolByName builds the base toolset over a workspace root and returns the named file tool.
 func toolByName(t *testing.T, root, name string) agentkit.Tool {
 	t.Helper()
-	ts, err := tools.Base(tools.Config{Root: root})
+	ts, err := tools.Base(tools.Config{Scanner: testScanner(), Root: root})
 	if err != nil {
 		t.Fatalf("Base: %v", err)
 	}
@@ -49,7 +49,7 @@ func toolByName(t *testing.T, root, name string) agentkit.Tool {
 
 func TestFile_RoundTrip(t *testing.T) {
 	root := t.TempDir()
-	ctx := context.Background()
+	ctx := allowAll(context.Background())
 
 	write := toolByName(t, root, "file_write")
 	if _, err := write.Call(ctx, `{"path":"notes/a.txt","content":"hi"}`); err != nil {
@@ -209,7 +209,7 @@ func TestFile_Read_RedactsVaultSecret(t *testing.T) {
 // denyFile is a policy that denies every FileKind mutation but allows everything else — used to prove
 // the read-vs-write gate split (reads run under it; writes are refused).
 func denyFile(ctx context.Context) context.Context {
-	return gate.With(ctx, gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+	return gate.With(ctx, gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 		if a.Kind == tools.FileKind {
 			return gate.Denied()
 		}
@@ -323,54 +323,6 @@ func TestFile_Confine_RejectsBeforeGate(t *testing.T) {
 	}
 }
 
-// TestFile_PathMatch_GlobDoesNotCrossSlash proves a standing "notes/*" grant covers a direct child but
-// NOT a nested one — path.Match's "*" does not cross "/". The nested write has no grant and, with no
-// approver, is denied.
-func TestFile_PathMatch_GlobDoesNotCrossSlash(t *testing.T) {
-	root := t.TempDir()
-	// Ask-everything policy + a standing grant for the notes directory; no approver (unattended).
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallSession) })
-	grants := gate.NewMemGrants(gate.Grant{Kind: tools.FileKind, Target: "notes/*"})
-	ctx := gate.With(context.Background(), ask, grants, nil)
-
-	write := toolByName(t, root, "file_write")
-	if _, err := write.Call(ctx, `{"path":"notes/todo.md","content":"x"}`); err != nil {
-		t.Fatalf("grant notes/* should cover notes/todo.md: %v", err)
-	}
-	if _, err := write.Call(ctx, `{"path":"notes/sub/deep.md","content":"x"}`); err == nil {
-		t.Fatal("grant notes/* must NOT cover notes/sub/deep.md (glob does not cross slash)")
-	}
-}
-
-// TestFile_DirSuggestions_ContainingDir proves the widening a human is offered on a file write is the
-// containing directory ("notes/*"); a write at the workspace root offers none.
-func TestFile_DirSuggestions_ContainingDir(t *testing.T) {
-	root := t.TempDir()
-	var suggested []gate.Grant
-	approver := approverFunc(func(_ context.Context, _ gate.Action, s []gate.Grant) (bool, gate.Grant, gate.Recall, error) {
-		suggested = s
-		return true, gate.Grant{Kind: tools.FileKind, Target: "notes/todo.md"}, gate.RecallSession, nil
-	})
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallSession) })
-
-	write := toolByName(t, root, "file_write")
-	ctx := gate.With(context.Background(), ask, gate.NewMemGrants(), approver)
-	if _, err := write.Call(ctx, `{"path":"notes/todo.md","content":"x"}`); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if len(suggested) != 1 || suggested[0].Target != "notes/*" {
-		t.Fatalf("containing-dir widening = %+v, want [{file notes/*}]", suggested)
-	}
-
-	suggested = nil
-	if _, err := write.Call(ctx, `{"path":"root.md","content":"x"}`); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if len(suggested) != 0 {
-		t.Fatalf("a root-level file should offer no widening, got %+v", suggested)
-	}
-}
-
 // TestFile_Search covers the search edges: a slashless pattern matches names at any depth, a bad glob
 // is a clear error, and a capped sweep is flagged rather than read as complete.
 func TestFile_Search(t *testing.T) {
@@ -398,7 +350,7 @@ func TestFile_Search(t *testing.T) {
 
 	t.Run("truncation flagged", func(t *testing.T) {
 		big := t.TempDir()
-		for i := 0; i < 550; i++ {
+		for i := range 550 {
 			if err := os.WriteFile(filepath.Join(big, "f"+strconv.Itoa(i)+".txt"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -446,7 +398,7 @@ func TestFile_Stat_MissingPath_ExistsFalse(t *testing.T) {
 func TestFile_Write_CreatesParentsPerms(t *testing.T) {
 	root := t.TempDir()
 	write := toolByName(t, root, "file_write")
-	if _, err := write.Call(context.Background(), `{"path":"a/b/c.txt","content":"hi"}`); err != nil {
+	if _, err := write.Call(allowAll(context.Background()), `{"path":"a/b/c.txt","content":"hi"}`); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	dirInfo, err := os.Stat(filepath.Join(root, "a"))

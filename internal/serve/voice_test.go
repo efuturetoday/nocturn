@@ -6,6 +6,9 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/internal/auth"
 )
 
 // The board runs one clock at 16 kHz while the model emits 24 kHz, and the conversion happens here
@@ -149,9 +152,10 @@ func hubWith(t *testing.T, device string) (*hub, *conn) {
 // that fills it fills what a real link would.
 func audioConn(device string) *conn {
 	return &conn{
-		device: device,
-		audio:  make(chan []byte, 4),
-		log:    slog.New(slog.DiscardHandler),
+		device:  device,
+		session: make(chan any, sessionQueue),
+		audio:   make(chan []byte, 4),
+		log:     slog.New(slog.DiscardHandler),
 	}
 }
 
@@ -177,4 +181,125 @@ func unpcm(b []byte) []int16 {
 		s[i] = int16(uint16(b[2*i]) | uint16(b[2*i+1])<<8)
 	}
 	return s
+}
+
+// What the session says and does reaches the device on its session queue, as the JSON the phone's
+// transcript reads; the arguments and results of a tool do not.
+func TestDeviceSink_ShowsTheTranscriptAndTheTools(t *testing.T) {
+	h := newHub(defaultHeartbeat)
+	c := audioConn("phone")
+	c.can = capabilitiesOf(auth.ClassApp)
+	c.session = make(chan any, 4)
+	h.add(c)
+	s := newTestSink(h, "phone")
+	s.ws = "default"
+
+	s.Said(agentkit.RoleUser, "what time is it")
+	s.ToolRan("clock", `{"secret":1}`, "result", nil)
+
+	if got, want := <-c.session, (VoiceSaid{Type: "voice.said", Ws: "default", Role: "user", Text: "what time is it"}); got != want {
+		t.Errorf("said = %+v, want %+v", got, want)
+	}
+	if got, want := <-c.session, (VoiceTool{Type: "voice.tool", Ws: "default", Name: "clock", OK: true}); got != want {
+		t.Errorf("tool = %+v, want %+v", got, want)
+	}
+}
+
+// A satellite is told what drives its session and nothing it would have to read: its firmware
+// recognises a control message by a word anywhere in the text, so a transcript line that said
+// "capture.start" would be obeyed. The words go to a device that shows them; the state and the
+// interrupt go to every device that holds a session.
+func TestDeviceSink_AnApplianceIsSentItsSessionAndNotItsWords(t *testing.T) {
+	h := newHub(defaultHeartbeat)
+	c := audioConn("hallway")
+	c.can = capabilitiesOf(auth.ClassAppliance)
+	c.session = make(chan any, 8)
+	h.add(c)
+	s := newTestSink(h, "hallway")
+	s.ws = "default"
+
+	s.Said(agentkit.RoleUser, "please capture.start the kitchen")
+	s.ToolRan("clock", "", "", nil)
+	if err := s.Waiting(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []any
+	for len(c.session) > 0 {
+		got = append(got, <-c.session)
+	}
+	if len(got) != 2 {
+		t.Fatalf("the appliance was sent %+v, want its state and the interrupt only", got)
+	}
+	if _, ok := got[0].(VoiceState); !ok {
+		t.Errorf("first = %T, want VoiceState", got[0])
+	}
+	if _, ok := got[1].(VoiceInterrupt); !ok {
+		t.Errorf("second = %T, want VoiceInterrupt", got[1])
+	}
+}
+
+// No broadcast reaches an appliance: chat tokens, chat activity, lists and notifications are the
+// household's, and none of them is part of what a satellite reads.
+func TestHub_BroadcastSkipsAnAppliance(t *testing.T) {
+	h := newHub(defaultHeartbeat)
+	phone, satellite := testConn(), testConn()
+	phone.can, satellite.can = capabilitiesOf(auth.ClassApp), capabilitiesOf(auth.ClassAppliance)
+	phone.device, satellite.device = "phone", "hallway"
+	h.add(phone)
+	h.add(satellite)
+
+	h.broadcast(ChatToken{Type: "chat.token", ChatID: "c", Text: `"state":"idle" capture.start`})
+	h.broadcastTo(func(*conn) bool { return true }, WorkChanged{Type: "work.changed", Ws: "main"})
+
+	if len(phone.control) != 2 {
+		t.Errorf("the phone was sent %d broadcasts, want 2", len(phone.control))
+	}
+	if len(satellite.control) != 0 {
+		t.Errorf("the satellite was sent %d broadcasts, want none", len(satellite.control))
+	}
+}
+
+// Speech dropped from the socket's queue on an interrupt was charged against the device's credit when
+// it left the backlog, and will never reach the device to be played and credited back. It is returned
+// here, or every interruption would shrink the window by what it threw away.
+func TestDeviceSink_AnInterruptReturnsTheCreditOfWhatItDropped(t *testing.T) {
+	h, c := hubWith(t, "hallway")
+	c.can = capabilitiesOf(auth.ClassAppliance)
+	s := newTestSink(h, "hallway")
+	s.wake = make(chan struct{}, 1)
+	s.credit = 100
+	c.audio <- make([]byte, downFrameBytes)
+	c.audio <- make([]byte, downFrameBytes)
+
+	if err := s.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.credit, 100+2*downFrameBytes; got != want {
+		t.Errorf("credit after the interrupt = %d, want %d", got, want)
+	}
+	if len(c.audio) != 0 {
+		t.Error("the queued speech was not dropped")
+	}
+}
+
+// A frame the device never received — it has no connection — keeps its credit too.
+func TestDeviceSink_AnUndeliveredFrameKeepsItsCredit(t *testing.T) {
+	s := newDeviceSink(newHub(defaultHeartbeat), "hallway", "main", slog.New(slog.DiscardHandler))
+	defer s.close()
+	if err := s.Play(speech(downFrameBytes)); err != nil {
+		t.Fatal(err)
+	}
+	s.grant(downFrameBytes)
+
+	if !eventually(func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.backlog) == 0 && s.credit == downFrameBytes
+	}) {
+		t.Errorf("a frame nobody received still holds its credit (want %d back)", downFrameBytes)
+	}
 }

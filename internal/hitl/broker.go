@@ -11,13 +11,13 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"strconv"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
-	"github.com/efuturetoday/nocturn/internal/tools"
+	"github.com/efuturetoday/nocturn/internal/turnctx"
 )
 
 // approvalTimeout bounds how long an Ask waits before failing closed (deny).
@@ -43,6 +43,19 @@ type Approval struct {
 	ChatID  string      // the chat/agent run whose turn raised it, for provenance ("" = not chat-scoped)
 	Action  gate.Action // what is being asked, verbatim
 	Options []Option    // the answers on offer, in presentation order; never empty
+
+	// Detail is what the asking workspace added (WithDetail): whom the call is for, the secret, the
+	// lock, the length of "for a while". The zero Detail is a broker asked without one.
+	Detail Detail
+	// Args is a short summary of the call's arguments (Summarize): what the model wrote, to be shown
+	// as data beside the action and never as part of it.
+	Args string
+	// At is when it was asked, Expires when it is refused for want of an answer.
+	At, Expires time.Time
+	// Again says it is presented again — to a device that attached or came to the foreground while it
+	// was open — and was not asked just now. A device does not interrupt for it: it waits where open
+	// questions wait, until the person looks (a push tapped, the Inbox, the chat it belongs to).
+	Again bool
 }
 
 // Option is one answer on offer. ID is what a client sends back to choose it — minted here, so a
@@ -157,7 +170,9 @@ func (b *Broker) presentPending(ctx context.Context, s Sink) {
 	maps.Copy(open, b.pending)
 	b.mu.Unlock()
 	for _, p := range open {
-		s.Approval(ctx, p.present)
+		again := p.present
+		again.Again = true
+		s.Approval(ctx, again)
 	}
 }
 
@@ -188,12 +203,17 @@ func (b *Broker) Resolve(id, option string) {
 // around this call.
 func (b *Broker) Ask(ctx context.Context, a gate.Action, ceiling gate.Recall, suggest []gate.Grant) (bool, gate.Grant, gate.Recall, error) {
 	opts := options(a, ceiling, suggest)
+	asked := time.Now()
 	present := Approval{
 		ID:      newID(),
 		Frame:   agentkit.FrameFrom(ctx), // the tool call asking — for the UI to tie the prompt to it
-		ChatID:  tools.ChatID(ctx),       // the chat/agent run whose turn raised it — for provenance
+		ChatID:  turnctx.ChatID(ctx),     // the chat/agent run whose turn raised it — for provenance
 		Action:  a,
 		Options: opts,
+		Detail:  detailOf(ctx),
+		Args:    Summarize(agentkit.CallArgs(ctx)),
+		At:      asked,
+		Expires: asked.Add(approvalTimeout),
 	}
 	ch := make(chan string, 1)
 
@@ -248,6 +268,31 @@ func (b *Broker) conclude(ctx context.Context, id string) {
 	}
 }
 
+// Waiting lists the approvals waiting for an answer right now, oldest first.
+func (b *Broker) Waiting() []Approval {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	out := make([]Approval, 0, len(b.pending))
+	for _, p := range b.pending {
+		out = append(out, p.present)
+	}
+	b.mu.Unlock()
+	slices.SortFunc(out, func(a, b Approval) int { return a.At.Compare(b.At) })
+	return out
+}
+
+// Pending counts the approvals waiting for an answer right now.
+func (b *Broker) Pending() int {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.pending)
+}
+
 // AnyActive reports whether any attached connection is currently in the foreground. It is the same
 // presence that routes approvals, exposed so proactive notifications route the same either/or way: a
 // message goes over the live connection when a device is watching, and out of band (a push) only when
@@ -279,33 +324,14 @@ func (b *Broker) activeSinks() []Sink {
 	return out
 }
 
-// options builds the answers on offer for an action: allow once (RecallNever — nothing remembered,
-// asks again next time), for this session, always — each on the action's EXACT target — then the
-// tool's suggested widenings, each always-remembered. The order is the presentation order. The ids
-// are opaque to a client, which chooses by echoing one back; a client keying off them instead of off
-// Recall and Widens is a client bug, because this mapping is the authoritative one either way.
-// Every answer passes gate.Offerable first, so the sheet never shows one the gate would narrow
-// afterwards. A ceiling of RecallNever therefore leaves exactly "once" — which is the truth about a
-// kind that is asked every time, and better said than dressed up as three buttons doing one thing.
-// The rule lives in gate because internal/tui builds the same sheet for the terminal.
+// options is gate.Answers as the broker offers them: each answer's Name is its id, opaque to a client,
+// which chooses by echoing one back. A client keying off the ids instead of off Recall and Widens is a
+// client bug, because this mapping is the authoritative one either way.
 func options(a gate.Action, ceiling gate.Recall, suggest []gate.Grant) []Option {
-	exact := gate.Grant{Kind: a.Kind, Target: a.Target}
-	var opts []Option
-	add := func(id string, want gate.Recall, g gate.Grant, widens bool) {
-		recall, ok := gate.Offerable(want, ceiling, widens)
-		if !ok {
-			return
-		}
-		opts = append(opts, Option{ID: id, Recall: recall, Grant: g, Widens: widens})
-	}
-	answer := func(id string, want gate.Recall) { add(id, want, exact, false) }
-	widening := func(id string, g gate.Grant) { add(id, gate.RecallAlways, g, true) }
-
-	answer("once", gate.RecallNever)
-	answer("session", gate.RecallSession)
-	answer("always", gate.RecallAlways)
-	for i, s := range suggest {
-		widening("widen"+strconv.Itoa(i), s)
+	answers := gate.Answers(a, ceiling, suggest)
+	opts := make([]Option, 0, len(answers))
+	for _, ans := range answers {
+		opts = append(opts, Option{ID: ans.Name, Recall: ans.Recall, Grant: ans.Grant, Widens: ans.Widens})
 	}
 	return opts
 }

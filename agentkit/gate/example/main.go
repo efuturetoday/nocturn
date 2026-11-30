@@ -33,7 +33,7 @@ func main() {
 		func(context.Context, string) (string, error) { return "ran", nil })
 
 	// send: ask, remember always. pay: ask EVERY time (irreversible). exec: denied.
-	policy := gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+	policy := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 		switch a.Kind {
 		case "exec":
 			return gate.Denied()

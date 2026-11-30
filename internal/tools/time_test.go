@@ -14,10 +14,10 @@ import (
 // under a deny-all policy) and returns the fixed {unix, iso, utc, timezone, offset_seconds} shape, with
 // utc parseable as RFC3339.
 func TestTimeNow_Ungated_JSONShape(t *testing.T) {
-	timeNow := toolFrom(t, tools.Config{}, "time_now")
+	timeNow := toolFrom(t, tools.Config{Scanner: testScanner()}, "time_now")
 
 	// A deny-all policy would block any GATED tool; time_now must ignore it entirely.
-	ctx := gate.With(context.Background(), gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.Denied() }), nil, nil)
+	ctx := gate.With(context.Background(), gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.Denied() }), nil, nil)
 	out, err := timeNow.Call(ctx, `{}`)
 	if err != nil {
 		t.Fatalf("time_now errored under a deny-all policy (should be ungated): %v", err)

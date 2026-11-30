@@ -1,0 +1,31 @@
+/* The one place a column's geometry is written (page-body.ts says why). The box is the measure with
+   the gutter inside it, as a sheet's and the composer's are. `width: 100%` keeps it full width where
+   it is a flex item (the voice screen), whose auto margins would otherwise shrink it to its content. */
+:host {
+  --n-page-body-measure: var(--n-measure);
+  --n-page-body-end: var(--n-space-8);
+
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--n-page-body-measure);
+  margin-inline: auto;
+  padding: 0 var(--n-gutter) var(--n-page-body-end);
+}
+:host(.wide) {
+  --n-page-body-measure: var(--n-measure-wide);
+}
+:host(.fill) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+:host(.end-foot) {
+  --n-page-body-end: var(--n-space-4);
+}
+:host(.end-screen) {
+  --n-page-body-end: calc(var(--n-space-6) + var(--n-safe-bottom));
+}
+:host(.end-none) {
+  --n-page-body-end: 0px;
+}

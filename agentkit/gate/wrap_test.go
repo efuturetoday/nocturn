@@ -69,33 +69,45 @@ func TestWrap_Allowed_CallsUnderlying(t *testing.T) {
 	}
 }
 
-// WrapAll wraps every tool in a set and leaves the originals untouched: under a Deny policy the wrapped
-// tools are blocked while the untouched originals still run.
-func TestWrapAll_WrapsEveryTool_OriginalsUnchanged(t *testing.T) {
+// With gates every ToolSet.Call on the tool's name through agentkit's CallGuard, with no wrapping:
+// under a Deny policy no tool of a plain, unwrapped set runs.
+func TestWith_GatesToolSetCallsByName(t *testing.T) {
 	notify := &recordTool{name: "notify"}
 	del := &recordTool{name: "delete"}
-	orig := agentkit.ToolSet{"notify": notify, "delete": del}
-
-	wrapped := gate.WrapAll(orig)
-	if len(wrapped) != len(orig) {
-		t.Fatalf("wrapped set has %d tools, want %d", len(wrapped), len(orig))
-	}
+	set := agentkit.ToolSet{"notify": notify, "delete": del}
 
 	ctx := gate.With(context.Background(), policyReturning(gate.Denied()), gate.NewMemGrants(), nil)
-	for name, tool := range wrapped {
-		if _, err := tool.Call(ctx, "{}"); !errors.Is(err, gate.ErrDenied) {
-			t.Fatalf("wrapped %q Call = %v, want ErrDenied", name, err)
+	for name := range set {
+		if _, err := set.Call(ctx, name, "{}"); !errors.Is(err, gate.ErrDeniedPolicy) {
+			t.Fatalf("ToolSet.Call(%q) = %v, want ErrDeniedPolicy", name, err)
 		}
 	}
 	if notify.callCount() != 0 || del.callCount() != 0 {
-		t.Fatalf("underlying tools ran under Deny: notify=%d delete=%d, want 0/0", notify.callCount(), del.callCount())
+		t.Fatalf("tools ran under Deny: notify=%d delete=%d, want 0/0", notify.callCount(), del.callCount())
 	}
+}
 
-	// The originals in the source set are ungated — they run even with a Deny policy in ctx.
-	if _, err := orig["notify"].Call(ctx, "{}"); err != nil {
-		t.Fatalf("original notify Call = %v, want nil (unchanged, ungated)", err)
+// The name check is per call and per name: a policy that denies one Kind leaves the other tools of
+// the same set running.
+func TestWith_NameCheckIsPerTool(t *testing.T) {
+	notify := &recordTool{name: "notify"}
+	del := &recordTool{name: "delete"}
+	set := agentkit.ToolSet{"notify": notify, "delete": del}
+	policy := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
+		if a.Kind == "delete" {
+			return gate.Denied()
+		}
+		return gate.Allowed()
+	})
+	ctx := gate.With(context.Background(), policy, gate.NewMemGrants(), nil)
+
+	if _, err := set.Call(ctx, "notify", "{}"); err != nil {
+		t.Fatalf("notify = %v, want nil", err)
 	}
-	if notify.callCount() != 1 {
-		t.Fatalf("original notify ran %d times, want 1", notify.callCount())
+	if _, err := set.Call(ctx, "delete", "{}"); !errors.Is(err, gate.ErrDenied) {
+		t.Fatalf("delete = %v, want ErrDenied", err)
+	}
+	if notify.callCount() != 1 || del.callCount() != 0 {
+		t.Fatalf("notify=%d delete=%d, want 1/0", notify.callCount(), del.callCount())
 	}
 }

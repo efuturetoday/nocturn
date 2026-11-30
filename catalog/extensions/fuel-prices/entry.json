@@ -1,0 +1,12 @@
+{
+  "title": "Fuel prices",
+  "description": "Fuel prices at the stations near one of your places in Germany, cheapest first, from Tankerkönig. Needs your places shared with it (Settings → Household) and, for live prices, a free Tankerkönig API key; without one it shows sample stations.",
+  "homepage": "https://creativecommons.tankerkoenig.de/",
+  "tags": ["everyday", "web"],
+  "category": "on-the-go",
+  "publisher": "nocturn",
+  "featured": true,
+  "pitch": "The cheapest fuel near home, always on your Home page.",
+  "example": "Where is diesel cheapest near home right now?",
+  "serial": 2
+}

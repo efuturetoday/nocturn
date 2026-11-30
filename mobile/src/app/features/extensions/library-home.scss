@@ -1,0 +1,139 @@
+:host {
+  display: block;
+}
+.search {
+  margin-top: var(--n-space-3);
+}
+/* What an entry is: the selector, always in view (a phone's line wide, no wider: four words need no
+   desktop's width), and one line under it in sub: the chosen kind's mark and meaning, or the question
+   that opens "What's what". */
+.kinds {
+  max-width: 520px;
+  margin-top: var(--n-space-3);
+}
+.meaning {
+  display: flex;
+  align-items: baseline;
+  gap: var(--n-space-2);
+  margin: var(--n-space-2) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.meaning app-kind-glyph {
+  color: var(--n-text);
+}
+/* The question is a quiet word: underlined, in muted ink; ink under a pointer and while pressed. */
+.ask {
+  min-height: 44px;
+  margin-block: -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ask:hover {
+    color: var(--n-text);
+  }
+}
+.ask:active {
+  color: var(--n-text);
+}
+.ask:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+.lead {
+  margin: 0 0 var(--n-space-2);
+  font: var(--n-type-body);
+  color: var(--n-text-muted);
+}
+/* The shelves as chips: square keys in a hairline outline, the chosen one lit (fill, ink and a 2px
+   bar), in a row that scrolls sideways and keeps its fling to itself. */
+.chips {
+  display: flex;
+  gap: var(--n-space-2);
+  margin: var(--n-space-3) calc(-1 * var(--n-gutter)) 0;
+  padding: 0 var(--n-gutter) var(--n-space-1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.chip {
+  position: relative;
+  flex: none;
+  height: 30px;
+  padding: 0 var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text-muted);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* Drawn 30px; the target reaches 44px. */
+.chip::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover {
+    background: var(--n-hover);
+    color: var(--n-text);
+  }
+}
+.chip:active {
+  background: var(--n-fill);
+  transition: none;
+}
+.chip.on {
+  background: var(--n-fill);
+  color: var(--n-text);
+  box-shadow: inset 0 calc(-1 * var(--n-line-mark)) 0 var(--n-text);
+}
+.chip:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+/* The Featured shelf scrolls sideways, a card and a bit to a phone's width, three to a desktop's. */
+.spotlight {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(260px, calc((100% - 2 * var(--n-space-3)) / 3));
+  gap: var(--n-space-3);
+  margin: 0 calc(-1 * var(--n-gutter));
+  padding: var(--n-space-3) var(--n-gutter) var(--n-space-1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 var(--n-gutter);
+  scrollbar-width: none;
+}
+.spotlight app-library-card {
+  scroll-snap-align: start;
+}
+/* A shelf: two cards to a phone's line, as many as fit at 160px, never more than four. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(160px, calc((100% - 3 * var(--n-space-3)) / 4)), 1fr));
+  gap: var(--n-space-3);
+  padding-top: var(--n-space-3);
+}
+n-row[action] {
+  margin-top: var(--n-space-5);
+}
+.note {
+  margin: var(--n-space-4) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}

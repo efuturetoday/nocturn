@@ -6,5 +6,10 @@
     "home",
     "web"
   ],
-  "serial": 1
+  "category": "home",
+  "publisher": "nocturn",
+  "featured": true,
+  "pitch": "Lights, heating and sensors, through your own Home Assistant.",
+  "example": "Is any window open downstairs?",
+  "serial": 2
 }

@@ -38,17 +38,22 @@ type ToolStart struct {
 }
 
 // ToolEnd carries the outcome of a tool's Call, including its wall-clock Duration (per-call, a
-// tool-level number — not turn-level).
+// tool-level number — not turn-level), the images it and the calls under it made (AttachImages),
+// by reference and without Data, and the Blocks the call showed the person (Show), which the model
+// never sees; nil when it showed none or failed.
 type ToolEnd struct {
 	Frame, ID          uint64
 	Tool, Args, Result string
+	Images             []Image
 	Err                error
+	Blocks             []Block
 	Duration           time.Duration
 }
 
 // TurnStart / TurnEnd bracket a whole turn. TurnEnd carries the turn's accumulated TokenCount
 // (summed across every model round-trip) and the stop reason, if any (Err = ErrMaxSteps /
-// ErrTokenLimit / context deadline). For a subagent turn, Frame is the enclosing AgentTool call.
+// ErrTokenLimit / ErrTurnTimeout / context.Canceled). For a subagent turn, Frame is the enclosing
+// AgentTool call.
 type TurnStart struct{ Frame uint64 }
 type TurnEnd struct {
 	Frame  uint64

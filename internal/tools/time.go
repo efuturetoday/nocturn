@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/agentkit/gate"
 )
 
 // timeTool builds time_now. It is UNGATED — zero authority, no Target, no gate.Check — because a
@@ -13,7 +14,7 @@ import (
 // almost every agent needs to know the current date/time. Returns a JSON object so a caller gets the
 // unix seconds, an RFC3339 string, and the host timezone in one shot.
 func timeTool() (agentkit.Tool, error) {
-	return agentkit.NewTool("time_now",
+	t, err := agentkit.NewTool("time_now",
 		"Return the current date and time. Takes no arguments. Returns a JSON object "+
 			`{"unix", "iso" (local RFC3339), "utc", "timezone", "offset_seconds"}.`,
 		func(context.Context, string) (string, error) {
@@ -32,4 +33,9 @@ func timeTool() (agentkit.Tool, error) {
 			return string(out), nil
 		},
 	)
+	if err != nil {
+		return nil, err
+	}
+	// It reads the clock and nothing else.
+	return gate.WithReadOnly(t), nil
 }

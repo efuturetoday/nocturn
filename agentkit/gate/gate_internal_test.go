@@ -65,10 +65,10 @@ func TestRecall_Ordering_MinRestrictiveWins(t *testing.T) {
 // ctx — a sub-agent inherits the same perms and gains no new authority. No machinery = nil.
 func TestWith_InheritedByNestedCtx(t *testing.T) {
 	if from(context.Background()) != nil {
-		t.Fatal("from on a bare ctx = non-nil, want nil (gating opt-in)")
+		t.Fatal("from on a bare ctx = non-nil, want nil (Check then fails closed)")
 	}
 
-	pol := PolicyFunc(func(Action) Ruling { return Denied() })
+	pol := PolicyFunc(func(context.Context, Action) Ruling { return Denied() })
 	g := NewMemGrants()
 	ctx := With(context.Background(), pol, g, nil)
 

@@ -1,0 +1,42 @@
+/*
+ * One pane per tab, side by side; the browser drags, flings and snaps. It fills the page's
+ * ion-content, which does not scroll itself.
+ */
+:host {
+  --n-pager-edge: 24px; /* PAGER_EDGE in pager.ts */
+
+  display: flex;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+:host::-webkit-scrollbar {
+  display: none;
+}
+
+ion-content.pane {
+  flex: 0 0 100%;
+  /* The side insets are the page's ion-content's (styles.scss), not each pane's again. */
+  margin-right: 0;
+  margin-left: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+/*
+ * The left edge of every pane: it scrolls the pane up and down but not the pager sideways, so a drag
+ * that starts here is the drawer's or swipe-back's. Sticky at the top, as tall as the pane, taking
+ * no room (its height given back by the margin).
+ */
+.edge {
+  position: sticky;
+  top: 0;
+  z-index: var(--n-layer-header);
+  width: var(--n-pager-edge);
+  height: var(--n-pager-height, 0);
+  margin-bottom: calc(-1 * var(--n-pager-height, 0px));
+  touch-action: pan-y;
+}

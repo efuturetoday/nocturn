@@ -52,11 +52,11 @@ func (h *capHandler) WithGroup(string) slog.Handler { return h }
 func TestCheck_LogsDeny(t *testing.T) {
 	cap := newCap()
 	ctx := gate.With(context.Background(),
-		gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.Denied() }),
+		gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.Denied() }),
 		gate.NewMemGrants(), nil)
 	ctx = gate.WithLogger(ctx, agentkit.SlogLogger(slog.New(cap)))
 
-	_ = gate.Check(ctx, gate.Action{Kind: "net", Target: "evil.com"}, nil)
+	_ = gate.Check(ctx, gate.Action{Kind: "net", Target: "evil.com"})
 
 	var found bool
 	for _, r := range *cap.recs {
@@ -78,17 +78,17 @@ func TestCheck_LogsDeny(t *testing.T) {
 // TestCheck_DenyReasons: each deny returns its reason-specific sentinel, and every one still matches
 // the ErrDenied umbrella so existing callers are unaffected.
 func TestCheck_DenyReasons(t *testing.T) {
-	deny := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.Denied() })
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallSession) })
+	deny := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.Denied() })
+	ask := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallSession) })
 	act := gate.Action{Kind: "net", Target: "x"}
 
 	// Policy deny.
-	err := gate.Check(gate.With(context.Background(), deny, gate.NewMemGrants(), nil), act, nil)
+	err := gate.Check(gate.With(context.Background(), deny, gate.NewMemGrants(), nil), act)
 	if !errors.Is(err, gate.ErrDeniedPolicy) || !errors.Is(err, gate.ErrDenied) {
 		t.Fatalf("policy deny = %v, want ErrDeniedPolicy (⊂ ErrDenied)", err)
 	}
 	// Ask with no grant and no approver → unattended.
-	err = gate.Check(gate.With(context.Background(), ask, gate.NewMemGrants(), nil), act, nil)
+	err = gate.Check(gate.With(context.Background(), ask, gate.NewMemGrants(), nil), act)
 	if !errors.Is(err, gate.ErrDeniedUnattended) || !errors.Is(err, gate.ErrDenied) {
 		t.Fatalf("unattended deny = %v, want ErrDeniedUnattended (⊂ ErrDenied)", err)
 	}
@@ -101,8 +101,8 @@ func TestCheck_DenyReasons(t *testing.T) {
 // TestCheck_Silent: with no logger installed, Check must not panic (nop path).
 func TestCheck_Silent(t *testing.T) {
 	ctx := gate.With(context.Background(),
-		gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.Denied() }), gate.NewMemGrants(), nil)
-	if err := gate.Check(ctx, gate.Action{Kind: "net", Target: "x"}, nil); err == nil {
+		gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.Denied() }), gate.NewMemGrants(), nil)
+	if err := gate.Check(ctx, gate.Action{Kind: "net", Target: "x"}); err == nil {
 		t.Fatal("want denied")
 	}
 }

@@ -18,8 +18,8 @@ import (
 	"github.com/efuturetoday/nocturn/internal/library"
 )
 
-// out is where the generated catalog goes: docs/public is copied to the site root by Astro, so this
-// is what the docs workflow publishes.
+// out is where the generated catalog goes: docs/public is the docs site's public folder, which
+// VitePress copies into the root of the GitHub Pages site, the URL library.DefaultURL points at.
 const out = "../docs/public/catalog.json"
 
 func main() {
@@ -34,7 +34,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	cat := library.Catalog{SchemaVersion: 1, Items: items}
+	cat := library.Catalog{SchemaVersion: library.SchemaVersion, Items: items}
 	cat.Version = revision(cat)
 	data, err := json.MarshalIndent(cat, "", "  ")
 	if err != nil {
@@ -50,8 +50,8 @@ func run() error {
 	return nil
 }
 
-// revision is the catalog's own version: a digest over every entry's identity, serial and content
-// digest, truncated for readability.
+// revision is the catalog's own version: a digest over every entry's identity, serial, content
+// digest, listing and shelf, truncated for readability.
 //
 // Derived from the CONTENT rather than from counts, because a count and a highest serial do not move
 // when an entry changes — which is precisely the moment a client comparing versions needs to notice.
@@ -60,7 +60,8 @@ func run() error {
 func revision(cat library.Catalog) string {
 	h := sha256.New()
 	for _, it := range cat.Items {
-		fmt.Fprintf(h, "%s\x00%d\x00%s\x00", it.ID, it.Serial, it.SHA256)
+		fmt.Fprintf(h, "%s\x00%d\x00%s\x00%s\x00%s\x00%v\x00", it.ID, it.Serial, it.SHA256,
+			library.ListingDigest(it.Listing()), it.Category, it.Featured)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }

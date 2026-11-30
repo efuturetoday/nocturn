@@ -15,7 +15,7 @@ import { Keyboard } from '@capacitor/keyboard';
  * The state is published TWICE, and the difference matters:
  *
  * - as signals, for anything Angular renders from it;
- * - as `--kb-height` and a `kb-open` class on the document element, for the CSS that moves the
+ * - as `--n-kb-height` and a `kb-open` class on the document element, for the CSS that moves the
  *   composer. That is not a shortcut around Angular. A page LEAVING during a route transition is
  *   OnPush and stops being change-detected, so a binding on it freezes mid-keyboard and the old
  *   chat.page had to strip the transform by hand in `ionViewWillLeave`. A root-level custom property
@@ -58,14 +58,14 @@ export class KeyboardService {
     this._height.set(height);
     this._open.set(true);
     const root = document.documentElement;
-    root.style.setProperty('--kb-height', `${height}px`);
+    root.style.setProperty('--n-kb-height', `${height}px`);
     root.classList.add('kb-open');
   }
 
   private hide(): void {
     this._height.set(0);
     this._open.set(false);
-    document.documentElement.style.setProperty('--kb-height', '0px');
+    document.documentElement.style.setProperty('--n-kb-height', '0px');
   }
 
   /** Guarded on `open`: keyboardDidHide arrives a beat after keyboardWillHide, and a fast

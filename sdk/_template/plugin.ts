@@ -7,6 +7,8 @@
 // Commit the produced plugin.js. Types come from ../nocturn.d.ts (see tsconfig.json).
 // With a bundler you can `import` npm packages; they get inlined into plugin.js.
 // (fetch/fs still route through the gate at runtime — that is provided by Nocturn.)
+// Each tool is `(args, ctx) => result`, by its name in plugin.json; the model sees
+// this one as weather_forecast.
 
 interface ForecastArgs {
   city: string;

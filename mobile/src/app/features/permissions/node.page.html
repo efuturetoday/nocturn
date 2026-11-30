@@ -1,0 +1,309 @@
+<n-page-header [heading]="node()?.name ?? 'Permission'" mono [sub]="kindLine()" back="/app/permissions" />
+
+<ion-content>
+  <n-page-body>
+    @if (perms.refusal(); as why) {
+      <n-note class="note" tone="danger"><b>Not changed.</b> {{ why }}</n-note>
+    } @else if (perms.warning(); as warn) {
+      <n-note class="note" tone="ask"><b>Stored, but:</b> {{ warn }}</n-note>
+    }
+
+    @if (perms.error(); as why) {
+      <n-state kind="error" title="The tree could not be read." [text]="why" (retry)="perms.refresh()" />
+    } @else if (!perms.tree()) {
+      <n-state kind="loading" [rows]="5" />
+    } @else if (!node()) {
+      <n-state
+        kind="empty"
+        [count]="0"
+        title="Not in this tree"
+        [text]="'There is no ' + (path() ?? 'place') + ' in this workspace’s tree. It may have been removed with its extension.'"
+      />
+    } @else {
+      @let n = node()!;
+
+      @if (n.kind === 'secret') {
+        <n-section-head label="Secret" />
+        <div class="facts">
+          <n-fact label="Source">{{ n.from || 'nocturn’s vault' }}</n-fact>
+          <n-fact label="Sent to" note="Exact hosts only. The value is never shown, here or to the model.">
+            @for (d of n.destinations ?? []; track d) {
+              <div>{{ d }}</div>
+            } @empty {
+              <span class="warn"><n-led state="ask" />nowhere yet</span>
+            }
+          </n-fact>
+        </div>
+        @if (!n.destinations?.length) {
+          <n-note class="note" tone="ask">
+            This secret has no destination, so it cannot be used. Give its item a URI in Vaultwarden.
+          </n-note>
+        }
+      }
+
+      @if (typed()) {
+        <n-section-head [label]="words().plural" />
+        @if (asList()) {
+          <div class="plist">
+            @for (r of listRows(); track r.pattern) {
+              <n-row
+                interactive
+                mono
+                [name]="r.label"
+                [sub]="selected() === r.pattern ? 'Shown below' : undefined"
+                (click)="selected.set(r.pattern)"
+              >
+                @if (r.look; as l) {
+                  <n-led-cell [state]="l.state" [word]="l.word" [variant]="l.variant" [detail]="l.detail" />
+                }
+                @if (r.removable) {
+                  <button
+                    n-button
+                    small
+                    kind="destructive"
+                    type="button"
+                    [attr.aria-label]="'Remove ' + r.label"
+                    [disabled]="!online()"
+                    (click)="$event.stopPropagation(); remove(r.pattern)"
+                  >
+                    Remove
+                  </button>
+                }
+              </n-row>
+            }
+            <n-row action [name]="'Add a ' + words().one" interactive (click)="startAdd()" />
+          </div>
+        } @else {
+          <div class="patterns" role="group" [attr.aria-label]="words().plural">
+            @for (row of optionRows(); track $index) {
+              <n-select
+                size="sm"
+                lower
+                [options]="row"
+                [value]="selected()"
+                (valueChange)="choosePattern($event)"
+                [label]="words().plural"
+              />
+            }
+          </div>
+          <n-row action [name]="'Add a ' + words().one" interactive (click)="startAdd()" />
+        }
+      }
+
+      <div class="who">
+        <span class="cap">{{ heading() }}</span>
+        @if (selected()) {
+          <span class="id">{{ selected() === '*' ? '*' : selected() }}</span>
+        }
+        <span class="rule" aria-hidden="true"></span>
+      </div>
+
+      @if (blocked(); as why) {
+        <p class="why">{{ why }}</p>
+      }
+      @if (selected() === '*') {
+        <n-note class="note" tone="ask">
+          {{ words().any }} is a blank cheque: allowed, every {{ words().one }} passes.
+        </n-note>
+      }
+      @if (draft() && selected() === draft()) {
+        <p class="why">{{ draft() }} is stored once you set a cell for it.</p>
+      }
+
+      @if (segments().length > 1) {
+        <div class="segments ion-hide-md-up" role="group" aria-label="Holders by kind">
+          @for (row of segmentRows(); track $index) {
+            <n-select
+              size="sm"
+              [options]="row"
+              [value]="segment()"
+              (valueChange)="segment.set($event ?? 'builtin')"
+              label="Holders by kind"
+            />
+          }
+        </div>
+        <n-select
+          class="segments ion-hide-md-down"
+          size="sm"
+          [options]="segments()"
+          [value]="segment()"
+          (valueChange)="segment.set($event ?? 'builtin')"
+          label="Holders by kind"
+        />
+      }
+      @if (segmentAbout(); as about) {
+        <p class="why">{{ about }}</p>
+      }
+
+      @for (h of shown(); track h.holder) {
+        <n-row [name]="h.label" [mono]="h.view.ident" [sub]="h.sub" wrap>
+          @if (h.cell.origin === 'set') {
+            <button below type="button" class="reset" [disabled]="!online()" (click)="reset(h.holder)">
+              Back to default
+            </button>
+          }
+          <n-switch3
+            [value]="h.value"
+            [unavailable]="h.unavailable"
+            [disabled]="!online()"
+            [label]="h.label + ' at ' + n.name"
+            (valueChange)="set(h.holder, $event)"
+          />
+        </n-row>
+      }
+
+      <n-row
+        class="lock"
+        name="Always ask"
+        wrap
+        [sub]="
+          lockedAbove()
+            ? 'Locked above this place: no answer can remember an allow here.'
+            : 'No answer can remember an allow here.'
+        "
+      >
+        <n-toggle
+          [checked]="locked()"
+          [disabled]="!online() || lockedAbove()"
+          label="Always ask"
+          (checkedChange)="lock($event)"
+        />
+      </n-row>
+
+      @if (ticks().length) {
+        <n-section-head label="Timed" [count]="ticks().length" />
+        @for (t of ticks(); track t.chat + t.pattern) {
+          <n-row mono [name]="t.title" [sub]="t.sub" wrap>
+            <n-track below [value]="t.share" />
+            <button n-button small type="button" [disabled]="!online()" (click)="endTick(t.chat, t.pattern)">
+              End now
+            </button>
+          </n-row>
+        }
+      }
+
+      @if (tools().length) {
+        <n-section-head [label]="n.id.startsWith('secret') ? 'Secrets' : 'Tools'" [count]="tools().length" />
+        @for (t of tools(); track t.node.id) {
+          <n-row nav mono [name]="t.node.name" (click)="openTool(t.node)">
+            @if (t.look; as l) {
+              <n-led-cell [state]="l.state" [word]="l.word" [variant]="l.variant" [detail]="l.detail" />
+            }
+          </n-row>
+        }
+        <p class="why">The cells are Chat’s. Open a tool for every holder.</p>
+      }
+
+      @if (removable()) {
+        <div class="actions">
+          <n-row [name]="'Remove ' + selected()" mono sub="Every rule here goes; asks first">
+            <button n-button small kind="destructive" type="button" [disabled]="!online()" (click)="remove()">
+              Remove
+            </button>
+          </n-row>
+        </div>
+      }
+
+      @if (typed()) {
+        <p class="foot">Allow on “{{ words().any }}” is a blank cheque and is shown as one in every list.</p>
+      }
+    }
+  </n-page-body>
+
+  <ion-modal
+    [isOpen]="adding()"
+    [handle]="false"
+    [breakpoints]="sheet.breakpoints"
+    [initialBreakpoint]="sheet.initialBreakpoint"
+    [cssClass]="sheet.cssClass"
+    (didDismiss)="adding.set(false)"
+  >
+    <ng-template>
+      <n-sheet
+        [label]="words().plural"
+        [ident]="node()?.name ?? ''"
+        [heading]="'Add a ' + words().one"
+        dismissLabel="Close"
+        (dismiss)="adding.set(false)"
+      >
+        <form class="add" (submit)="$event.preventDefault(); add()">
+          <textarea
+            class="field lines"
+            rows="4"
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+            [attr.aria-label]="words().plural + ', one per line'"
+            [placeholder]="
+              words().one === 'host'
+                ? 'nas.home.example\n*.home.example\nhttps://api.github.com/v3'
+                : words().one === 'command'
+                  ? 'fw.home.example docker ps *\n*.home.example systemctl status *'
+                  : words().one
+            "
+            [value]="addText()"
+            (input)="addText.set($any($event.target).value)"
+          ></textarea>
+          @if (addLines().length) {
+            <ul class="preview" aria-live="polite">
+              @for (l of addLines(); track $index) {
+                <li
+                  [class.bad]="l.status === 'invalid'"
+                  [class.skip]="l.status === 'duplicate' || l.status === 'existing'"
+                >
+                  <span
+                    class="mark"
+                    aria-hidden="true"
+                    >{{ l.status === 'ok' ? '+' : l.status === 'invalid' ? '×' : '=' }}</span
+                  >
+                  <span class="what">
+                    @if (l.status === 'invalid') {
+                      <b>{{ l.raw }}</b> {{ l.note }}
+                    } @else if (l.status === 'ok') {
+                      {{ l.note }}
+                      @if (lineStored(l)) {
+                        · stored
+                      }
+                    } @else {
+                      <b>{{ l.pattern }}</b> {{ l.note }}
+                    }
+                  </span>
+                </li>
+              }
+            </ul>
+          }
+          <div class="give">
+            <span class="cap">Gets</span>
+            <select
+              class="field"
+              aria-label="The holder the new patterns are set for"
+              [value]="addHolder()"
+              (change)="addHolder.set($any($event.target).value)"
+            >
+              @for (h of addHolders(); track h.value) {
+                <option [value]="h.value" [selected]="h.value === addHolder()">{{ h.label }}</option>
+              }
+            </select>
+            <n-select
+              size="sm"
+              [options]="addCells"
+              [value]="addCell()"
+              (valueChange)="addCell.set($any($event))"
+              label="Cell"
+            />
+          </div>
+          @if (perms.refusal(); as why) {
+            <p class="why bad">Not stored: {{ why }}</p>
+          }
+          <p class="why">
+            One rule is set per line. A pattern with <code>*</code> covers more than one {{ words().one }};
+            <code>*</code> alone is {{ words().any }}.
+          </p>
+          <button n-button kind="primary" block type="submit" [disabled]="!online() || !addable().length">
+            {{ addable().length > 1 ? 'Add ' + addable().length + ' ' + words().plural.toLowerCase() : 'Add' }}
+          </button>
+        </form>
+      </n-sheet>
+    </ng-template>
+  </ion-modal>
+</ion-content>

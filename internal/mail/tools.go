@@ -17,9 +17,10 @@ import (
 	"github.com/efuturetoday/nocturn/internal/secret"
 )
 
-// This file is the seam between the mailbox and the model. Three of the four tools are ungated and
-// one is not, and the asymmetry is the whole design: reading is context, sending is an effect in the
-// world that no one can take back. See ADR-17.
+// This file is the seam between the mailbox and the model. The three reading tools are ungated and
+// sending is not, and the asymmetry is the whole design: reading is context, sending is an effect in
+// the world that no one can take back. See ADR-17. Saving an attachment is a write into the
+// workspace, gated as every file write is (ADR-42).
 
 // maxLimit bounds how many messages one call may return. Not a performance limit — a cost one: a
 // listing is folded into the model's context verbatim, and a mailbox has no upper bound.
@@ -48,6 +49,10 @@ type Config struct {
 	// which is a workspace with no vault unlocked rather than a decision made here.
 	Scanner *secret.Scanner
 
+	// Files is where attachments come from and where a saved one goes: the workspace's mount and
+	// its kept files. Nil = a message carries no attachments and none is saved.
+	Files Files
+
 	// Log traces the effects — which folder was read, which recipients a message went to. Nil = silent.
 	Log *slog.Logger
 }
@@ -62,6 +67,7 @@ type Mailbox struct {
 	acct     Account
 	password func(name string) (string, bool)
 	scanner  *secret.Scanner
+	files    Files
 	log      *slog.Logger
 
 	// The two effect paths, swappable so the tests drive the gate and the scanner without a server.
@@ -100,13 +106,27 @@ func New(cfg Config) *Mailbox {
 		acct:     cfg.Account,
 		password: cfg.Password,
 		scanner:  cfg.Scanner,
+		files:    cfg.Files,
 		log:      log,
 		dial:     Dial,
 		send:     Send,
 	}
 }
 
-// Tools exposes the four mail tools.
+// Account is the account the mailbox was built for.
+func (m *Mailbox) Account() Account { return m.acct }
+
+// The names of the tools that are referred to elsewhere: the permission rule names each built-in
+// tool, and the documentation has a page per tool.
+const (
+	SendTool           = "mail_send"
+	AttachmentSaveTool = "mail_attachment_save"
+)
+
+// maxSaveBytes bounds an attachment saved into the workspace: a sender decides how large it is.
+const maxSaveBytes = 25 << 20
+
+// Tools exposes the five mail tools.
 //
 // Searching is its own tool rather than a flag on listing, because the tool the model picks IS the
 // intent — the same split as http_read against http_write. And sending is its own tool for a harder
@@ -139,7 +159,8 @@ func (m *Mailbox) Tools() ([]agentkit.Tool, error) {
 		return nil, err
 	}
 	read, err := agentkit.NewTool("mail_read",
-		"Read one message by its UID, as plain text. A message with no plain-text part comes back with an empty body.",
+		"Read one message by its UID, as plain text. A message with no plain-text part comes back with an empty body. "+
+			"Its attachments are listed (id, name, type, size); mail_attachment_save saves one into the workspace.",
 		m.read,
 		agentkit.WithSchema(agentkit.Object(
 			agentkit.Prop("uid", agentkit.Integer("The message UID, as returned by mail_list or mail_search")),
@@ -149,19 +170,49 @@ func (m *Mailbox) Tools() ([]agentkit.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	send, err := agentkit.NewTool("mail_send",
-		"Send a plain-text message from the household's own address. This leaves the household and cannot be undone; each recipient requires approval.",
+	send, err := agentkit.NewTool(SendTool,
+		"Send a message from the household's own address. This leaves the household and cannot be undone; each recipient requires approval. "+
+			"It may carry files nocturn holds: a workspace file by its path (a document in knowledge/ too), or a picture of this conversation by its ref.",
 		m.sendTool,
 		agentkit.WithSchema(agentkit.Object(
-			agentkit.Prop("to", agentkit.Array(agentkit.String("A recipient address"), "Recipient addresses")),
+			agentkit.Prop("to", agentkit.Array(agentkit.String("A recipient address").WithFormat(agentkit.FormatEmail), "Recipient addresses")),
 			agentkit.Prop("subject", agentkit.String("Subject line")),
-			agentkit.Prop("body", agentkit.String("Message text")),
+			agentkit.Prop("body", agentkit.String("Message text in Markdown: **bold**, *italics*, lists (- or 1.), "+
+				"[links](https://…) and > quotes. A line break stays a line break. No HTML: it is sent as the text it is.").
+				WithFormat(agentkit.FormatMarkdown)),
+			agentkit.Prop("attachments", agentkit.Array(agentkit.Object(
+				agentkit.Prop("path", agentkit.String("A workspace-relative path, e.g. knowledge/invoice.pdf")),
+				agentkit.Prop("ref", agentkit.String("The ref of a picture this conversation carries, instead of a path")),
+				agentkit.Prop("name", agentkit.String("The file name it is sent under (default: the path's own name)")),
+			).WithFormat(agentkit.FormatAttachment),
+				fmt.Sprintf("Files to attach, at most %d and %d MiB together", MaxAttachments, MaxAttachmentBytes>>20))),
 		).Require("to", "subject", "body")),
 	)
 	if err != nil {
 		return nil, err
 	}
-	return []agentkit.Tool{list, search, read, send}, nil
+	save, err := agentkit.NewTool(AttachmentSaveTool,
+		"Save one attachment of a message into the workspace, so the file tools and document tools can read it. "+
+			"This is a write and may require approval; it never overwrites a file.",
+		m.saveTool,
+		agentkit.WithSchema(agentkit.Object(
+			agentkit.Prop("message", agentkit.Integer("The message UID, as returned by mail_list or mail_search")),
+			agentkit.Prop("attachment", agentkit.String("The attachment's id, as mail_read lists it")),
+			agentkit.Prop("path", agentkit.String("Workspace-relative path to save it to (default mail/<its name>)")),
+			agentkit.Prop("folder", agentkit.String("Folder the message is in (default INBOX)")),
+		).Require("message", "attachment")),
+	)
+	if err != nil {
+		return nil, err
+	}
+	// Each recipient is a target: they are at "/to". A saved attachment's path is its target, at
+	// "/path" (or the default the tool makes when there is none).
+	// Listing, searching and reading peek: they mark nothing as read, so they only read. Saving writes
+	// into the workspace, so it does not.
+	return []agentkit.Tool{
+		gate.WithReadOnly(list), gate.WithReadOnly(search), gate.WithReadOnly(read),
+		gate.WithTargets(send, "/to"), gate.WithTargets(save, "/path"),
+	}, nil
 }
 
 // idleTimeout is how long an unused connection is kept. An authenticated IMAP session is a slot the
@@ -375,23 +426,81 @@ func (m *Mailbox) read(ctx context.Context, args string) (string, error) {
 		msg.Text = msg.Text[:maxBodyBytes] + "\n[…truncated]"
 	}
 	m.log.Debug("mail read", "folder", folder, "uid", a.UID)
+	atts := make([]map[string]any, 0, len(msg.Attachments))
+	for _, a := range msg.Attachments {
+		atts = append(atts, map[string]any{"id": a.ID, "name": a.Name, "type": a.MIME, "size": a.Size})
+	}
 	return m.marshalRedacted(map[string]any{
-		"uid":     msg.UID,
-		"from":    msg.From,
-		"to":      msg.To,
-		"subject": msg.Subject,
-		"date":    msg.Date.Format(time.RFC3339),
-		"body":    msg.Text,
+		"uid":         msg.UID,
+		"from":        msg.From,
+		"to":          msg.To,
+		"subject":     msg.Subject,
+		"date":        msg.Date.Format(time.RFC3339),
+		"body":        msg.Text,
+		"attachments": atts,
 	})
+}
+
+// saveTool saves one attachment of a message into the workspace. The order is the one every write
+// keeps: the attachment is fetched (a read, as mail_read is), its path is settled, and Files.Save asks
+// the gate about that path as a file write before it writes anything.
+func (m *Mailbox) saveTool(ctx context.Context, args string) (string, error) {
+	var a struct {
+		Message    uint32 `json:"message"`
+		Attachment string `json:"attachment"`
+		Path       string `json:"path"`
+		Folder     string `json:"folder"`
+	}
+	if err := json.Unmarshal([]byte(args), &a); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	if a.Message == 0 {
+		return "", errors.New("missing required field: message")
+	}
+	if a.Attachment == "" {
+		return "", errors.New("missing required field: attachment")
+	}
+	if m.files == nil {
+		return "", errors.New("attachments: this mailbox saves none here")
+	}
+	folder := folderOrDefault(a.Folder)
+	var (
+		got  Received
+		data []byte
+	)
+	if err := m.withClient(ctx, func(c *Client) (err error) {
+		got, data, err = c.Attachment(ctx, folder, a.Message, a.Attachment, maxSaveBytes)
+		return err
+	}); err != nil {
+		return "", err
+	}
+	if len(data) > maxSaveBytes {
+		return "", fmt.Errorf("attachment %s is larger than %d MiB; it was not saved", a.Attachment, maxSaveBytes>>20)
+	}
+	kind := DetectType(data, got.Name)
+	target := a.Path
+	if target == "" {
+		target = "mail/" + SafeName(got.Name, kind)
+	}
+	target, err := CleanPath(target)
+	if err != nil {
+		return "", err
+	}
+	if err := m.files.Save(ctx, target, data); err != nil {
+		return "", err
+	}
+	m.log.Info("mail attachment saved", "folder", folder, "uid", a.Message, "bytes", len(data))
+	return m.marshalRedacted(map[string]any{"path": target, "type": kind, "size": len(data)})
 }
 
 // sendTool is the gated path. The order is deliberate: every recipient clears the gate BEFORE the
 // message is scanned, and both happen before a single byte reaches a server.
 func (m *Mailbox) sendTool(ctx context.Context, args string) (string, error) {
 	var a struct {
-		To      []string `json:"to"`
-		Subject string   `json:"subject"`
-		Body    string   `json:"body"`
+		To          []string     `json:"to"`
+		Subject     string       `json:"subject"`
+		Body        string       `json:"body"`
+		Attachments []Attachment `json:"attachments"`
 	}
 	if err := json.Unmarshal([]byte(args), &a); err != nil {
 		return "", fmt.Errorf("invalid arguments: %w", err)
@@ -413,10 +522,20 @@ func (m *Mailbox) sendTool(ctx context.Context, args string) (string, error) {
 		a.To[i] = addr.Address
 	}
 
+	// The attachments are read BEFORE anybody is asked about a recipient: a path's read is put to the
+	// gate as a read (Files.Read), a kept file must be one this conversation carries, and the caps
+	// hold. A call that names a file it may not send fails here, at once, rather than after the owner
+	// approved a message that then cannot go; and an approval is never asked for a message that does
+	// not exist yet. The files are read again from the same arguments when an approved draft runs.
+	files, err := m.attach(ctx, a.Attachments)
+	if err != nil {
+		return "", err
+	}
+
 	// One Check per recipient. A single ask covering three addresses is a question a person cannot
 	// answer — and a grant remembered from it would carry an approval for each of them.
 	for _, to := range a.To {
-		if err := gate.Check(ctx, gate.Action{Kind: SendKind, Target: to}, AddressMatch, SendSuggestions(to)...); err != nil {
+		if err := gate.Check(ctx, gate.Action{Kind: SendKind, Target: to}); err != nil {
 			return "", err
 		}
 	}
@@ -425,8 +544,23 @@ func (m *Mailbox) sendTool(ctx context.Context, args string) (string, error) {
 	// which is the shortest exfiltration path in the tree. What comes back to the model says only that
 	// the send was refused — unlike a rejected http_write there is nothing here for it to correct, and
 	// naming the reason would tell it which text is a stored secret.
+	// The body leaves twice, as written and as the HTML rendered from it; the scanner reads that
+	// rendering's text too, where "hunter2-**und**-mehr" shows as the value it hides. Every
+	// attachment's name leaves too, and a text attachment's content is read as the body is; a
+	// binary one (a PDF, a picture) is not text the scanner can read.
 	if m.scanner != nil {
-		if err := m.scanner.ScanEgress(append([]string{a.Subject, a.Body}, a.To...)...); err != nil {
+		shown, err := renderedText(a.Body)
+		if err != nil {
+			return "", fmt.Errorf("render the message: %w", err)
+		}
+		parts := append([]string{a.Subject, a.Body, shown}, a.To...)
+		for _, f := range files {
+			parts = append(parts, f.Name)
+			if isText(f.MIME) {
+				parts = append(parts, string(f.Data))
+			}
+		}
+		if err := m.scanner.ScanEgress(parts...); err != nil {
 			m.log.Warn("mail send blocked: the message carried a stored secret", "recipients", len(a.To), "err", err)
 			return "", errors.New("sending was refused")
 		}
@@ -436,7 +570,7 @@ func (m *Mailbox) sendTool(ctx context.Context, args string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("no mail password stored — set it with: nocturn secret set %s/%s", m.name, CredentialSMTP)
 	}
-	if err := m.send(ctx, m.acct, password, Outgoing{To: a.To, Subject: a.Subject, Body: a.Body}); err != nil {
+	if err := m.send(ctx, m.acct, password, Outgoing{To: a.To, Subject: a.Subject, Body: a.Body, Files: files}); err != nil {
 		return "", err
 	}
 	// Count and domains, never the addresses and never the subject. A log line is not the
@@ -446,8 +580,12 @@ func (m *Mailbox) sendTool(ctx context.Context, args string) (string, error) {
 	for _, to := range a.To {
 		domains = append(domains, domainOf(to))
 	}
-	m.log.Info("mail sent", "recipients", len(a.To), "domains", domains)
-	return m.marshalRedacted(map[string]any{"sent": true, "to": a.To})
+	m.log.Info("mail sent", "recipients", len(a.To), "domains", domains, "attachments", len(files))
+	sentFiles := make([]map[string]any, 0, len(files))
+	for _, f := range files {
+		sentFiles = append(sentFiles, map[string]any{"name": f.Name, "type": f.MIME, "size": len(f.Data)})
+	}
+	return m.marshalRedacted(map[string]any{"sent": true, "to": a.To, "attachments": sentFiles})
 }
 
 // renderHeaders marshals a listing, redacting any vault value a message echoes back — mail is foreign

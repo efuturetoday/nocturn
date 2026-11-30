@@ -48,6 +48,9 @@ var signingKeys = []string{
 	// never in this repository — `go run catalog/sign.go -keygen` mints a replacement, and rotating
 	// means adding the new public key here, re-signing, and dropping the old one a release later.
 	"a8yd8mk+EY3kzgxOA5XgdkCBkECz4fWpKvBQQEKJaSU=",
+	// Its successor, minted when the first one's private half could not be found: every entry is
+	// signed with it, and the first is dropped once no daemon that knows only it is left.
+	"aaIRUF0LDuzelBDlwxo+27rFcphg5+ixPHho6eZfq1g=",
 }
 
 // devKeyEnv names an ADDITIONAL public key, for developing a plugin against a local catalog without a
@@ -82,53 +85,87 @@ func SignedStatement(s Signed) []byte {
 		"serial=" + strconv.Itoa(s.Serial) + "\n")
 }
 
-// verifyItemSignature reports whether an entry carries a signature by a key this build trusts.
+// verifyItemSignature reports whether an entry carries a signature by a key this build trusts, and
+// returns the entry as vouched for.
 //
 // needed comes from the SOURCE, never from what the entry contains: everything a remote catalog
 // offers is signed, so there is one kind of catalog entry rather than several with several trust
 // paths. A signature that IS present is verified either way, because a wrong one means somebody tried
 // and something is off.
-func verifyItemSignature(it Item, needed bool) error {
+//
+// An entry signed before the listing had a pitch, a publisher and an example verifies without them:
+// it is then kept, those three left out (unvouched), rather than dropped, so a catalog that gains its
+// shelf does not lose every entry signed before it until somebody re-signs them all. Nothing unsigned
+// is shown: the claims a signature did not cover are the ones taken away.
+func verifyItemSignature(it Item, needed bool) (vouched Item, unvouched bool, err error) {
 	if it.Signature == "" {
 		if !needed {
-			return nil
+			return it, false, nil
 		}
-		return errors.New("unsigned")
+		return Item{}, false, errors.New("unsigned")
 	}
 	sig, err := base64.StdEncoding.DecodeString(it.Signature)
 	if err != nil {
-		return fmt.Errorf("signature is not base64: %w", err)
+		return Item{}, false, fmt.Errorf("signature is not base64: %w", err)
 	}
+	keys, err := trustedKeys()
+	if err != nil {
+		return Item{}, false, err
+	}
+	if len(keys) == 0 {
+		return Item{}, false, errors.New("this build trusts no catalog signing key, so nothing can be installed")
+	}
+	if signedBy(keys, it, sig) {
+		return it, false, nil
+	}
+	bare := it
+	bare.Pitch, bare.Publisher, bare.Example = "", "", ""
+	if (it.Pitch != "" || it.Publisher != "" || it.Example != "") && signedBy(keys, bare, sig) {
+		return bare, true, nil
+	}
+	return Item{}, false, errors.New("no trusted key signed this entry")
+}
+
+// signedBy reports whether one of keys signed the entry's statement.
+func signedBy(keys []ed25519.PublicKey, it Item, sig []byte) bool {
 	msg := SignedStatement(Signed{
 		ID: it.ID, SHA256: it.SHA256, ListingSHA: it.listingDigest(), Serial: it.Serial,
 	})
-	keys, err := trustedKeys()
-	if err != nil {
-		return err
-	}
-	if len(keys) == 0 {
-		return errors.New("this build trusts no catalog signing key, so nothing can be installed")
-	}
 	for _, key := range keys {
 		if ed25519.Verify(key, msg, sig) {
-			return nil
+			return true
 		}
 	}
-	return errors.New("no trusted key signed this entry")
+	return false
 }
 
-// ListingDigest is the digest of what a person READS when deciding to install: the title, the
-// description, the homepage and the tags, in a fixed order.
+// Listing is what a person READS when deciding to install: the title, the description, the homepage
+// and the tags, and the shelf's claims about it (the pitch, the publisher, an example of what to ask).
+type Listing struct {
+	Title, Description, Homepage string
+	Tags                         []string
+	Pitch, Publisher, Example    string
+}
+
+// ListingDigest is the digest of a listing, in a fixed order.
 //
 // Computed from the entry itself rather than carried beside it, so a catalog cannot declare one
-// listing and show another.
-func ListingDigest(title, description, homepage string, tags []string) string {
+// listing and show another. The shelf's claims are hashed only when present, so a listing without
+// them has the digest it had before they existed, and the signatures made over it still hold.
+func ListingDigest(l Listing) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "title\x00%s\x00", title)
-	fmt.Fprintf(h, "description\x00%s\x00", description)
-	fmt.Fprintf(h, "homepage\x00%s\x00", homepage)
-	for _, t := range tags {
+	fmt.Fprintf(h, "title\x00%s\x00", l.Title)
+	fmt.Fprintf(h, "description\x00%s\x00", l.Description)
+	fmt.Fprintf(h, "homepage\x00%s\x00", l.Homepage)
+	for _, t := range l.Tags {
 		fmt.Fprintf(h, "tag\x00%s\x00", t)
+	}
+	for _, f := range []struct{ label, value string }{
+		{"pitch", l.Pitch}, {"publisher", l.Publisher}, {"example", l.Example},
+	} {
+		if f.value != "" {
+			fmt.Fprintf(h, "%s\x00%s\x00", f.label, f.value)
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

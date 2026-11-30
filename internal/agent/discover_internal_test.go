@@ -16,7 +16,7 @@ func TestLoadAgent_MissingName_LeftForDiscover(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a, err := loadAgent(path)
+	a, _, err := loadAgent(path)
 	if err != nil {
 		t.Fatalf("loadAgent = %v, want no error (name defaulting is Discover's job)", err)
 	}
@@ -28,7 +28,7 @@ func TestLoadAgent_MissingName_LeftForDiscover(t *testing.T) {
 func TestLoadAgent_AbsentFile_NilNil(t *testing.T) {
 	t.Parallel()
 
-	a, err := loadAgent(filepath.Join(t.TempDir(), "nope", "agent.md"))
+	a, _, err := loadAgent(filepath.Join(t.TempDir(), "nope", "agent.md"))
 	if err != nil {
 		t.Errorf("loadAgent on absent file returned error: %v", err)
 	}
@@ -37,56 +37,37 @@ func TestLoadAgent_AbsentFile_NilNil(t *testing.T) {
 	}
 }
 
-func TestSplitFrontmatter(t *testing.T) {
+// An agent.md is read with the shared frontmatter reader: no block means the whole file is the
+// instructions, a well-formed block is split off, and a block that never closes is refused, since its
+// tools and budget would otherwise be guessed.
+func TestLoadAgent_Frontmatter(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name     string
-		in       string
-		wantHead string
-		wantBody string
+	for _, tc := range []struct {
+		name, in, wantInstructions string
+		wantErr                    bool
 	}{
-		{
-			name:     "no leading dashes -> all body",
-			in:       "hello\nworld",
-			wantHead: "",
-			wantBody: "hello\nworld",
-		},
-		{
-			name:     "leading whitespace then no dashes -> trimmed body",
-			in:       "  \n\nhello there",
-			wantHead: "",
-			wantBody: "hello there",
-		},
-		{
-			name:     "unterminated head -> all head",
-			in:       "---\nname: x\nno closing fence",
-			wantHead: "\nname: x\nno closing fence",
-			wantBody: "",
-		},
-		{
-			name:     "well formed",
-			in:       "---\nname: x\n---\nbody",
-			wantHead: "\nname: x",
-			wantBody: "body",
-		},
-		{
-			name:     "well formed multi-line body",
-			in:       "---\na: 1\n---\nline1\nline2\n",
-			wantHead: "\na: 1",
-			wantBody: "line1\nline2\n",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		{name: "no frontmatter: all instructions", in: "hello\nworld", wantInstructions: "hello\nworld"},
+		{name: "leading blank lines are trimmed", in: "  \n\nhello there", wantInstructions: "hello there"},
+		{name: "well formed", in: "---\nname: x\n---\nbody", wantInstructions: "body"},
+		{name: "multi-line body", in: "---\nautonomy: guarded\n---\nline1\nline2\n", wantInstructions: "line1\nline2"},
+		{name: "unterminated block is refused", in: "---\nname: x\nautonomy: guarded\nno closing fence", wantErr: true},
+		{name: "invalid YAML is refused", in: "---\nname: [x\n---\nbody", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			head, body := splitFrontmatter([]byte(tt.in))
-			if string(head) != tt.wantHead {
-				t.Errorf("head = %q, want %q", head, tt.wantHead)
+			path := filepath.Join(t.TempDir(), "agent.md")
+			if err := os.WriteFile(path, []byte(tc.in), 0o644); err != nil {
+				t.Fatal(err)
 			}
-			if string(body) != tt.wantBody {
-				t.Errorf("body = %q, want %q", body, tt.wantBody)
+			a, _, err := loadAgent(path)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("loadAgent accepted %q: %+v", tc.in, a)
+				}
+				return
+			}
+			if err != nil || a.Instructions != tc.wantInstructions {
+				t.Fatalf("loadAgent = %+v, %v; want instructions %q", a, err, tc.wantInstructions)
 			}
 		})
 	}

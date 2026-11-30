@@ -26,7 +26,7 @@ func TestStore_PruneAgent(t *testing.T) {
 	// Save is sequential, so each run's Updated (time.Now, monotonic) strictly increases — the last
 	// saved is the newest. Four for "aa", two for "bb".
 	mk := func(id, owner string) {
-		if err := st.SetOwner(id, owner); err != nil {
+		if err := st.SetOwner(id, owner, chat.Settings{}); err != nil {
 			t.Fatalf("SetOwner: %v", err)
 		}
 		if err := st.Save(id, []agentkit.Message{userMsg("run " + id)}); err != nil {
@@ -621,6 +621,66 @@ func TestStore_Rename_SetsName_UnknownNoOp(t *testing.T) {
 	}
 	if err := st.Rename("abcdef", "x"); err != nil { // unknown chat → no-op
 		t.Errorf("Rename of unknown chat = %v, want nil", err)
+	}
+}
+
+// A name is one line of reasonable length, trimmed; a refused name changes nothing, and a rename tells
+// every device's list through the save callback.
+func TestStore_Rename_ValidatesAndAnnounces(t *testing.T) {
+	st, err := chat.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "ee11ff"
+	if err := st.Save(id, []agentkit.Message{userMsg("original")}); err != nil {
+		t.Fatal(err)
+	}
+	var c saveCounter
+	st.OnSave(c.fn)
+	for _, bad := range []string{"", "   ", "two\nlines", strings.Repeat("x", chat.MaxNameRunes+1)} {
+		if err := st.Rename(id, bad); !errors.Is(err, chat.ErrInvalidName) {
+			t.Errorf("Rename(%q) = %v, want ErrInvalidName", bad, err)
+		}
+	}
+	if got := metaByID(t, st, id).Name; got != "original" {
+		t.Errorf("Name = %q after refused renames, want it unchanged", got)
+	}
+	if err := st.Rename(id, "  Plans for Friday  "); err != nil {
+		t.Fatal(err)
+	}
+	if got := metaByID(t, st, id).Name; got != "Plans for Friday" {
+		t.Errorf("Name = %q, want it trimmed", got)
+	}
+	if c.n != 1 {
+		t.Errorf("save callback ran %d times, want once for the rename", c.n)
+	}
+}
+
+// How the last turn ended is kept on the chat; saying the same again changes nothing.
+func TestStore_SetErr_KeepsTheOutcomeAndAnnouncesOnlyChanges(t *testing.T) {
+	st, err := chat.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "ee11ff"
+	if err := st.Save(id, []agentkit.Message{userMsg("hi")}); err != nil {
+		t.Fatal(err)
+	}
+	var c saveCounter
+	st.OnSave(c.fn)
+	for range 2 {
+		if err := st.SetErr(id, "budget exceeded"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := metaByID(t, st, id).Err; got != "budget exceeded" || c.n != 1 {
+		t.Errorf("Err = %q after %d announcements, want it kept and announced once", got, c.n)
+	}
+	if err := st.SetErr(id, ""); err != nil || metaByID(t, st, id).Err != "" {
+		t.Errorf("a turn that ended well clears it: %v", err)
+	}
+	if err := st.SetErr("abcdef", "x"); err != nil {
+		t.Errorf("SetErr of an unknown chat = %v, want nil", err)
 	}
 }
 

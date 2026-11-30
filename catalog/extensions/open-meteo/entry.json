@@ -1,0 +1,12 @@
+{
+  "title": "Temperature (Open-Meteo)",
+  "description": "The temperature now and over the next day or week at one of your places, from Open-Meteo, with widgets for the home panel. No account, no key; a place with coordinates needs to be shared with it (Settings → Household).",
+  "homepage": "https://open-meteo.com/",
+  "tags": ["everyday", "web"],
+  "category": "everyday",
+  "publisher": "nocturn",
+  "featured": true,
+  "pitch": "The sky at home now on your Home page, and the day's temperature as a curve.",
+  "example": "How warm will it get at home today?",
+  "serial": 2
+}

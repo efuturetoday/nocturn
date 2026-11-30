@@ -5,47 +5,64 @@ import (
 	"encoding/json"
 
 	"github.com/efuturetoday/nocturn/internal/mcp"
+	"github.com/efuturetoday/nocturn/internal/view"
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
-// MCPList requests a workspace's MCP servers and how each one fared (client → server).
-type MCPList struct {
-	Cmd string `json:"cmd"`
+// MCPListCmd requests a workspace's MCP servers and how each one fared (client → server).
+type MCPListCmd struct {
+	Cmd string `json:"cmd" tstype:"'mcp.list'"`
 	Ws  string `json:"ws"`
 }
 
-// MCPAdd declares a server (client → server). No credential rides along: a token is seeded with
-// `nocturn secret set`, and OAuth runs through the auth.* domain this app already speaks.
-type MCPAdd struct {
-	Cmd   string         `json:"cmd"`
-	Ws    string         `json:"ws"`
-	Name  string         `json:"name"`
-	URL   string         `json:"url"`
-	Auth  string         `json:"auth,omitempty"`
-	OAuth *mcp.OAuthDecl `json:"oauth,omitempty"`
+// MCPAddCmd declares a server (client → server). No credential's value rides along: Secret names a
+// secret of the permission tree by its alias (secret.list), which the server connects with once its
+// own column allows it, and declaring it sets that Allow; a new one is made with secret.create first.
+// OAuth runs through the auth.* domain this app already speaks. Secret excludes Auth and OAuth.
+type MCPAddCmd struct {
+	Cmd    string    `json:"cmd" tstype:"'mcp.add'"`
+	Ws     string    `json:"ws"`
+	Name   string    `json:"name"`
+	URL    string    `json:"url"`
+	Auth   string    `json:"auth,omitempty"`
+	OAuth  *MCPOAuth `json:"oauth,omitempty"`
+	Secret string    `json:"secret,omitempty"`
 }
 
-// MCPRemove drops a server's folder — its declaration and its secret shard (client → server).
-type MCPRemove struct {
-	Cmd  string `json:"cmd"`
+// MCPOAuth is an OAuth client a server is declared with: its endpoints, the client it registers as,
+// and the scopes to ask for. Named as mcp.json names them, because that is the file it becomes.
+type MCPOAuth struct {
+	AuthURL      string   `json:"auth_url"`
+	TokenURL     string   `json:"token_url"`
+	ClientID     string   `json:"client_id"`
+	ClientSecret string   `json:"client_secret"`
+	Scopes       []string `json:"scopes"`
+}
+
+// server is the declaration an mcp.add asks for.
+func (m MCPAddCmd) server() mcp.Server {
+	srv := mcp.Server{Name: m.Name, URL: m.URL, Auth: m.Auth, Secret: m.Secret}
+	if o := m.OAuth; o != nil {
+		srv.OAuth = &mcp.OAuthDecl{
+			AuthURL: o.AuthURL, TokenURL: o.TokenURL,
+			ClientID: o.ClientID, ClientSecret: o.ClientSecret, Scopes: o.Scopes,
+		}
+	}
+	return srv
+}
+
+// MCPRemoveCmd drops a server's folder — its declaration and its secret shard (client → server).
+type MCPRemoveCmd struct {
+	Cmd  string `json:"cmd" tstype:"'mcp.remove'"`
 	Ws   string `json:"ws"`
 	Name string `json:"name"`
 }
 
-// MCPInfo is one declared server and what became of it.
-type MCPInfo struct {
-	Name  string `json:"name"`
-	URL   string `json:"url"`
-	State string `json:"state"`
-	Tools int    `json:"tools"`
-	Note  string `json:"note,omitempty"`
-}
-
-// MCPListResult carries a workspace's servers (server → client).
-type MCPListResult struct {
-	Type  string    `json:"type"`
-	Ws    string    `json:"ws"`
-	Items []MCPInfo `json:"items"`
+// MCPList carries a workspace's servers (server → client).
+type MCPList struct {
+	Type  string           `json:"type" tstype:"'mcp.list'"`
+	Ws    string           `json:"ws"`
+	Items []view.MCPServer `json:"items"`
 }
 
 // mcpCmd dispatches an mcp.* action.
@@ -59,7 +76,7 @@ type MCPListResult struct {
 func (c *conn) mcpCmd(ctx context.Context, cmd string, data []byte) {
 	switch cmd {
 	case "mcp.list":
-		var m MCPList
+		var m MCPListCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad mcp.list")
 			return
@@ -79,17 +96,22 @@ func (c *conn) mcpCmd(ctx context.Context, cmd string, data []byte) {
 
 	switch cmd {
 	case "mcp.add":
-		var m MCPAdd
+		var m MCPAddCmd
 		if err := json.Unmarshal(data, &m); err != nil {
-			c.badRequest(ctx, "bad mcp.add")
+			c.badRequest(ctx, "bad mcp.add") // never the decoder's text: it may quote a client secret
+			return
+		}
+		if m.OAuth != nil && m.OAuth.ClientSecret != "" && !c.private {
+			c.log.Warn("mcp add refused: an OAuth client secret over a connection that is not private", "server", m.Name)
+			c.badRequest(ctx, "mcp.add: "+notPrivateValue)
 			return
 		}
 		ws, ok := c.workspace(ctx, m.Ws)
 		if !ok {
 			return
 		}
-		srv := mcp.Server{Name: m.Name, URL: m.URL, Auth: m.Auth, OAuth: m.OAuth}
-		if err := mcp.Write(ws.MCPDir(), srv); err != nil {
+		srv := m.server()
+		if err := ws.Extensions().AddMCPServer(srv); err != nil {
 			c.badRequest(ctx, err.Error())
 			return
 		}
@@ -97,13 +119,14 @@ func (c *conn) mcpCmd(ctx context.Context, cmd string, data []byte) {
 		// the list says so. Reporting "failed" for a server nobody has tried yet would be a lie, and
 		// reporting nothing would leave a device staring at a list its own command is missing from.
 		first := mcpList(ws)
-		first.Items = append(first.Items, MCPInfo{
-			Name: srv.Name, URL: srv.URL, State: string(workspace.MCPConnecting),
+		first.Items = append(first.Items, view.MCPServer{
+			Name: srv.Name, URL: srv.URL, State: view.MCPStateConnecting,
+			Auth: view.MCPAuth(workspace.MCPAuthOf(srv)), Secret: srv.Secret,
 		})
 		c.applyMCP(ws, "add", m.Name, first)
 
 	case "mcp.remove":
-		var m MCPRemove
+		var m MCPRemoveCmd
 		if err := json.Unmarshal(data, &m); err != nil || m.Name == "" {
 			c.badRequest(ctx, "bad mcp.remove")
 			return
@@ -112,29 +135,11 @@ func (c *conn) mcpCmd(ctx context.Context, cmd string, data []byte) {
 		if !ok {
 			return
 		}
-		// The host BEFORE the folder goes, because that is the only place its URL is written down —
-		// and from the DECLARATION, not from the inventory. The inventory is the live snapshot, so a
-		// server added moments ago (by hand, by mcp.add, by a catalog install) is on disk while the
-		// reload that would publish it is still running. Reading the URL there would find nothing,
-		// leave host empty, and skip the revocation for exactly the server most likely to be removed
-		// again right away.
-		var host string
-		if s, err := mcp.Read(ws.MCPDir(), m.Name); err == nil {
-			host, _ = mcp.Host(s.URL)
-		} else {
-			c.log.Warn("could not read the MCP server's declaration before removing it",
-				"ws", ws.Name(), "server", m.Name, "err", err)
-		}
-		if err := mcp.Remove(ws.MCPDir(), m.Name); err != nil {
+		// The declaration goes, and the remembered network grant of its host with it
+		// (Extensions.RemoveMCPServer).
+		if err := ws.Extensions().RemoveMCPServer(m.Name); err != nil {
 			c.badRequest(ctx, err.Error())
 			return
-		}
-		// A remembered "yes" for this host outlives the server it was given for, and the next server
-		// declared on the same host would inherit it. See Workspace.ForgetNetAccess for what that
-		// costs the other way.
-		if host != "" && ws.ForgetNetAccess(host) {
-			c.log.Info("revoked the remembered network grant of a removed MCP server",
-				"ws", ws.Name(), "server", m.Name, "host", host)
 		}
 		c.applyMCP(ws, "remove", m.Name, mcpListWithout(ws, m.Name))
 
@@ -150,7 +155,7 @@ func (c *conn) mcpCmd(ctx context.Context, cmd string, data []byte) {
 // runs on this connection's read loop — awaiting it would leave the device unable to send so much as
 // a chat message meanwhile. So the first list goes out immediately, carrying `connecting` for a
 // server that has not been tried, and the second carries what actually happened.
-func (c *conn) applyMCP(ws *workspace.Workspace, action, name string, first MCPListResult) {
+func (c *conn) applyMCP(ws extensions, action, name string, first MCPList) {
 	c.hub.broadcast(first)
 
 	log := c.log.With("ws", ws.Name(), "server", name, "action", action)
@@ -170,7 +175,7 @@ func (c *conn) applyMCP(ws *workspace.Workspace, action, name string, first MCPL
 // disk — so sending it unchanged would say "connected" about a folder that is already gone. It comes
 // back a second later corrected, which is exactly the flicker a person reads as the app not having
 // understood them.
-func mcpListWithout(ws *workspace.Workspace, name string) MCPListResult {
+func mcpListWithout(ws contents, name string) MCPList {
 	out := mcpList(ws)
 	kept := out.Items[:0]
 	for _, it := range out.Items {
@@ -182,20 +187,7 @@ func mcpListWithout(ws *workspace.Workspace, name string) MCPListResult {
 	return out
 }
 
-// mcpList renders a workspace's servers for the wire. It reports one entry per DECLARED server,
-// connected or not — a server you configured that did not come up is exactly what this list is
-// opened to find, and one that silently omitted it could not say so.
-func mcpList(ws *workspace.Workspace) MCPListResult {
-	status := ws.Inventory().MCP
-	items := make([]MCPInfo, 0, len(status))
-	for _, s := range status {
-		items = append(items, MCPInfo{
-			Name:  s.Name,
-			URL:   s.URL,
-			State: string(s.State),
-			Tools: s.Tools,
-			Note:  s.Note,
-		})
-	}
-	return MCPListResult{Type: "mcp.list", Ws: ws.Name(), Items: items}
+// mcpList renders a workspace's servers for the wire.
+func mcpList(ws contents) MCPList {
+	return MCPList{Type: "mcp.list", Ws: ws.Name(), Items: view.MCPServers(ws)}
 }

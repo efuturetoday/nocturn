@@ -45,31 +45,47 @@ func catalogBody(t *testing.T) string {
 // withCatalog is a serve Option serving the test catalog.
 func withCatalog(t *testing.T) Option {
 	t.Helper()
+	return WithLibrary(catalogStore(t))
+}
+
+// catalogStore is a library serving the test catalog.
+func catalogStore(t *testing.T) *library.Store {
+	t.Helper()
 	body := catalogBody(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
-	return WithLibrary(library.New(library.Source{URL: srv.URL}, t.TempDir(), slog.New(slog.DiscardHandler)))
+	return library.New(library.Source{URL: srv.URL}, t.TempDir(), slog.New(slog.DiscardHandler))
 }
 
-// Browsing grants nothing, so it is open; installing changes what a workspace is made of, so it takes
-// manage.
+// Browsing grants nothing, so it is open to whoever may chat; installing changes what a workspace is
+// made of, so it takes manage.
 func TestLibrary_BrowseIsOpen_InstallNeedsManage(t *testing.T) {
+	c := owner(t)
+	c.library = catalogStore(t)
+	c.can = needsChat
+
+	c.run(t, map[string]any{"cmd": "library.list"})
+	if got := next[LibraryCatalog](t, c); len(got.Entries) != 2 {
+		t.Fatalf("a device that may chat could not browse: %+v", got)
+	}
+	c.run(t, map[string]any{"cmd": "library.install", "ws": workspace.DefaultWorkspace, "id": "deploy"})
+	recvError(t, c, "may not")
+}
+
+// An appliance does not even browse: nothing a surface does is open to its bearer.
+func TestLibrary_RefusedToAnAppliance(t *testing.T) {
 	conn, ctx, _, _ := gateDaemonAll(t, auth.ClassAppliance, withCatalog(t))
 
-	send(t, conn, ctx, map[string]any{"cmd": "library.list"})
-	got := awaitType(t, conn, ctx, "library.catalog")
-	entries, _ := got["entries"].([]any)
-	if len(entries) != 2 {
-		t.Fatalf("an appliance could not browse: %v", got)
-	}
-
-	send(t, conn, ctx, map[string]any{
-		"cmd": "library.install", "ws": workspace.DefaultWorkspace, "id": "deploy",
-	})
-	if e := awaitType(t, conn, ctx, "error"); e["text"] == "" {
-		t.Fatal("install was refused with no reason")
+	for _, cmd := range []map[string]any{
+		{"cmd": "library.list"},
+		{"cmd": "library.install", "ws": workspace.DefaultWorkspace, "id": "deploy"},
+	} {
+		send(t, conn, ctx, cmd)
+		if e := awaitType(t, conn, ctx, "error"); e["text"] == "" {
+			t.Fatalf("%v was refused with no reason", cmd["cmd"])
+		}
 	}
 }
 
@@ -116,7 +132,7 @@ func TestLibrary_InstallSkillAndServer(t *testing.T) {
 	if !skillEntries(list)["deploy"] {
 		t.Fatalf("the installed skill is not in the list: %v", list)
 	}
-	body, err := os.ReadFile(filepath.Join(ws.SkillsDir(), "deploy", "SKILL.md"))
+	body, err := os.ReadFile(filepath.Join(ws.Extensions().Dir(), "deploy", "SKILL.md"))
 	if err != nil || string(body) != catalogSkill {
 		t.Fatalf("the skill on disk = %q, %v", body, err)
 	}
@@ -129,7 +145,7 @@ func TestLibrary_InstallSkillAndServer(t *testing.T) {
 	if got := mcpStates(mlist)["acme"]; got != string(workspace.MCPConnecting) {
 		t.Fatalf("the first list said %q, want connecting", got)
 	}
-	if _, err := os.Stat(filepath.Join(ws.MCPDir(), "acme", "mcp.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(ws.Extensions().Dir(), "acme", "mcp.json")); err != nil {
 		t.Fatalf("the declaration was not written: %v", err)
 	}
 }

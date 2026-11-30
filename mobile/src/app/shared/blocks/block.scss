@@ -1,0 +1,213 @@
+/* A block in the answer's column: a 1px hairline box on the page, no fill and no shadow. Its title
+   stands on a line of its own, whole, in Sans; under it a cap line names its kind and carries three
+   small keys; the picture sits under a hairline. Square corners, as everything here. */
+:host {
+  --n-block-rule: var(--n-rule-strong);
+  --n-block-pad: var(--n-space-3);
+  --n-block-key-height: 26px;
+
+  display: block;
+  min-width: 0;
+  border: var(--n-line) solid var(--n-block-rule);
+  border-radius: var(--n-radius);
+}
+/* Bare, inside a card that has its own chrome: the drawing alone. */
+:host(.bare) {
+  border: 0;
+}
+
+.head {
+  padding: 0 var(--n-space-2) 0 var(--n-block-pad);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+.head .title {
+  display: block;
+  padding: var(--n-space-3) var(--n-space-2) 0 0;
+  font: var(--n-type-name);
+  font-size: 13.5px;
+  color: var(--n-text);
+  overflow-wrap: anywhere;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  min-height: 40px;
+}
+.kind {
+  flex: none;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  font: var(--n-type-name);
+  font-size: 13.5px;
+  color: var(--n-text);
+}
+.keys {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+.key {
+  position: relative;
+  height: var(--n-block-key-height);
+  padding: 0 7px;
+  border: var(--n-line) solid transparent;
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text-muted);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+/* Drawn 26px; the target reaches 44px. */
+.key::before {
+  content: '';
+  position: absolute;
+  inset: -9px -2px;
+}
+/* Lit, as every selected key: the fill, with a bar under it. */
+.key.on {
+  background: var(--n-fill);
+  color: var(--n-text);
+  box-shadow: inset 0 calc(-1 * var(--n-line-mark)) 0 var(--n-text);
+}
+/* A key that is not lit: the hover fill under a resting pointer (a desktop), the fill while pressed. */
+@media (hover: hover) and (pointer: fine) {
+  .key:hover:not(.on, :disabled) {
+    background: var(--n-hover);
+  }
+}
+.key:active:not(.on, :disabled) {
+  background: var(--n-fill);
+}
+.key:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+
+.body {
+  padding: var(--n-block-pad);
+}
+/* A glance's ambience lies behind its drawing: the ambience is placed against the box (or the bare
+   drawing), and the drawing, placed too and after it, paints over it. */
+.body,
+div.bare {
+  position: relative;
+}
+.drawn {
+  position: relative;
+}
+
+.source {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  font: var(--n-type-log);
+  color: var(--n-text-muted);
+  white-space: pre;
+  tab-size: 2;
+}
+.source.full {
+  max-height: none;
+}
+
+/* Full screen: the same cap line on top, the picture under it on the page. */
+.full-head {
+  padding-top: var(--n-safe-top);
+  background: var(--n-bg);
+}
+.full-head .head {
+  padding-left: var(--n-gutter);
+  padding-right: var(--n-space-3);
+  border-bottom-color: var(--n-rule-strong);
+}
+.full-body {
+  --background: var(--n-bg);
+}
+.full-pad {
+  padding: var(--n-gutter) var(--n-gutter) calc(var(--n-gutter) + var(--n-safe-bottom));
+}
+
+/* A block with versions: under the box, a quiet line `V2 OF 2 ‹ ›` steps through them. */
+.versions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 var(--n-space-2) 0 var(--n-block-pad);
+  border-top: var(--n-line) solid var(--n-rule);
+}
+.full-pad .versions {
+  margin-top: var(--n-space-3);
+  padding: 0;
+}
+.versions .count {
+  margin-right: var(--n-space-1);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+/* Drawn 26px tall in a 36px line; the target is 44px either way. */
+.key.step {
+  min-width: 44px;
+  font: var(--n-type-id);
+  letter-spacing: 0;
+}
+.key:disabled {
+  color: var(--n-text-faint);
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* An earlier version, where the transcript has it: one line that takes the reader to the box. */
+:host(.replaced) {
+  border-color: var(--n-rule);
+}
+.replaced-line {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--n-block-pad);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.replaced-line .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--n-text-muted);
+}
+.replaced-line .go {
+  flex: none;
+  margin-left: auto;
+  font: var(--n-type-log);
+  color: var(--n-text-faint);
+}
+@media (hover: hover) and (pointer: fine) {
+  .replaced-line:hover {
+    background: var(--n-hover);
+  }
+}
+.replaced-line:active {
+  background: var(--n-fill);
+}
+.replaced-line:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}

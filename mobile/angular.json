@@ -23,15 +23,24 @@
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "scss",
+            "externalDependencies": ["fonts/*"],
             "assets": [
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "ibm-plex-sans-latin-{400,500,600}-normal.woff2",
+                "input": "node_modules/@fontsource/ibm-plex-sans/files",
+                "output": "fonts"
+              },
+              {
+                "glob": "ibm-plex-mono-latin-{400,500,600}-normal.woff2",
+                "input": "node_modules/@fontsource/ibm-plex-mono/files",
+                "output": "fonts"
               }
             ],
             "styles": [
-              "node_modules/@fontsource-variable/space-grotesk/index.css",
-              "src/styles.scss",
               { "input": "node_modules/@ionic/angular/css/core.css" },
               { "input": "node_modules/@ionic/angular/css/normalize.css" },
               { "input": "node_modules/@ionic/angular/css/structure.css" },
@@ -40,12 +49,20 @@
               { "input": "node_modules/@ionic/angular/css/flex-utils.css" },
               { "input": "node_modules/@ionic/angular/css/display.css" },
               { "input": "node_modules/@ionic/angular/css/text-alignment.css" },
-              "src/theme/galaxy.css",
-              "src/theme/variables.css"
+              "src/theme/0-fonts.css",
+              "src/theme/1-primitives.css",
+              "src/theme/2-semantic.css",
+              "src/theme/2-derived.css",
+              "src/theme/3-ionic.css",
+              "src/theme/4-ionic-parts.css",
+              "src/styles.scss"
             ]
           },
           "configurations": {
             "production": {
+              "fileReplacements": [
+                { "replace": "src/app/dev-routes.ts", "with": "src/app/dev-routes.prod.ts" }
+              ],
               "budgets": [
                 {
                   "type": "initial",
@@ -59,6 +76,14 @@
                 }
               ],
               "outputHashing": "all"
+            },
+            "demo-site": {
+              "fileReplacements": [
+                { "replace": "src/app/dev-routes.ts", "with": "src/app/dev-routes.prod.ts" },
+                { "replace": "src/app/core/demo/demo-site.ts", "with": "src/app/core/demo/demo-site.on.ts" }
+              ],
+              "outputPath": "dist/demo-site",
+              "baseHref": "/nocturn/demo/"
             },
             "development": {
               "optimization": false,
@@ -81,7 +106,10 @@
           "defaultConfiguration": "development"
         },
         "test": {
-          "builder": "@angular/build:unit-test"
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "runnerConfig": true
+          }
         }
       }
     }

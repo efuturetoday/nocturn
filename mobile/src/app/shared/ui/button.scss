@@ -1,0 +1,91 @@
+:host {
+  --n-btn-height: var(--n-size-btn);
+  --n-btn-bg: transparent;
+  --n-btn-color: var(--n-text);
+  --n-btn-outline: var(--n-rule-strong);
+  --n-btn-pressed: var(--n-fill);
+  --n-btn-hover: var(--n-hover);
+
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--n-gap);
+  min-width: 0;
+  height: var(--n-btn-height);
+  padding: 0 var(--n-space-4);
+  border: var(--n-line) solid var(--n-btn-outline);
+  border-radius: var(--n-radius);
+  background: var(--n-btn-bg);
+  color: var(--n-btn-color);
+  font: var(--n-type-btn);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* Hovered (a desktop), the quieter hover fill; the primary takes a step towards its pressed dim
+   (accent-hover). Pressed: lit at once (fill), let go over the short duration; the primary dims. */
+@media (hover: hover) and (pointer: fine) {
+  :host(:hover:not(:disabled, [aria-disabled='true'], .primary)) {
+    --n-btn-bg: var(--n-btn-hover);
+  }
+  :host(.primary:hover:not(:disabled, [aria-disabled='true'])) {
+    --n-btn-bg: var(--n-accent-hover);
+    --n-btn-outline: var(--n-accent-hover);
+  }
+}
+:host(:active:not(:disabled, [aria-disabled='true'])) {
+  --n-btn-bg: var(--n-btn-pressed);
+
+  transition: none;
+}
+:host(.primary:active:not(:disabled, [aria-disabled='true'])) {
+  --n-btn-bg: var(--n-text-muted);
+  --n-btn-outline: var(--n-text-muted);
+}
+:host(.block) {
+  display: flex;
+  width: 100%;
+}
+:host(.primary) {
+  --n-btn-bg: var(--n-accent);
+  --n-btn-color: var(--n-on-accent);
+  --n-btn-outline: var(--n-accent);
+}
+:host(.destructive) {
+  --n-btn-color: var(--n-danger);
+  --n-btn-outline: var(--n-danger);
+}
+:host(.amber) {
+  --n-btn-color: var(--n-ask);
+  --n-btn-outline: var(--n-ask);
+}
+:host(.small) {
+  --n-btn-height: var(--n-size-btn-sm);
+
+  flex: none;
+  padding: 0 10px;
+  font: var(--n-type-btn-sm);
+  letter-spacing: var(--n-track-btn);
+}
+/* A small key is drawn 32px tall; its target reaches 44px. */
+:host(.small)::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+/* Disabled, whatever its kind: inert and still readable. No fill and no colour; a rule-strong
+   outline and the label in text-faint (AA on bg and surface). The primary gives up its inversion, so
+   an action that cannot run never looks like the screen's one action. */
+:host(:disabled),
+:host([aria-disabled='true']) {
+  --n-btn-bg: transparent;
+  --n-btn-color: var(--n-text-faint);
+  --n-btn-outline: var(--n-rule-strong);
+
+  cursor: default;
+}

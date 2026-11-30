@@ -1,0 +1,121 @@
+@if (previews().length) {
+  <div class="show" inert>
+    @for (p of previews(); track p.id) {
+      <app-block chrome="compact" preview [block]="p.block" [size]="p.size" />
+    }
+  </div>
+} @else if (entry().example; as ask) {
+  <div class="show ask">
+    <span class="cap">Ask</span>
+    <p class="example">“{{ ask }}”</p>
+  </div>
+}
+
+<div class="kind">
+  <app-kind-label [kind]="kind()" [also]="also()" />
+  <p class="meaning">{{ meaning() }}</p>
+</div>
+<p class="pitch">{{ pitch() }}</p>
+@if (about(); as text) {
+  <p class="about">{{ text }}</p>
+}
+
+<n-section-head label="What it can do" />
+@for (t of tools(); track t.key) {
+  <n-row mono [name]="t.name" [sub]="t.what" wrap />
+}
+@if (isServer() && !tools().length) {
+  <n-note
+    >Its server lists its tools once it is installed and connected; in Chat, one that can change anything asks
+    first.</n-note
+  >
+}
+@for (w of entry().templates ?? []; track w.id) {
+  <n-row
+    [name]="w.title"
+    [sub]="(w.description ? w.description + ' ' : '') + 'A widget for Home and your chats.'"
+    wrap
+  />
+}
+@if (isSkill()) {
+  <n-row name="Instructions for the assistant" [sub]="skillNote()" wrap>
+    <button n-button small type="button" [attr.aria-expanded]="reading()" (click)="reading.set(!reading())">
+      {{ reading() ? 'Hide' : 'Read' }}
+    </button>
+  </n-row>
+  @if (reading()) {
+    <div class="skill">
+      <app-markdown [text]="skillText()" />
+    </div>
+  }
+}
+
+<n-section-head label="What it may reach" />
+@for (g of grants(); track g.lead + g.code) {
+  <n-row [name]="g.lead" [sub]="g.sub" wrap>
+    @if (g.code) {
+      <span name
+        >&nbsp;<code>{{ g.code }}</code></span
+      >
+    }
+    <n-led-cell [state]="g.cell.state" [word]="g.cell.word" />
+  </n-row>
+}
+@for (s of secrets(); track s.name) {
+  <n-row name="Secret" [sub]="'sent only to ' + s.to + '; its value never reaches the model'" wrap>
+    <span name>&nbsp;{{ s.name }}</span>
+  </n-row>
+}
+@for (f of profile(); track f) {
+  <n-row [name]="f" sub="Read by its code once you share it under Settings → Household" wrap>
+    <n-led-cell state="off" word="off" />
+  </n-row>
+}
+@if (!grants().length && !secrets().length && !profile().length) {
+  <n-note>It grants nothing on its own. Anything its instructions ask for still meets the permission tree.</n-note>
+}
+@if (isPlugin()) {
+  <app-template-requests [id]="entry().id" />
+}
+
+<n-section-head label="What you need" />
+@for (n of needs(); track n.what) {
+  <n-row [name]="n.what" [sub]="n.how" wrap />
+} @empty {
+  <n-note>Nothing: it works once it is installed.</n-note>
+}
+
+<n-section-head label="About" />
+<div class="facts">
+  <n-fact label="Kind" [note]="meaning()" prose>{{ kindWords() }}</n-fact>
+  @if (entry().publisher; as by) {
+    <n-fact label="Publisher" prose>{{ by }}</n-fact>
+  }
+  @if (shelf(); as s) {
+    <n-fact label="Shelf" prose>{{ s }}</n-fact>
+  }
+  <n-fact label="Version">{{ version() }}</n-fact>
+  <n-fact
+    label="Signature"
+    [note]="
+      entry().signed
+        ? 'Checked against the catalog key this Nocturn trusts: what you install is what was signed.'
+        : 'From a catalog on this machine, which needs no signature.'
+    "
+  >
+    <span class="state"
+      ><n-led [state]="entry().signed ? 'allow' : 'off'" [hollow]="!entry().signed" />{{
+        entry().signed ? 'signed' : 'not signed'
+      }}</span
+    >
+  </n-fact>
+  @if (server(); as host) {
+    <n-fact label="Server">{{ host }}</n-fact>
+  }
+  @if (entry().homepage; as url) {
+    <n-fact label="Homepage"
+      ><a [href]="url" target="_blank" rel="noopener">{{ url }}</a></n-fact
+    >
+  }
+  <n-fact label="Name">{{ entry().id }}</n-fact>
+</div>

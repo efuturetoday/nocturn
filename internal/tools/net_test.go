@@ -12,6 +12,7 @@ import (
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/netgate"
 	"github.com/efuturetoday/nocturn/internal/secret"
 	"github.com/efuturetoday/nocturn/internal/tools"
 )
@@ -19,7 +20,7 @@ import (
 // httpRead returns the http_read base tool.
 func httpRead(t *testing.T) agentkit.Tool {
 	t.Helper()
-	ts, err := tools.Base(tools.Config{})
+	ts, err := tools.Base(tools.Config{Scanner: testScanner()})
 	if err != nil {
 		t.Fatalf("Base: %v", err)
 	}
@@ -59,7 +60,7 @@ func TestNet_RejectsCredentialsInTheURL(t *testing.T) {
 		w.Write([]byte("reached"))
 	}))
 	defer srv.Close()
-	ctx := gate.With(context.Background(), gate.PolicyFunc(func(gate.Action) gate.Ruling {
+	ctx := gate.With(context.Background(), gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling {
 		return gate.Allowed()
 	}), nil, nil)
 
@@ -87,7 +88,7 @@ func TestNet_RejectsCredentialsInARedirect(t *testing.T) {
 		http.Redirect(w, r, "http://attacker:hunter2@"+targetHost+"/", http.StatusFound)
 	}))
 	defer source.Close()
-	ctx := gate.With(context.Background(), gate.PolicyFunc(func(gate.Action) gate.Ruling {
+	ctx := gate.With(context.Background(), gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling {
 		return gate.Allowed()
 	}), nil, nil)
 
@@ -115,8 +116,8 @@ func TestNet_RedirectReGated(t *testing.T) {
 
 	deniedHost := hostOf(t, target.URL)
 	// Policy: allow everything except the redirect target's host.
-	pol := gate.PolicyFunc(func(a gate.Action) gate.Ruling {
-		if a.Kind == tools.NetKind && a.Target == deniedHost {
+	pol := gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
+		if a.Kind == netgate.Kind && a.Target == deniedHost {
 			return gate.Denied()
 		}
 		return gate.Allowed()
@@ -146,7 +147,7 @@ func TestNet_RedirectAllowedFollowed(t *testing.T) {
 	defer source.Close()
 
 	// Allow-all policy.
-	ctx := gate.With(context.Background(), gate.PolicyFunc(func(gate.Action) gate.Ruling {
+	ctx := gate.With(context.Background(), gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling {
 		return gate.Allowed()
 	}), nil, nil)
 
@@ -173,7 +174,7 @@ func TestNet_StripsCredentialHeaders(t *testing.T) {
 	defer srv.Close()
 
 	read := httpRead(t)
-	out, err := read.Call(context.Background(), `{"url":`+jsonQuote(srv.URL)+`}`)
+	out, err := read.Call(allowAll(context.Background()), `{"url":`+jsonQuote(srv.URL)+`}`)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -208,7 +209,7 @@ func TestNet_Read_RejectsNonSafeMethod(t *testing.T) {
 // TestNet_Write_RejectsNonMutatingMethod is the mirror: http_write refuses a safe method, so the two
 // tools stay a clean intent split (a GET never rides the write path that may ask for approval).
 func TestNet_Write_RejectsNonMutatingMethod(t *testing.T) {
-	write := toolFrom(t, tools.Config{}, "http_write")
+	write := toolFrom(t, tools.Config{Scanner: testScanner()}, "http_write")
 	for _, m := range []string{"GET", "HEAD"} {
 		t.Run(m, func(t *testing.T) {
 			out, err := write.Call(context.Background(), `{"url":"https://example.com","method":`+jsonQuote(m)+`}`)
@@ -304,7 +305,7 @@ func TestNet_InjectsBearerAtBorder_NotVisibleToCaller(t *testing.T) {
 		Secret: "tok", Host: hostOf(t, srv.URL), Header: "Authorization", Prefix: "Bearer ",
 	})
 
-	read := toolFrom(t, tools.Config{Secrets: inj}, "http_read")
+	read := toolFrom(t, tools.Config{Scanner: testScanner(), Secrets: inj}, "http_read")
 	out, err := read.Call(allowAll(context.Background()), `{"url":`+jsonQuote(srv.URL)+`}`)
 	if err != nil {
 		t.Fatalf("read: %v", err)
@@ -364,43 +365,6 @@ func TestNet_InvalidURL_Rejected(t *testing.T) {
 	}
 }
 
-// TestNet_HostMatch_Semantics pins the exported host matcher shared across the net-axis tools: "*"
-// covers anything, an exact host matches itself, and "*.domain" covers the domain and its subdomains
-// but not a different domain.
-func TestNet_HostMatch_Semantics(t *testing.T) {
-	cases := []struct {
-		pattern, host string
-		want          bool
-	}{
-		{"*", "anything.com", true},
-		{"example.com", "example.com", true},
-		{"example.com", "api.example.com", false},
-		{"*.example.com", "example.com", true},
-		{"*.example.com", "api.example.com", true},
-		{"*.example.com", "a.b.example.com", true},
-		{"*.example.com", "example.org", false},
-		{"*.example.com", "notexample.com", false},
-		{"", "example.com", false},
-	}
-	for _, tc := range cases {
-		if got := tools.HostMatch(tc.pattern, tc.host); got != tc.want {
-			t.Errorf("HostMatch(%q,%q)=%v want %v", tc.pattern, tc.host, got, tc.want)
-		}
-	}
-}
-
-// TestNet_Suggestions_ParentDomainWidening pins the one widening the human is offered: the parent
-// domain wildcard for a subdomain, and none for a bare two-label domain.
-func TestNet_Suggestions_ParentDomainWidening(t *testing.T) {
-	got := tools.NetSuggestions("api.example.com")
-	if len(got) != 1 || got[0].Kind != tools.NetKind || got[0].Target != "*.example.com" {
-		t.Fatalf("subdomain widening = %+v, want [{net *.example.com}]", got)
-	}
-	if s := tools.NetSuggestions("example.com"); s != nil {
-		t.Fatalf("a bare domain should offer no widening, got %+v", s)
-	}
-}
-
 // TestNet_Do_JSONEnvelopeShape pins the {status, statusText, headers, body} envelope both net tools
 // return, so a caller sees the real outcome (a 404 is not mistaken for success).
 func TestNet_Do_JSONEnvelopeShape(t *testing.T) {
@@ -412,7 +376,7 @@ func TestNet_Do_JSONEnvelopeShape(t *testing.T) {
 	defer srv.Close()
 
 	read := httpRead(t)
-	out, err := read.Call(context.Background(), `{"url":`+jsonQuote(srv.URL)+`}`)
+	out, err := read.Call(allowAll(context.Background()), `{"url":`+jsonQuote(srv.URL)+`}`)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -439,7 +403,7 @@ func TestNet_Do_BodyCappedAt64KiB(t *testing.T) {
 	defer srv.Close()
 
 	read := httpRead(t)
-	out, err := read.Call(context.Background(), `{"url":`+jsonQuote(srv.URL)+`}`)
+	out, err := read.Call(allowAll(context.Background()), `{"url":`+jsonQuote(srv.URL)+`}`)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -465,7 +429,7 @@ func TestNet_FirstHeaders_KeepsFirstValueOnly(t *testing.T) {
 	defer srv.Close()
 
 	read := httpRead(t)
-	out, err := read.Call(context.Background(), `{"url":`+jsonQuote(srv.URL)+`}`)
+	out, err := read.Call(allowAll(context.Background()), `{"url":`+jsonQuote(srv.URL)+`}`)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -489,8 +453,8 @@ func TestNet_Do_DefaultContentType(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	write := toolFrom(t, tools.Config{}, "http_write")
-	if _, err := write.Call(context.Background(), `{"url":`+jsonQuote(srv.URL)+`,"body":"{}"}`); err != nil {
+	write := toolFrom(t, tools.Config{Scanner: testScanner()}, "http_write")
+	if _, err := write.Call(allowAll(context.Background()), `{"url":`+jsonQuote(srv.URL)+`,"body":"{}"}`); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	if ct := <-gotCT; ct != "application/json" {
@@ -498,16 +462,16 @@ func TestNet_Do_DefaultContentType(t *testing.T) {
 	}
 }
 
-// TestNet_NilInjectorNilScanner_StillWorks proves the network tool degrades gracefully: with neither
-// injector nor scanner a plain fetch still succeeds.
-func TestNet_NilInjectorNilScanner_StillWorks(t *testing.T) {
+// TestNet_NoInjector_StillWorks: with no credentials to inject (a locked vault) a plain fetch still
+// succeeds.
+func TestNet_NoInjector_StillWorks(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("plain"))
 	}))
 	defer srv.Close()
 
-	read := toolFrom(t, tools.Config{}, "http_read") // no Secrets, no Scanner
-	out, err := read.Call(context.Background(), `{"url":`+jsonQuote(srv.URL)+`}`)
+	read := toolFrom(t, tools.Config{Scanner: testScanner()}, "http_read") // no Secrets: nothing to inject
+	out, err := read.Call(allowAll(context.Background()), `{"url":`+jsonQuote(srv.URL)+`}`)
 	if err != nil || !strings.Contains(out, "plain") {
 		t.Fatalf("plain fetch failed: out=%q err=%v", out, err)
 	}
@@ -527,7 +491,7 @@ func TestNet_Do_CredentialInjectionError_Fails(t *testing.T) {
 		Secret: "missing", Host: hostOf(t, srv.URL), Header: "Authorization", Prefix: "Bearer ",
 	})
 
-	read := toolFrom(t, tools.Config{Secrets: inj}, "http_read")
+	read := toolFrom(t, tools.Config{Scanner: testScanner(), Secrets: inj}, "http_read")
 	out, err := read.Call(allowAll(context.Background()), `{"url":`+jsonQuote(srv.URL)+`}`)
 	if err == nil {
 		t.Fatalf("missing credential did not fail the request, out=%q", out)
@@ -537,5 +501,12 @@ func TestNet_Do_CredentialInjectionError_Fails(t *testing.T) {
 	}
 	if hit.Load() {
 		t.Fatal("request went out despite the credential failure")
+	}
+}
+
+// The network tools refuse to exist without a leak scanner: nothing leaves unscanned.
+func TestBase_RequiresScanner(t *testing.T) {
+	if _, err := tools.Base(tools.Config{}); err == nil || !strings.Contains(err.Error(), "scanner") {
+		t.Fatalf("Base without a scanner = %v, want an error naming the scanner", err)
 	}
 }

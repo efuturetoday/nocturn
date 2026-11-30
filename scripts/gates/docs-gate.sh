@@ -23,11 +23,13 @@ cat <<EOF
 This commit changes code and no documentation:
 $src
 
-Check whether ANY documentation needs updating — NOT just the tool/capability reference. The areas
-of the docs site (docs/src/content/docs/): Guides (guides/), Architecture & Concepts (architecture/),
-Reference incl. Sandbox/Runtime (reference/), plus the tool and capability data
-(docs/src/data/tools/, docs/src/data/capabilities/, rules in docs/CONVENTIONS.md) and the sidebar
-(docs/astro.config.mjs). Agent-facing knowledge lives in .agents/docs/ and ADRS.md and counts too.
+Check whether ANY documentation needs updating, not just the reference. The docs are a VitePress
+site under docs/, organised by product area (start/, talk/, work/, control/, extend/, run/; the
+sidebar is in docs/.vitepress/config.mts). Follow docs/CONVENTIONS.md and, for a page's type,
+.agents/skills/documentation/SKILL.md. docs/control/permissions/tools.md is generated: after changing
+a tool run go test ./internal/workspace -run TestToolReference -update-tool-docs. Build with
+cd docs && npm run docs:build (it fails on a dead link). Agent-facing knowledge lives in
+.agents/docs/ and ADRS.md and counts too.
 
 Document ONLY the concrete changes of this commit, OR briefly justify why none are needed for
 exactly these changes. Then run git commit again — the same staged content is not blocked twice.

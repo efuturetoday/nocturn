@@ -1,0 +1,46 @@
+:host {
+  --n-scope-height: 210px;
+  --n-scope-held-height: 120px;
+  --n-scope-bar: 3px;
+  --n-scope-gap: 2px;
+  --n-scope-color: var(--n-text);
+  --n-scope-held-color: var(--n-text-faint);
+  --n-scope-cursor: var(--n-text);
+  --n-scope-fade-min: 0.35;
+  --n-scope-step: var(--n-dur-trace);
+  --n-scope-baseline: var(--n-rule-strong);
+
+  position: relative;
+  display: block;
+  height: var(--n-scope-height);
+  border-top: var(--n-line) solid var(--n-rule);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+:host(.held) {
+  --n-scope-cursor: var(--n-ask);
+
+  height: var(--n-scope-held-height);
+}
+/* The centre line the trace is mirrored about. */
+:host::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: var(--n-line) dashed var(--n-scope-baseline);
+}
+canvas {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* "Now": the right edge, reaching a little past both hairlines. */
+.now {
+  position: absolute;
+  right: 0;
+  top: -6px;
+  bottom: -6px;
+  border-right: var(--n-line) solid var(--n-scope-cursor);
+}

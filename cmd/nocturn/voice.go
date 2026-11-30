@@ -103,35 +103,30 @@ func cmdVoice(port int, wsName string) int {
 	return 0
 }
 
-// approvalExperiment wires the harness's one measurement knob, off unless asked for:
+// approvalExperiment wires the harness's one measurement knob, off unless asked for. What asks is
+// the voice column of the permission tree (the network tools, by default); this says who answers:
 //
-//	NOCTURN_VOICE_ASK=file,net       which gate kinds ask instead of allow
-//	NOCTURN_VOICE_APPROVE=terminal   answer each ask on this terminal (default)
+//	NOCTURN_VOICE_APPROVE=terminal   answer each ask on this terminal
 //	NOCTURN_VOICE_APPROVE=8s         auto-approve after a fixed delay
 //
-// The delay variant is the more useful instrument of the two: it reproduces a human's latency on a
-// second device without needing you to type while you are mid-sentence, and it repeats exactly, so
-// two runs are comparable. The terminal variant is the honest one — you find out whether you can
-// actually answer a prompt while a speaker is waiting on you.
+// Unset, nobody answers and an ask is refused. The delay variant is the more useful instrument of
+// the two: it reproduces a human's latency on a second device without needing you to type while you
+// are mid-sentence, and it repeats exactly, so two runs are comparable. The terminal variant is the
+// honest one — you find out whether you can actually answer a prompt while a speaker is waiting on
+// you.
 func approvalExperiment(log *slog.Logger) []workspace.VoiceOption {
-	raw := os.Getenv("NOCTURN_VOICE_ASK")
-	if raw == "" {
+	mode := os.Getenv("NOCTURN_VOICE_APPROVE")
+	if mode == "" {
 		return nil
 	}
-	kinds := strings.Split(raw, ",")
-	for i := range kinds {
-		kinds[i] = strings.TrimSpace(kinds[i])
-	}
-
 	var approver gate.Approver = &stdinApprover{in: bufio.NewReader(os.Stdin)}
-	mode := os.Getenv("NOCTURN_VOICE_APPROVE")
 	if d, err := time.ParseDuration(mode); err == nil && d >= 0 {
 		approver = delayedApprover{after: d, log: log}
-	} else if mode != "" && mode != "terminal" {
+	} else if mode != "terminal" {
 		log.Warn("unknown NOCTURN_VOICE_APPROVE, using the terminal", "value", mode)
 	}
-	log.Warn("approval experiment armed — voice sessions will ask", "kinds", kinds, "approve", mode)
-	return []workspace.VoiceOption{workspace.VoiceAsk(kinds...), workspace.VoiceApprover(approver)}
+	log.Warn("approval experiment armed — the voice column's asks are answered here", "approve", mode)
+	return []workspace.VoiceOption{workspace.VoiceApprover(approver)}
 }
 
 // stdinApprover asks for approval by printing a line and reading the answer from stdin. It belongs
@@ -145,68 +140,37 @@ type stdinApprover struct {
 var _ gate.Approver = (*stdinApprover)(nil)
 
 func (s *stdinApprover) Ask(_ context.Context, a gate.Action, ceiling gate.Recall, suggest []gate.Grant) (bool, gate.Grant, gate.Recall, error) {
-	exact := gate.Grant{Kind: a.Kind, Target: a.Target}
-	// Offer only what the ceiling allows. "o=once" is RecallNever and therefore always there, which
-	// is what keeps a capped action approvable at all — dropping session and always without it would
-	// leave refusal as the only answer.
-	session, sessionOK := gate.Offerable(gate.RecallSession, ceiling, false)
-	always, alwaysOK := gate.Offerable(gate.RecallAlways, ceiling, false)
-
+	// The same answers the phone and the terminal offer (gate.Answers): "o=once" survives every
+	// ceiling, which is what keeps a capped action approvable at all.
+	answers := gate.Answers(a, ceiling, suggest)
+	keys := map[string]gate.Answer{}
 	fmt.Print("\n  [approve] " + a.Kind)
 	if a.Target != "" {
 		fmt.Print(" → " + a.Target)
 	}
-	fmt.Print(" ? [o=once")
-	if sessionOK {
-		fmt.Print(" / y=session")
-	}
-	if alwaysOK {
-		fmt.Print(" / a=always")
-	}
-	widenings := make([]gate.Grant, 0, len(suggest))
-	recalls := make([]gate.Recall, 0, len(suggest))
-	for _, s := range suggest {
-		recall, ok := gate.Offerable(gate.RecallAlways, ceiling, true)
-		if !ok {
-			continue
+	fmt.Print(" ? [")
+	widenings := 0
+	for i, ans := range answers {
+		if i > 0 {
+			fmt.Print(" / ")
 		}
-		widenings = append(widenings, s)
-		recalls = append(recalls, recall)
-		fmt.Printf(" / %d=%s %s", len(widenings), recallWord(recall), s.Target)
+		key := map[string]string{"once": "o", "session": "y", "always": "a"}[ans.Name]
+		if ans.Widens {
+			widenings++
+			key = strconv.Itoa(widenings)
+			fmt.Printf("%s=%s %s", key, ans.Recall, ans.Grant.Target)
+		} else {
+			fmt.Printf("%s=%s", key, ans.Name)
+		}
+		keys[key] = ans
 	}
 	fmt.Print(" / N] ")
 
 	line, _ := s.in.ReadString('\n')
-	switch choice := strings.ToLower(strings.TrimSpace(line)); choice {
-	case "o":
-		return true, exact, gate.RecallNever, nil
-	case "y":
-		if sessionOK {
-			return true, exact, session, nil
-		}
-	case "a":
-		if alwaysOK {
-			return true, exact, always, nil
-		}
-	default:
-		if n, err := strconv.Atoi(choice); err == nil && n >= 1 && n <= len(widenings) {
-			return true, widenings[n-1], recalls[n-1], nil
-		}
+	if ans, ok := keys[strings.ToLower(strings.TrimSpace(line))]; ok {
+		return true, ans.Grant, ans.Recall, nil
 	}
 	return false, gate.Grant{}, gate.RecallNever, nil
-}
-
-// recallWord labels an answer with what it actually does, so a clamped widening does not say
-// "always" while lasting only until the process exits.
-func recallWord(r gate.Recall) string {
-	switch r {
-	case gate.RecallAlways:
-		return "always"
-	case gate.RecallSession:
-		return "session"
-	default:
-		return "once"
-	}
 }
 
 // delayedApprover stands in for a human on a second device: it waits, then says yes.
@@ -237,22 +201,18 @@ func (d delayedApprover) Ask(ctx context.Context, a gate.Action, _ gate.Recall, 
 // openWorkspace assembles the named workspace for the harness. The LLM endpoint is optional here:
 // the voice cage holds no sub-agent tool, so nothing in a spoken session reaches a text model.
 func openWorkspace(name string, log *slog.Logger) (*workspace.Workspace, error) {
-	var llm agentkit.LLM
-	if base, key := os.Getenv("OPENAI_BASE_URL"), os.Getenv("OPENAI_API_KEY"); base != "" || key != "" {
-		model := os.Getenv("OPENAI_MODEL")
-		if model == "" {
-			model = "auto"
-		}
-		llm = openai.New(base, key, model)
-	}
-	// The embedding config travels too, or a command that opens a workspace this way would find no
-	// document store and report the feature as unconfigured when it is not.
-	embedCfg, err := embedConfig()
+	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
 		return nil, err
 	}
+	var llm agentkit.LLM
+	if cfg.HasLLM() {
+		llm = openai.New(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	}
+	// The embedding config travels too, or a command that opens a workspace this way would find no
+	// document store and report the feature as unconfigured when it is not.
 	return workspace.Open(
-		workspace.Host{LLM: llm, Embed: embedCfg, Log: log},
+		workspace.Host{LLM: llm, Embed: cfg.Embed, Log: log},
 		name,
 		filepath.Join(wsRoot, name),
 	)
@@ -288,15 +248,23 @@ func serveVoiceSocket(w http.ResponseWriter, r *http.Request, driver *voice.Driv
 // Play and Interrupt are called only from the driver's event loop — a single goroutine — which is
 // what makes them safe without a write mutex (coder/websocket forbids concurrent writes). Recv runs
 // on the driver's separate microphone pump, and reading concurrently with writing is allowed.
-// Heard is never signalled: the browser client has no voice detector of its own, so a session there
-// is bounded by its budget and by the tab closing. Returning a nil channel is the correct "never" —
-// a receive on it blocks forever, which is exactly what a device with nothing to report means.
+// Heard and Barged are never signalled: the browser client has no voice detector of its own, so a
+// session there is bounded by its budget and by the tab closing, and an interruption is the model's
+// to notice. Returning a nil channel is the correct "never" — a receive on it blocks forever, which is
+// exactly what a device with nothing to report means.
 func (b *browserDevice) Heard() <-chan struct{} { return nil }
+
+func (b *browserDevice) Barged() <-chan struct{} { return nil }
 
 type browserDevice struct {
 	conn *websocket.Conn
 	ctx  context.Context
 }
+
+var (
+	_ voice.Device = (*browserDevice)(nil)
+	_ voice.Sink   = (*browserDevice)(nil)
+)
 
 // Recv returns the next microphone chunk, skipping the text frames the page may send.
 func (d *browserDevice) Recv(ctx context.Context) ([]byte, error) {

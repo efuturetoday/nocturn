@@ -5,5 +5,9 @@
   "tags": [
     "work"
   ],
-  "serial": 1
+  "category": "work",
+  "publisher": "Linear",
+  "pitch": "Your issues, projects and cycles in Linear.",
+  "example": "What is left in this cycle?",
+  "serial": 2
 }

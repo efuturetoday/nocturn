@@ -6,5 +6,9 @@
     "work",
     "writing"
   ],
-  "serial": 1
+  "category": "work",
+  "publisher": "Notion",
+  "pitch": "Search and edit your Notion pages and databases.",
+  "example": "Add today's decisions to the project page.",
+  "serial": 2
 }

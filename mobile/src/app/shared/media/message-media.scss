@@ -1,0 +1,73 @@
+/* A message's pictures. One alone keeps 260px at most; two sit side by side; more make a 2 x 2 grid.
+   Cropped to their tiles: the viewer shows the whole picture. */
+:host {
+  --n-media-gap: var(--n-space-1);
+  --n-media-max: 264px;
+
+  display: grid;
+  gap: var(--n-media-gap);
+  max-width: var(--n-media-max);
+  margin-bottom: 10px;
+}
+:host(.two),
+:host(.grid) {
+  grid-template-columns: 1fr 1fr;
+}
+:host(.one) {
+  --n-media-max: 260px;
+}
+
+/* An answer's pictures, after its text: the column's width, every tile square. */
+:host(.full) {
+  --n-media-max: none;
+
+  margin: 10px 0 0;
+}
+:host(.full) .tile {
+  aspect-ratio: 1;
+}
+
+.tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: var(--n-radius);
+  background: none;
+  cursor: zoom-in;
+}
+:host(.grid) .tile {
+  aspect-ratio: 1;
+}
+.tile:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+app-attachment-image {
+  width: 100%;
+  height: 100%;
+}
+
+/* What did not fit, counted on the last tile: the page colour laid over the picture, the count on
+   top of it at full strength. */
+.more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: var(--n-type-id);
+  color: var(--n-text);
+}
+.more::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--n-radius);
+  background: var(--n-bg);
+  opacity: 0.8;
+}
+.more span {
+  position: relative;
+}

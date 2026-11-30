@@ -355,18 +355,18 @@
     if (title != null) args.title = String(title);
     return JSON.parse(g.nocturn.call("notify", args));
   };
-  // remind(when, message[, title]) — schedule a notification at a future time.
-  // when = RFC3339 timestamp or "in <duration>" (e.g. "in 2h").
+  // remind(when, message[, title]) — a work item with a time, which pops then.
+  // when = RFC3339 timestamp, a local "2026-12-01T09:00", or "in <duration>" (e.g. "in 2h").
   g.nocturn.remind = function (when, message, title) {
     var args = { when: String(when), message: String(message) };
     if (title != null) args.title = String(title);
     return JSON.parse(g.nocturn.call("remind", args));
   };
-  // reminders(): the pending ones, soonest first — [{id, fireAt, message, title}].
+  // reminders(): the items with a time to come, soonest first — [{id, fireAt, message, title}].
   g.nocturn.reminders = function () { return JSON.parse(g.nocturn.call("remind_list", {})); };
-  // cancelReminder(id) — cancel one by the id remind() or reminders() returned.
+  // cancelReminder(id) — drop the work item remind() or reminders() returned.
   g.nocturn.cancelReminder = function (id) {
-    return JSON.parse(g.nocturn.call("remind_cancel", { id: String(id) }));
+    return JSON.parse(g.nocturn.call("work_update", { id: String(id), status: "dropped" }));
   };
   // wake(seconds, note) — resume this session after a delay with `note` as the prompt.
   g.nocturn.wake = function (seconds, note) {

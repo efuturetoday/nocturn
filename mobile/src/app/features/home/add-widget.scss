@@ -1,0 +1,42 @@
+:host {
+  display: block;
+}
+.lead,
+.hint {
+  margin: 0 0 var(--n-space-4);
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.hint {
+  margin: var(--n-space-3) 0 0;
+  color: var(--n-text-faint);
+}
+.field {
+  padding-bottom: var(--n-space-4);
+}
+.label {
+  display: block;
+  padding-bottom: var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-body);
+}
+input::placeholder {
+  color: var(--n-text-faint);
+}
+input:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 1px;
+}

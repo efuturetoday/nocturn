@@ -7,6 +7,7 @@ import (
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/secret"
 	"github.com/efuturetoday/nocturn/internal/tools"
 )
 
@@ -30,20 +31,20 @@ func toolFrom(t *testing.T, cfg tools.Config, name string) agentkit.Tool {
 // allowAll installs an allow-everything policy so a Check reaches the tool's own effect path (egress
 // scan, injection, socket, …) instead of stopping at the gate.
 func allowAll(ctx context.Context) context.Context {
-	return gate.With(ctx, gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.Allowed() }), nil, nil)
+	return gate.Open(ctx)
 }
 
 // denyAll installs a deny-everything policy — every gated action returns gate.ErrDenied before its
 // effect runs.
 func denyAll(ctx context.Context) context.Context {
-	return gate.With(ctx, gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.Denied() }), nil, nil)
+	return gate.With(ctx, gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.Denied() }), nil, nil)
 }
 
 // capturePolicy installs a policy that records every Action it decides and applies fn to rule on it.
 // The returned pointer's Actions is read only AFTER the tool call returns (single goroutine), so no
 // lock is needed.
 func capturePolicy(ctx context.Context, seen *[]gate.Action, fn func(gate.Action) gate.Ruling) context.Context {
-	return gate.With(ctx, gate.PolicyFunc(func(a gate.Action) gate.Ruling {
+	return gate.With(ctx, gate.PolicyFunc(func(_ context.Context, a gate.Action) gate.Ruling {
 		*seen = append(*seen, a)
 		return fn(a)
 	}), nil, nil)
@@ -87,48 +88,6 @@ func (f *fakeNotifier) last() (notifyCall, bool) {
 	return f.calls[len(f.calls)-1], true
 }
 
-// fakeSessions is the wake tool's Sessions seam: it records every id Open is asked for and returns a
-// pre-registered session (or nil, to model an unresolvable/reaped chat).
-type fakeSessions struct {
-	mu      sync.Mutex
-	opened  []string
-	session *agentkit.Session
-}
-
-func (f *fakeSessions) Open(id string) *agentkit.Session {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.opened = append(f.opened, id)
-	return f.session
-}
-
-func (f *fakeSessions) openedIDs() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.opened...)
-}
-
-// recordLLM is a minimal agentkit.LLM that records the last user-message content it was asked to
-// answer and always returns a final answer — enough to observe that a session actually ran a turn
-// (its Submit reached the loop) without pulling in a real model.
-type recordLLM struct {
-	mu   sync.Mutex
-	seen chan string
-}
-
-func newRecordLLM() *recordLLM { return &recordLLM{seen: make(chan string, 4)} }
-
-func (l *recordLLM) Next(_ context.Context, conv []agentkit.Message, _ []agentkit.ToolSpec) (agentkit.Step, error) {
-	var last string
-	for i := len(conv) - 1; i >= 0; i-- {
-		if conv[i].Role == agentkit.RoleUser {
-			last = conv[i].Content
-			break
-		}
-	}
-	select {
-	case l.seen <- last:
-	default:
-	}
-	return agentkit.Step{Answer: "done"}, nil
-}
+// testScanner is a leak scanner over an empty store: Base requires one, and a test that is not about
+// leaks needs nothing in it.
+func testScanner() *secret.Scanner { return secret.NewScanner(secret.NewStore()) }

@@ -8,6 +8,7 @@ import (
 
 	tui "github.com/grindlemire/go-tui"
 
+	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/internal/tui/logring"
 	"github.com/efuturetoday/nocturn/internal/tui/transcript"
 )
@@ -142,10 +143,41 @@ templ ToolTail(t transcript.Tool) {
 	</div>
 }
 
+// ShownLine names a block a call showed. A terminal draws no chart and runs no page, so it says
+// what is there, its id and where to see it, and the call's detail holds the source. A new version
+// of an earlier block says which one on a line of its own: the app shows the two as one box.
+templ ShownLine(t transcript.Tool, b agentkit.Block) {
+	<div class="flex-col shrink-0">
+		<div class="flex gap-1 shrink-0">
+			<div width={indentCells(t.Depth + 1)}></div>
+			<span class="text-cyan">{"▦ " + shownLabel(b)}</span>
+			if b.ID != "" {
+				<span class="font-dim">{b.ID}</span>
+			}
+			<span class="font-dim">{"shown in the app"}</span>
+		</div>
+		if b.Replaces != "" {
+			<div class="flex gap-1 shrink-0">
+				<div width={indentCells(t.Depth + 2)}></div>
+				<span class="font-dim">{"replaces " + b.Replaces}</span>
+			</div>
+		}
+	</div>
+}
+
+// UserBlock is the owner's message. A context it carried for the model stands as one dim line above
+// it, never as their words; a message of no words (an agent run's start, a wake) is that line alone.
 templ UserBlock(b transcript.Block) {
-	<div class="flex gap-1">
-		<span class="text-cyan font-bold">{"you ›"}</span>
-		<span class="text-cyan">{b.Text}</span>
+	<div class="flex-col shrink-0">
+		if b.About != "" {
+			<span class="font-dim">{"◇ " + b.About}</span>
+		}
+		if b.Text != "" || b.About == "" {
+			<div class="flex gap-1">
+				<span class="text-cyan font-bold">{"you ›"}</span>
+				<span class="text-cyan">{b.Text}</span>
+			</div>
+		}
 	</div>
 }
 
@@ -203,6 +235,9 @@ templ (v *blockView) Render() {
 					@ToolLine(t, v.now, v.width)
 					if t.Running && t.Stream != "" {
 						@ToolTail(t)
+					}
+					for _, b := range t.Blocks {
+						@ShownLine(t, b)
 					}
 				</div>
 			}
@@ -708,7 +743,20 @@ templ ToolDetail(t transcript.Tool) {
 		} else {
 			<span>{t.Result}</span>
 		}
+		for _, b := range t.Blocks {
+			<hr />
+			<span class="font-bold">{"shown: " + shownLabel(b)}</span>
+			<span>{b.Body}</span>
+		}
 	</div>
+}
+
+// shownLabel is a block as one line names it: its kind, then its title when it has one.
+func shownLabel(b agentkit.Block) string {
+	if b.Title == "" {
+		return b.Kind
+	}
+	return b.Kind + " · " + b.Title
 }
 
 // lastRunes keeps the tail of s to at most n runes.

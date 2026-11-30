@@ -1,0 +1,123 @@
+<n-page-header heading="Extensions" [sub]="ws()">
+  @if (segment() === 'installed') {
+    <button
+      n-key
+      tone="bare"
+      end
+      type="button"
+      aria-label="Search"
+      [attr.aria-pressed]="searching()"
+      (click)="toggleSearch()"
+    >
+      <svg lucideSearch [size]="20" />
+    </button>
+  }
+  <button n-key tone="bare" end type="button" aria-label="Add" (click)="add()">
+    <n-plus />
+  </button>
+  <n-tabs [items]="tabs()" [(value)]="segment" [pager]="pager" label="Extensions" />
+</n-page-header>
+
+<ion-content [scrollY]="false">
+  <n-pager #pager [items]="tabs()" [(value)]="segment">
+    <ng-template nPane let-pane>
+      <ion-refresher slot="fixed" (ionRefresh)="pull($event)">
+        <ion-refresher-content />
+      </ion-refresher>
+
+      @if (waiting()) {
+        <n-strip kind="offline" label="Offline">
+          No connection to {{ ws() || 'the daemon' }}. Trying again… You can read; changes wait.
+        </n-strip>
+      }
+
+      @if (pane === 'installed') {
+        <n-page-body>
+          @if (searching()) {
+            <n-search class="search" placeholder="Search" label="Search extensions" [(value)]="query" />
+          }
+          <n-select class="kinds" size="sm" [options]="filters" [(value)]="filter" label="Kind" />
+
+          @if (loading()) {
+            <n-state kind="loading" [rows]="3" />
+          } @else {
+            @for (r of installedRows(); track r.item.id) {
+              <n-row
+                nav
+                [kind]="r.kind"
+                [name]="r.item.title"
+                [mono]="r.item.title === r.item.id"
+                [sub]="r.sub"
+                (click)="open(r.item.id)"
+              >
+                @if (r.need === 'sign-in') {
+                  <button
+                    n-button
+                    kind="amber"
+                    small
+                    type="button"
+                    [disabled]="accounts.busy()"
+                    (click)="act(r.item, $event)"
+                  >
+                    Sign in
+                  </button>
+                } @else if (r.need === 'retry') {
+                  <button n-button kind="amber" small type="button" (click)="act(r.item, $event)">Retry</button>
+                } @else if (r.cell; as c) {
+                  <n-led-cell [state]="c.state" [word]="c.word" />
+                }
+              </n-row>
+            } @empty {
+              <n-state
+                kind="empty"
+                [count]="0"
+                [title]="query() ? 'Nothing matches' : 'Nothing installed'"
+                [text]="
+                  query()
+                    ? 'No installed extension matches that.'
+                    : 'Skills, plugins and MCP servers you install appear here. Open the Library to find one.'
+                "
+              />
+            }
+            <n-row action name="Add an MCP server by address" interactive (click)="adding.set(true)" />
+            @if (builtInRows().length) {
+              <n-section-head label="Built in" [count]="builtInRows().length + ''" />
+              @for (b of builtInRows(); track b.title) {
+                <n-row nav kind="sys" [name]="b.title" [sub]="b.sub" (click)="openBuiltIn(b)">
+                  @if (b.cell; as c) {
+                    <n-led-cell [state]="c.state" [word]="c.word" [hollow]="!!c.hollow" />
+                  }
+                </n-row>
+              }
+            }
+            <p class="note">Changes apply from the next message.</p>
+          }
+        </n-page-body>
+      } @else {
+        <n-page-body measure="wide">
+          <app-library-home
+            [installed]="installed()"
+            [ws]="ws()"
+            (open)="open($event)"
+            (addByAddress)="adding.set(true)"
+          />
+        </n-page-body>
+      }
+    </ng-template>
+  </n-pager>
+</ion-content>
+
+<ion-modal
+  [isOpen]="adding()"
+  [handle]="false"
+  [breakpoints]="sheet.breakpoints"
+  [initialBreakpoint]="sheet.initialBreakpoint"
+  [cssClass]="sheet.cssClass"
+  (didDismiss)="adding.set(false)"
+>
+  <ng-template>
+    <n-sheet heading="Add an MCP server by address" dismissLabel="Close" (dismiss)="adding.set(false)">
+      <app-add-mcp-form (added)="adding.set(false)" />
+    </n-sheet>
+  </ng-template>
+</ion-modal>

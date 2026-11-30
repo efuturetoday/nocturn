@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { mDNS, type MdnsService } from '@devioarts/capacitor-mdns';
 import { isDemoUrl } from '../demo/is-demo';
+import { daemonAddress } from '../util/daemon-url';
 
 /** Nocturn's Bonjour service type (trailing dot required by the plugin). */
 const SERVICE_TYPE = '_nocturn._tcp.';
@@ -12,7 +13,7 @@ const DISCOVER_TIMEOUT_MS = 4000;
 const KEY_LAST = 'nocturn.lastHost';
 const KEY_SAVED = 'nocturn.savedHosts';
 
-/** A connectable daemon: a display name + the full ws:// URL to open. */
+/** A connectable daemon: a display name + the full ws:// (or wss://) URL to open. */
 export interface DiscoveredHost {
   name: string;
   url: string;
@@ -75,13 +76,10 @@ export class DiscoveryService {
     }
   }
 
-  /** Build a ws:// URL from a manual host + port (no scheme/path needed from the user). */
+  /** The socket URL of a typed host and port: `ws://` on the LAN, `wss://` for an `https://` address
+      or port 443 (`daemonAddress`). */
   manualUrl(host: string, port: number): string {
-    const h = host
-      .trim()
-      .replace(/^wss?:\/\//, '')
-      .replace(/\/.*$/, '');
-    return `ws://${h}:${port}${DEFAULT_PATH}`;
+    return daemonAddress(host, port)?.url ?? `ws://${host.trim()}:${port}${DEFAULT_PATH}`;
   }
 
   /**
@@ -112,7 +110,7 @@ export class DiscoveryService {
   }
 
   /**
-   * The persisted last-used ws:// URL (read straight from storage; survives app reload).
+   * The persisted last-used ws:// or wss:// URL (read straight from storage; survives app reload).
    *
    * A stored demo is ignored rather than trusted. `remember` no longer writes one, but anybody who
    * entered the demo before that already has one on disk — and for them the rule would otherwise

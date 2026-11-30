@@ -304,9 +304,9 @@ func TestSave_FilePermissions0600(t *testing.T) {
 	if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Errorf("devices.json perms = %04o, want 0600", perm)
 	}
-	// The write is atomic (write-tmp-then-rename): no .tmp must linger.
-	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
-		t.Errorf("leftover %s.tmp after save (stat err = %v)", path, err)
+	// The write is atomic (temp file, then rename): no temp file must linger.
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*.tmp-*")); len(left) > 0 {
+		t.Errorf("temp files left after save: %v", left)
 	}
 }
 
@@ -469,5 +469,28 @@ func TestCapJoins_IgnoresANonsenseCeiling(t *testing.T) {
 	}
 	if got := s.PendingJoins(); len(got) != 1 || got[0].JoinID != id {
 		t.Errorf("pending joins = %v, want the one that was made", got)
+	}
+}
+
+// A token the push provider reports as invalid is dropped from its device; the device stays paired
+// and is reachable again once it registers a fresh token.
+func TestDropPushToken(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	bearer := pairFirst(t, s)
+	if err := s.RegisterPush(bearer, "stale-tok", "android"); err != nil {
+		t.Fatal(err)
+	}
+	if s.DropPushToken("other-tok") || s.DropPushToken("") {
+		t.Fatal("a token nobody holds was reported dropped")
+	}
+	if !s.DropPushToken("stale-tok") {
+		t.Fatal("the held token was not dropped")
+	}
+	if got := s.PushTargets(); len(got) != 0 {
+		t.Fatalf("PushTargets after drop = %v, want none", got)
+	}
+	if _, ok := s.Lookup(bearer); !ok {
+		t.Fatal("dropping the token unpaired the device")
 	}
 }

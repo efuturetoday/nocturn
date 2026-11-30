@@ -1,0 +1,43 @@
+:host {
+  --n-fact-label-width: 78px;
+
+  display: grid;
+  grid-template-columns: var(--n-fact-label-width) 1fr;
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+:host(.wide) {
+  --n-fact-label-width: 112px;
+}
+/* The table is a group: the line that opens it closes it (rule-group), the hairlines inside stay
+   faint. Under a section head or a row the opening line is theirs, and the table draws none of its
+   own (--n-fact-open, set in styles.scss): two rules would run a few px apart. */
+:host(:first-of-type) {
+  border-top: var(--n-line) var(--n-fact-open, solid) var(--n-rule-group);
+}
+:host(:last-of-type) {
+  border-bottom-color: var(--n-rule-group);
+}
+.label {
+  padding: 11px 0 9px;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.value {
+  min-width: 0;
+  padding: 9px 0;
+  font: var(--n-type-id);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.value.prose {
+  font: var(--n-type-body);
+  line-height: 20px;
+}
+small {
+  display: block;
+  margin-top: 2px;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}

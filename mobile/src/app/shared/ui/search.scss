@@ -1,0 +1,70 @@
+:host {
+  --n-search-height: 40px;
+  --n-search-outline: var(--n-rule-strong);
+
+  display: block;
+}
+.field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  height: var(--n-search-height);
+  padding: 0 var(--n-space-1) 0 10px;
+  border: var(--n-line) solid var(--n-search-outline);
+  border-radius: var(--n-radius);
+  color: var(--n-text-faint);
+  cursor: text;
+}
+/* Quiet: slim and without an outline, a hairline under it. */
+:host(.quiet) {
+  --n-search-height: 32px;
+}
+:host(.quiet) .field {
+  padding-inline-start: 0;
+  border-color: transparent;
+  border-bottom-color: var(--n-rule);
+  border-radius: 0;
+}
+:host(.quiet) .field:focus-within {
+  border-bottom-color: var(--n-text-muted);
+}
+:host(.quiet) input {
+  font: var(--n-type-sub);
+}
+:host(.quiet) .field::before {
+  inset: -6px 0;
+}
+/* Drawn 40px; the target reaches 44px. */
+.field::before {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
+}
+.field:focus-within {
+  --n-search-outline: var(--n-text-muted);
+}
+svg {
+  flex: none;
+}
+input {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-body);
+  appearance: none;
+}
+input::placeholder {
+  color: var(--n-text-faint);
+  opacity: 1;
+}
+input::-webkit-search-cancel-button,
+input::-webkit-search-decoration {
+  appearance: none;
+}

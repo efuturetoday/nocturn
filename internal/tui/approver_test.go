@@ -233,7 +233,7 @@ func TestOptionsRespectTheCeiling(t *testing.T) {
 				t.Errorf("answer %q offered recall %v above the ceiling", o.Label, o.Recall)
 			}
 		}
-		if len(pending.Options) != 3 { // once, this session, and the widening
+		if len(pending.Options) != 3 { // once, for a while, and the widening
 			t.Errorf("offered %d answers, want 3: %+v", len(pending.Options), pending.Options)
 		}
 	})

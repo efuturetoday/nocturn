@@ -1,0 +1,15 @@
+:host {
+  display: block;
+}
+.lead {
+  margin: var(--n-space-2) 0;
+}
+.facts {
+  padding: var(--n-space-1) 0 var(--n-space-2);
+}
+.act {
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: var(--n-space-3);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}

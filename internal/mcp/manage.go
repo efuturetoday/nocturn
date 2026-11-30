@@ -10,6 +10,7 @@ import (
 
 	"github.com/efuturetoday/nocturn/internal/discovery"
 	"github.com/efuturetoday/nocturn/internal/extension"
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 )
 
 // Write declares a server: <dir>/<name>/mcp.json, where dir is a workspace's mcp/ folder.
@@ -78,6 +79,36 @@ func Read(dir, name string) (Server, error) {
 	}
 	s.Name = name
 	return s, nil
+}
+
+// SetSecret makes a declared server connect with the secret of alias, a node of the permission tree,
+// instead of a token in its shard ("auth": "token") or nothing, and returns the declaration as it was.
+// Nothing else of the declaration changes: its URL stays, so no credential authorized for one host is
+// pointed at another (the reason Write refuses to overwrite). A server that signs in with OAuth is
+// refused: its credential comes from the sign-in.
+func SetSecret(dir, name, alias string) (Server, error) {
+	old, err := Read(dir, name)
+	if err != nil {
+		return Server{}, err
+	}
+	if mode := old.OAuthMode(); mode == AuthDiscover || mode == AuthManual {
+		return Server{}, fmt.Errorf("mcp server %q signs in with OAuth; its credential comes from the sign-in", name)
+	}
+	next := old
+	next.Auth, next.Secret = "", alias
+	if err := next.Validate(); err != nil {
+		return Server{}, err
+	}
+	decl := next
+	decl.Name = ""
+	data, err := json.MarshalIndent(decl, "", "  ")
+	if err != nil {
+		return Server{}, err
+	}
+	if err := fsutil.WriteFileAtomic(filepath.Join(dir, name, ConfigFile), data, 0o600); err != nil {
+		return Server{}, err
+	}
+	return old, nil
 }
 
 // Remove drops a server's folder — its declaration and its secret shard together.

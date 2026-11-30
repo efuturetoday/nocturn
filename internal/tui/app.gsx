@@ -6,10 +6,9 @@ import (
 
 	tui "github.com/grindlemire/go-tui"
 
-	"github.com/efuturetoday/nocturn/internal/chat"
 	"github.com/efuturetoday/nocturn/internal/tui/logring"
 	"github.com/efuturetoday/nocturn/internal/tui/transcript"
-	"github.com/efuturetoday/nocturn/internal/workspace"
+	"github.com/efuturetoday/nocturn/internal/view"
 )
 
 // app is the root component. It owns the workspace wiring, every piece of state two components have
@@ -33,7 +32,7 @@ type app struct {
 	ctx context.Context
 	// ws is nil until the opener finishes. Every path that reaches it goes through ready(), so the
 	// UI is usable — and honest about what it cannot do yet — from the first frame.
-	ws       *workspace.Workspace
+	ws       Workspace
 	loaded   <-chan opened
 	feed     *Feed
 	approver *Approver
@@ -47,8 +46,8 @@ type app struct {
 	activeID   *tui.State[string]
 	activeKind *tui.State[string]
 	view       *tui.State[transcript.View]
-	chats      *tui.State[[]chat.Meta]
-	runs       *tui.State[[]chat.Meta]
+	chats      *tui.State[[]view.Chat]
+	runs       *tui.State[[]view.Chat]
 	cursor     *tui.State[int]
 	draft      *tui.State[string]
 	// flash is what just happened, with a deadline on it. Where you are, what is running and what it
@@ -113,7 +112,7 @@ type app struct {
 
 // opened is the workspace once it exists, or the reason it does not.
 type opened struct {
-	ws  *workspace.Workspace
+	ws  Workspace
 	err error
 }
 
@@ -129,8 +128,8 @@ func newApp(ctx context.Context, d Deps, loaded <-chan opened) *app {
 		activeID:       tui.NewState(""),
 		activeKind:     tui.NewState("user"),
 		view:           tui.NewState(transcript.View{}),
-		chats:          tui.NewState([]chat.Meta{}),
-		runs:           tui.NewState([]chat.Meta{}),
+		chats:          tui.NewState([]view.Chat{}),
+		runs:           tui.NewState([]view.Chat{}),
 		cursor:         tui.NewState(-1),
 		draft:          tui.NewState(""),
 		flash:          tui.NewState(flashMsg{}),
@@ -278,7 +277,7 @@ templ (a *app) Render() {
 				}
 			</div>
 		</modal>
-		// The workspace view takes the whole window: its content is seven groups that only fit side
+		// The workspace view takes the whole window: its content is eight groups that only fit side
 		// by side, and a card grid squeezed into a centred dialog would be six lines of card and
 		// sixty of scrolling.
 		<modal open={a.inspectOpen} closeOnEscape={false} closeOnBackdropClick={false}

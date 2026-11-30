@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { ConnectionService } from './connection.service';
 import { WorkspaceService } from './workspace.service';
-import type { MCPInfo } from '../protocol/nocturn-protocol';
+import type { MCPServer } from '../protocol/nocturn-protocol';
 
 /**
  * McpService mirrors the ACTIVE workspace's MCP servers. State sync, like its siblings: it sends
@@ -20,7 +20,7 @@ export class McpService {
   private readonly conn = inject(ConnectionService);
   private readonly workspaces = inject(WorkspaceService);
 
-  private readonly _servers = signal<MCPInfo[]>([]);
+  private readonly _servers = signal<MCPServer[]>([]);
   /** The active workspace's DECLARED servers, connected or not (the daemon's order). */
   readonly servers = this._servers.asReadonly();
 
@@ -50,11 +50,12 @@ export class McpService {
     this.conn.send({ cmd: 'mcp.list', ws: target });
   }
 
-  /** Declare a server. No credential travels with it — see MCPAddCmd. */
-  add(name: string, url: string, auth?: string): void {
+  /** Declare a server. No credential's value travels with it: `secret` names one of the owner's
+      secrets by alias (see MCPAddCmd). */
+  add(name: string, url: string, auth?: string, secret?: string): void {
     const ws = this.workspaces.active();
     if (!ws) return;
-    this.conn.send({ cmd: 'mcp.add', ws, name, url, auth });
+    this.conn.send({ cmd: 'mcp.add', ws, name, url, auth, secret });
   }
 
   /** Drop a server, its secret shard, and the remembered network grant for its host. */

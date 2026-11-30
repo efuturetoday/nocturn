@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/internal/tui/logring"
 	"github.com/efuturetoday/nocturn/internal/tui/transcript"
 	tui "github.com/grindlemire/go-tui"
@@ -203,6 +204,13 @@ func levelStyle(l slog.Level) tui.Style {
 	default:
 		return tui.NewStyle().Dim()
 	}
+}
+
+func shownLabel(b agentkit.Block) string {
+	if b.Title == "" {
+		return b.Kind
+	}
+	return b.Kind + " · " + b.Title
 }
 
 func lastRunes(s string, n int) string {
@@ -401,6 +409,116 @@ func ToolTail(t transcript.Tool) *ToolTailView {
 	return &view
 }
 
+type ShownLineView struct {
+	Root      *tui.Element
+	watchers  []tui.Watcher
+	bindApp   func(*tui.App)
+	unbindApp func()
+}
+
+func (v *ShownLineView) UnbindApp() {
+	if v.unbindApp != nil {
+		v.unbindApp()
+	}
+}
+
+func (v *ShownLineView) GetRoot() *tui.Element { return v.Root }
+
+func (v *ShownLineView) GetWatchers() []tui.Watcher { return v.watchers }
+
+func (v *ShownLineView) Render(app *tui.App) *tui.Element { return v.Root }
+
+func (v *ShownLineView) BindApp(app *tui.App) {
+	if v.bindApp != nil {
+		v.bindApp(app)
+	}
+}
+
+func (v *ShownLineView) UpdateProps(fresh tui.Component) {
+	f, ok := fresh.(*ShownLineView)
+	if !ok {
+		return
+	}
+	v.Root = f.Root
+	v.watchers = f.watchers
+	v.bindApp = f.bindApp
+	v.unbindApp = f.unbindApp
+}
+
+var _ tui.AppBinder = (*ShownLineView)(nil)
+
+var _ tui.AppUnbinder = (*ShownLineView)(nil)
+
+var _ tui.PropsUpdater = (*ShownLineView)(nil)
+
+func ShownLine(t transcript.Tool, b agentkit.Block) *ShownLineView {
+	var view ShownLineView
+	var watchers []tui.Watcher
+
+	__tui_0 := tui.New(
+		tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Column),
+		tui.WithFlexShrink(0),
+	)
+	__tui_1 := tui.New(
+		tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Row),
+		tui.WithGap(1),
+		tui.WithFlexShrink(0),
+	)
+	__tui_2 := tui.New(
+		tui.WithWidth(indentCells(t.Depth + 1)),
+	)
+	__tui_1.AddChild(__tui_2)
+	__tui_3 := tui.New(
+		tui.WithText("▦ "+shownLabel(b)),
+		tui.WithTextStyle(tui.NewStyle().Foreground(tui.Cyan)),
+	)
+	__tui_1.AddChild(__tui_3)
+	if b.ID != "" {
+		__tui_4 := tui.New(
+			tui.WithText(b.ID),
+			tui.WithTextStyle(tui.NewStyle().Dim()),
+		)
+		__tui_1.AddChild(__tui_4)
+	}
+	__tui_5 := tui.New(
+		tui.WithText("shown in the app"),
+		tui.WithTextStyle(tui.NewStyle().Dim()),
+	)
+	__tui_1.AddChild(__tui_5)
+	__tui_0.AddChild(__tui_1)
+	if b.Replaces != "" {
+		__tui_6 := tui.New(
+			tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Row),
+			tui.WithGap(1),
+			tui.WithFlexShrink(0),
+		)
+		__tui_7 := tui.New(
+			tui.WithWidth(indentCells(t.Depth + 2)),
+		)
+		__tui_6.AddChild(__tui_7)
+		__tui_8 := tui.New(
+			tui.WithText("replaces "+b.Replaces),
+			tui.WithTextStyle(tui.NewStyle().Dim()),
+		)
+		__tui_6.AddChild(__tui_8)
+		__tui_0.AddChild(__tui_6)
+	}
+
+	__bindApp := func(app *tui.App) {
+	}
+
+	__unbindApp := func() {
+	}
+
+	view = ShownLineView{
+		Root:      __tui_0,
+		watchers:  watchers,
+		bindApp:   __bindApp,
+		unbindApp: __unbindApp,
+	}
+	return &view
+}
+
 type UserBlockView struct {
 	Root      *tui.Element
 	watchers  []tui.Watcher
@@ -448,19 +566,33 @@ func UserBlock(b transcript.Block) *UserBlockView {
 	var watchers []tui.Watcher
 
 	__tui_0 := tui.New(
-		tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Row),
-		tui.WithGap(1),
+		tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Column),
+		tui.WithFlexShrink(0),
 	)
-	__tui_1 := tui.New(
-		tui.WithText("you ›"),
-		tui.WithTextStyle(tui.NewStyle().Foreground(tui.Cyan).Bold()),
-	)
-	__tui_0.AddChild(__tui_1)
-	__tui_2 := tui.New(
-		tui.WithText(b.Text),
-		tui.WithTextStyle(tui.NewStyle().Foreground(tui.Cyan)),
-	)
-	__tui_0.AddChild(__tui_2)
+	if b.About != "" {
+		__tui_1 := tui.New(
+			tui.WithText("◇ "+b.About),
+			tui.WithTextStyle(tui.NewStyle().Dim()),
+		)
+		__tui_0.AddChild(__tui_1)
+	}
+	if b.Text != "" || b.About == "" {
+		__tui_2 := tui.New(
+			tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Row),
+			tui.WithGap(1),
+		)
+		__tui_3 := tui.New(
+			tui.WithText("you ›"),
+			tui.WithTextStyle(tui.NewStyle().Foreground(tui.Cyan).Bold()),
+		)
+		__tui_2.AddChild(__tui_3)
+		__tui_4 := tui.New(
+			tui.WithText(b.Text),
+			tui.WithTextStyle(tui.NewStyle().Foreground(tui.Cyan)),
+		)
+		__tui_2.AddChild(__tui_4)
+		__tui_0.AddChild(__tui_2)
+	}
 
 	__bindApp := func(app *tui.App) {
 	}
@@ -578,58 +710,63 @@ func (v *blockView) Render(app *tui.App) *tui.Element {
 				__tui_5 := ToolTail(t)
 				__tui_3.AddChild(__tui_5.Root)
 			}
+			for __idx_1, b := range t.Blocks {
+				_ = __idx_1
+				__tui_6 := ShownLine(t, b)
+				__tui_3.AddChild(__tui_6.Root)
+			}
 			__tui_0.AddChild(__tui_3)
 		}
 		if v.block.Pending && v.block.Think != "" {
-			__tui_6 := tui.New(
+			__tui_7 := tui.New(
 				tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Row),
 				tui.WithGap(1),
 			)
-			__tui_7 := tui.New(
+			__tui_8 := tui.New(
 				tui.WithText("⋮"),
 				tui.WithTextStyle(tui.NewStyle().Dim()),
 			)
-			__tui_6.AddChild(__tui_7)
-			__tui_8 := tui.New(
+			__tui_7.AddChild(__tui_8)
+			__tui_9 := tui.New(
 				tui.WithText(oneLine(lastRunes(v.block.Think, 160), 0)),
 				tui.WithTextStyle(tui.NewStyle().Dim()),
 			)
-			__tui_6.AddChild(__tui_8)
-			__tui_0.AddChild(__tui_6)
+			__tui_7.AddChild(__tui_9)
+			__tui_0.AddChild(__tui_7)
 		}
 		if v.block.Text != "" && v.block.Pending {
-			__tui_9 := tui.New(
+			__tui_10 := tui.New(
 				tui.WithText(v.block.Text),
 			)
-			__tui_0.AddChild(__tui_9)
+			__tui_0.AddChild(__tui_10)
 		} else if v.block.Text != "" {
-			__tui_10 := app.MountPersistent(v, 0, func() tui.Component {
+			__tui_11 := app.MountPersistent(v, 0, func() tui.Component {
 				return tui.NewMarkdown(
 					tui.WithMarkdownSource(v.block.Text),
 					tui.WithMarkdownWidth(v.width),
 				)
 			})
-			__tui_0.AddChild(__tui_10)
+			__tui_0.AddChild(__tui_11)
 		}
 		if v.block.Pending && v.block.Text == "" {
-			__tui_11 := tui.New(
+			__tui_12 := tui.New(
 				tui.WithText("…"),
 				tui.WithTextStyle(tui.NewStyle().Dim()),
 			)
-			__tui_0.AddChild(__tui_11)
+			__tui_0.AddChild(__tui_12)
 		}
 		if v.block.Cancelled {
-			__tui_12 := tui.New(
+			__tui_13 := tui.New(
 				tui.WithText("[cancelled]"),
 				tui.WithTextStyle(tui.NewStyle().Dim()),
 			)
-			__tui_0.AddChild(__tui_12)
+			__tui_0.AddChild(__tui_13)
 		} else if v.block.Err != "" {
-			__tui_13 := tui.New(
+			__tui_14 := tui.New(
 				tui.WithText("[stopped: "+strings.ReplaceAll(v.block.Err, "\n", " ")+"]"),
 				tui.WithTextStyle(tui.NewStyle().Foreground(tui.Red)),
 			)
-			__tui_0.AddChild(__tui_13)
+			__tui_0.AddChild(__tui_14)
 		}
 	}
 
@@ -2121,6 +2258,22 @@ func ToolDetail(t transcript.Tool) *ToolDetailView {
 			tui.WithText(t.Result),
 		)
 		__tui_0.AddChild(__tui_16)
+	}
+	for __idx_0, b := range t.Blocks {
+		_ = __idx_0
+		__tui_17 := tui.New(
+			tui.WithHR(),
+		)
+		__tui_0.AddChild(__tui_17)
+		__tui_18 := tui.New(
+			tui.WithText("shown: "+shownLabel(b)),
+			tui.WithTextStyle(tui.NewStyle().Bold()),
+		)
+		__tui_0.AddChild(__tui_18)
+		__tui_19 := tui.New(
+			tui.WithText(b.Body),
+		)
+		__tui_0.AddChild(__tui_19)
 	}
 
 	__bindApp := func(app *tui.App) {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/efuturetoday/nocturn/agentkit"
+	"github.com/efuturetoday/nocturn/agentkit/gate"
 )
 
 const readToolDescription = "Read one of your own memory files by its path relative to the memory " +
@@ -21,7 +22,7 @@ const readToolDescription = "Read one of your own memory files by its path relat
 // path, or a symlink pointing out (openat2 / RESOLVE_BENEATH — kernel-enforced, not string
 // arithmetic), so it can never become a generic filesystem probe.
 func (s *Store) readTool() (agentkit.Tool, error) {
-	return agentkit.NewTool(
+	t, err := agentkit.NewTool(
 		"memory_read",
 		readToolDescription,
 		func(_ context.Context, args string) (string, error) {
@@ -74,4 +75,9 @@ func (s *Store) readTool() (agentkit.Tool, error) {
 		).Require("path")),
 		agentkit.WithMaxChars(maxDetailBytes),
 	)
+	if err != nil {
+		return nil, err
+	}
+	// It reads a note and changes nothing.
+	return gate.WithReadOnly(t), nil
 }

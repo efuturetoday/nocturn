@@ -3,6 +3,7 @@ package gate_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -66,6 +67,7 @@ func (f *fakeApprover) callCount() int {
 
 // rememberCall is one Remember the gate made on the grant store.
 type rememberCall struct {
+	action gate.Action
 	grant  gate.Grant
 	recall gate.Recall
 }
@@ -80,22 +82,19 @@ type spyGrants struct {
 	remembered []rememberCall
 }
 
-func (s *spyGrants) Allowed(a gate.Action, _ gate.Matcher) bool {
+func (s *spyGrants) Allowed(_ context.Context, _ gate.Action) bool {
 	s.mu.Lock()
 	s.allowCalls++
 	s.mu.Unlock()
 	return s.allow
 }
 
-func (s *spyGrants) Remember(g gate.Grant, r gate.Recall) {
+func (s *spyGrants) Remember(_ context.Context, a gate.Action, g gate.Grant, r gate.Recall) error {
 	s.mu.Lock()
-	s.remembered = append(s.remembered, rememberCall{grant: g, recall: r})
+	s.remembered = append(s.remembered, rememberCall{action: a, grant: g, recall: r})
 	s.mu.Unlock()
+	return nil
 }
-
-// Forget completes the interface. Nothing in gate calls it — Check never revokes — so a spy that
-// recorded the call would be recording something no test can trigger.
-func (s *spyGrants) Forget(gate.Grant) bool { return false }
 
 func (s *spyGrants) allowCount() int {
 	s.mu.Lock()
@@ -111,17 +110,34 @@ func (s *spyGrants) writes() []rememberCall {
 
 // policyReturning is a gate.Policy that hands back a fixed Ruling regardless of the action.
 func policyReturning(r gate.Ruling) gate.Policy {
-	return gate.PolicyFunc(func(gate.Action) gate.Ruling { return r })
+	return gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return r })
 }
 
 var testAction = gate.Action{Kind: "net", Target: "example.com"}
 
 // --- Check ---
 
-// Without any machinery installed, gating is opt-in: Check is fully open and never denies.
-func TestCheck_NoMachinery_IsOpen(t *testing.T) {
-	if err := gate.Check(context.Background(), testAction, nil); err != nil {
-		t.Fatalf("Check with no machinery = %v, want nil", err)
+// Without any machinery installed, Check fails closed: a forgotten install is a wiring mistake and
+// must never read as "everything is allowed".
+func TestCheck_NoMachinery_FailsClosed(t *testing.T) {
+	err := gate.Check(context.Background(), testAction)
+	if !errors.Is(err, gate.ErrDeniedUnconfigured) || !errors.Is(err, gate.ErrDenied) {
+		t.Fatalf("Check with no machinery = %v, want ErrDeniedUnconfigured wrapping ErrDenied", err)
+	}
+}
+
+// Machinery without a Policy is the same mistake one field later, and fails closed the same way.
+func TestCheck_NilPolicy_FailsClosed(t *testing.T) {
+	ctx := gate.With(context.Background(), nil, gate.NewMemGrants(), &fakeApprover{approved: true})
+	if err := gate.Check(ctx, testAction); !errors.Is(err, gate.ErrDeniedUnconfigured) {
+		t.Fatalf("Check with a nil policy = %v, want ErrDeniedUnconfigured", err)
+	}
+}
+
+// Open is the explicit way to run ungated: every action passes, nobody is asked.
+func TestOpen_AllowsEverything(t *testing.T) {
+	if err := gate.Check(gate.Open(context.Background()), testAction); err != nil {
+		t.Fatalf("Check under Open = %v, want nil", err)
 	}
 }
 
@@ -130,7 +146,7 @@ func TestCheck_PolicyAllow_ReturnsNil(t *testing.T) {
 	appr := &fakeApprover{approved: true}
 	ctx := gate.With(context.Background(), policyReturning(gate.Allowed()), gate.NewMemGrants(), appr)
 
-	if err := gate.Check(ctx, testAction, nil); err != nil {
+	if err := gate.Check(ctx, testAction); err != nil {
 		t.Fatalf("Check on Allow = %v, want nil", err)
 	}
 	if n := appr.callCount(); n != 0 {
@@ -143,7 +159,7 @@ func TestCheck_PolicyDeny_ReturnsErrDenied(t *testing.T) {
 	appr := &fakeApprover{approved: true}
 	ctx := gate.With(context.Background(), policyReturning(gate.Denied()), gate.NewMemGrants(), appr)
 
-	err := gate.Check(ctx, testAction, nil)
+	err := gate.Check(ctx, testAction)
 	if !errors.Is(err, gate.ErrDenied) {
 		t.Fatalf("Check on Deny = %v, want ErrDenied", err)
 	}
@@ -159,7 +175,7 @@ func TestCheck_DenyBeatsGrant(t *testing.T) {
 	appr := &fakeApprover{approved: true}
 	ctx := gate.With(context.Background(), policyReturning(gate.Denied()), grants, appr)
 
-	err := gate.Check(ctx, testAction, nil)
+	err := gate.Check(ctx, testAction)
 	if !errors.Is(err, gate.ErrDenied) {
 		t.Fatalf("Check = %v, want ErrDenied despite covering grant", err)
 	}
@@ -177,7 +193,7 @@ func TestCheck_Ask_CoveringGrant_NoApprover(t *testing.T) {
 	grants := gate.NewMemGrants(gate.Grant{Kind: "net", Target: "example.com"})
 	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallSession)), grants, nil)
 
-	if err := gate.Check(ctx, testAction, nil); err != nil {
+	if err := gate.Check(ctx, testAction); err != nil {
 		t.Fatalf("Check with covering grant = %v, want nil", err)
 	}
 }
@@ -186,7 +202,7 @@ func TestCheck_Ask_CoveringGrant_NoApprover(t *testing.T) {
 func TestCheck_Ask_NoApprover_Unattended_Denied(t *testing.T) {
 	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallSession)), gate.NewMemGrants(), nil)
 
-	err := gate.Check(ctx, testAction, nil)
+	err := gate.Check(ctx, testAction)
 	if !errors.Is(err, gate.ErrDenied) {
 		t.Fatalf("Check unattended Ask = %v, want ErrDenied", err)
 	}
@@ -198,9 +214,9 @@ func TestCheck_Ask_ApproverApproves_Remembers(t *testing.T) {
 	widened := gate.Grant{Kind: "net", Target: "*.example.com"}
 	grants := &spyGrants{allow: false}
 	appr := &fakeApprover{approved: true, grant: widened, recall: gate.RecallAlways}
-	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallSession)), grants, appr)
+	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallSession, widened)), grants, appr)
 
-	if err := gate.Check(ctx, testAction, nil, widened); err != nil {
+	if err := gate.Check(ctx, testAction); err != nil {
 		t.Fatalf("Check on approval = %v, want nil", err)
 	}
 	writes := grants.writes()
@@ -224,7 +240,7 @@ func TestCheck_Ask_ApproverDenies_ReturnsErrDenied(t *testing.T) {
 	appr := &fakeApprover{approved: false}
 	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallSession)), grants, appr)
 
-	err := gate.Check(ctx, testAction, nil)
+	err := gate.Check(ctx, testAction)
 	if !errors.Is(err, gate.ErrDenied) {
 		t.Fatalf("Check on decline = %v, want ErrDenied", err)
 	}
@@ -240,7 +256,7 @@ func TestCheck_RecallNever_SkipsGrantCache(t *testing.T) {
 	appr := &fakeApprover{approved: true, recall: gate.RecallAlways}
 	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallNever)), grants, appr)
 
-	if err := gate.Check(ctx, testAction, nil); err != nil {
+	if err := gate.Check(ctx, testAction); err != nil {
 		t.Fatalf("Check = %v, want nil (approved)", err)
 	}
 	if n := grants.allowCount(); n != 0 {
@@ -258,7 +274,7 @@ func TestCheck_RecallNever_ApproverApproves_NotRemembered(t *testing.T) {
 	appr := &fakeApprover{approved: true, grant: gate.Grant{Kind: "net", Target: "example.com"}, recall: gate.RecallAlways}
 	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallNever)), grants, appr)
 
-	if err := gate.Check(ctx, testAction, nil); err != nil {
+	if err := gate.Check(ctx, testAction); err != nil {
 		t.Fatalf("Check = %v, want nil", err)
 	}
 	if w := grants.writes(); len(w) != 0 {
@@ -273,7 +289,7 @@ func TestCheck_ApproverError_Wrapped(t *testing.T) {
 	appr := &fakeApprover{err: boom}
 	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallSession)), gate.NewMemGrants(), appr)
 
-	err := gate.Check(ctx, testAction, nil)
+	err := gate.Check(ctx, testAction)
 	if err == nil {
 		t.Fatal("Check on approver error = nil, want wrapped error")
 	}
@@ -303,7 +319,7 @@ func TestCheck_PausesTurnClockAroundAsk(t *testing.T) {
 		ctx := gate.With(base, policyReturning(gate.AskWith(gate.RecallSession)), gate.NewMemGrants(), appr)
 
 		errc := make(chan error, 1)
-		go func() { errc <- gate.Check(ctx, testAction, nil) }()
+		go func() { errc <- gate.Check(ctx, testAction) }()
 
 		<-appr.entered // Ask reached — the clock is now paused
 		synctest.Wait()
@@ -334,10 +350,10 @@ func TestCheck_PausesTurnClockAroundAsk(t *testing.T) {
 func TestCheck_TellsTheApproverTheCeiling(t *testing.T) {
 	for _, ceiling := range []gate.Recall{gate.RecallNever, gate.RecallSession, gate.RecallAlways} {
 		appr := &fakeApprover{approved: true}
-		policy := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(ceiling) })
+		policy := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(ceiling) })
 		ctx := gate.With(t.Context(), policy, gate.NewMemGrants(), appr)
 
-		if err := gate.Check(ctx, gate.Action{Kind: "net", Target: "example.com"}, nil); err != nil {
+		if err := gate.Check(ctx, gate.Action{Kind: "net", Target: "example.com"}); err != nil {
 			t.Fatalf("ceiling %v: Check: %v", ceiling, err)
 		}
 		if appr.lastCeiling != ceiling {
@@ -351,14 +367,14 @@ func TestCheck_TellsTheApproverTheCeiling(t *testing.T) {
 func TestCheck_ClampsAnApproverThatIgnoresTheCeiling(t *testing.T) {
 	appr := &fakeApprover{approved: true, recall: gate.RecallAlways}
 	grants := gate.NewMemGrants()
-	policy := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
+	policy := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
 	ctx := gate.With(t.Context(), policy, grants, appr)
 
 	action := gate.Action{Kind: "net", Target: "example.com"}
-	if err := gate.Check(ctx, action, nil); err != nil {
+	if err := gate.Check(ctx, action); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	if grants.Allowed(action, nil) {
+	if grants.Allowed(context.Background(), action) {
 		t.Error("an answer above a RecallNever ceiling was remembered anyway")
 	}
 }
@@ -399,5 +415,125 @@ func TestOfferable_AlwaysLeavesAnAnswer(t *testing.T) {
 		if _, ok := gate.Offerable(gate.RecallNever, ceiling, false); !ok {
 			t.Errorf("ceiling %v left no answer at all", ceiling)
 		}
+	}
+}
+
+// Answers offers once, session and always on the exact target, then the widenings, each filtered by
+// Offerable; a RecallNever ceiling leaves only "once".
+func TestAnswers(t *testing.T) {
+	a := gate.Action{Kind: "net", Target: "api.example.com"}
+	suggest := []gate.Grant{{Kind: "net", Target: "*.example.com"}}
+	names := func(as []gate.Answer) []string {
+		var out []string
+		for _, x := range as {
+			out = append(out, x.Name)
+		}
+		return out
+	}
+
+	all := gate.Answers(a, gate.RecallAlways, suggest)
+	if got, want := names(all), []string{"once", "session", "always", "widen0"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("always ceiling: %v, want %v", got, want)
+	}
+	if all[0].Grant != (gate.Grant{Kind: "net", Target: "api.example.com"}) || all[0].Recall != gate.RecallNever || all[0].Widens {
+		t.Errorf("once = %+v", all[0])
+	}
+	if w := all[3]; !w.Widens || w.Grant != suggest[0] || w.Recall != gate.RecallAlways {
+		t.Errorf("widening = %+v", w)
+	}
+
+	session := gate.Answers(a, gate.RecallSession, suggest)
+	if got, want := names(session), []string{"once", "session", "widen0"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("session ceiling: %v, want %v", got, want)
+	}
+	if session[2].Recall != gate.RecallSession {
+		t.Errorf("a widening under a session ceiling is clamped to the session, got %v", session[2].Recall)
+	}
+
+	if got := names(gate.Answers(a, gate.RecallNever, suggest)); !reflect.DeepEqual(got, []string{"once"}) {
+		t.Fatalf("never ceiling: %v, want only once", got)
+	}
+}
+
+// A recall's name is its wire spelling, and an unrecognised value names the NARROWEST one — a device
+// must never be shown a wider promise than the gate would keep.
+func TestRecallString_UnknownIsNarrowest(t *testing.T) {
+	for in, want := range map[gate.Recall]string{
+		gate.RecallNever:   "never",
+		gate.RecallSession: "session",
+		gate.RecallAlways:  "always",
+		gate.Recall(99):    "never",
+	} {
+		if got := in.String(); got != want {
+			t.Errorf("Recall(%d).String() = %q, want %q", int(in), got, want)
+		}
+	}
+}
+
+// The policy is told which tool asks: inside a ToolSet call, a check that names no tool carries the
+// calling tool's name, and the innermost tool wins. It also gets the ctx the check ran under.
+func TestCheck_ActionCarriesCallingTool(t *testing.T) {
+	type key struct{}
+	var seen []gate.Action
+	var mu sync.Mutex
+	policy := gate.PolicyFunc(func(ctx context.Context, a gate.Action) gate.Ruling {
+		if ctx.Value(key{}) != "surface" {
+			t.Errorf("policy ctx lost the caller's value")
+		}
+		mu.Lock()
+		seen = append(seen, a)
+		mu.Unlock()
+		return gate.Allowed()
+	})
+	inner, err := agentkit.NewTool("inner", "", func(ctx context.Context, _ string) (string, error) {
+		return "", gate.Check(ctx, gate.Action{Kind: "net", Target: "example.com"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	innerSet, err := agentkit.NewToolSet(inner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer, err := agentkit.NewTool("outer", "", func(ctx context.Context, _ string) (string, error) {
+		return innerSet.Call(ctx, "inner", "{}")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := agentkit.NewToolSet(outer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := gate.With(context.WithValue(context.Background(), key{}, "surface"), policy, nil, nil)
+	if _, err := set.Call(ctx, "outer", "{}"); err != nil {
+		t.Fatalf("Call = %v", err)
+	}
+	want := []gate.Action{
+		{Tool: "outer", Kind: "outer"},
+		{Tool: "inner", Kind: "inner"},
+		{Tool: "inner", Kind: "net", Target: "example.com"},
+	}
+	if !reflect.DeepEqual(seen, want) {
+		t.Fatalf("policy saw %+v, want %+v", seen, want)
+	}
+}
+
+// The widenings on offer are the policy's, and Remember is told the action the answer was for.
+func TestCheck_OffersThePolicysWidenings(t *testing.T) {
+	wide := gate.Grant{Kind: "net", Target: "*.example.com"}
+	appr := &fakeApprover{approved: true, grant: wide, recall: gate.RecallAlways}
+	grants := &spyGrants{}
+	ctx := gate.With(context.Background(), policyReturning(gate.AskWith(gate.RecallAlways, wide)), grants, appr)
+
+	if err := gate.Check(ctx, testAction); err != nil {
+		t.Fatalf("Check = %v", err)
+	}
+	if !reflect.DeepEqual(appr.lastSuggest, []gate.Grant{wide}) {
+		t.Fatalf("offered %+v, want the policy's %+v", appr.lastSuggest, wide)
+	}
+	w := grants.writes()
+	if len(w) != 1 || w[0].action != testAction || w[0].grant != wide {
+		t.Fatalf("remembered %+v, want %v for %v", w, wide, testAction)
 	}
 }

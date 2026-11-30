@@ -276,7 +276,7 @@ func TestOnce_TokenTotalsAccumulateOnTurnEnd(t *testing.T) {
 func TestTurn_TurnStartTurnEndBracket(t *testing.T) {
 	llm := &stepLLM{steps: []agentkit.Step{answerStepT("hi", tc(1, 2, 3))}}
 	s, sub := newSession(t, llm)
-	s.Submit("go")
+	s.Submit(agentkit.Input{Text: "go"})
 	end, events := nextTurnEnd(t, sub)
 	if _, ok := events[0].(agentkit.TurnStart); !ok {
 		t.Fatalf("first event = %T, want TurnStart", events[0])
@@ -295,7 +295,7 @@ func TestTurn_PersistOncePerTurn(t *testing.T) {
 	// A multi-round turn (tool call then answer): Save must fire exactly once, not per round.
 	llm := &stepLLM{steps: []agentkit.Step{callStep("c1", "echo", "{}"), answerStep("done")}}
 	s, sub := newSession(t, llm, agentkit.WithTools(set), agentkit.WithStore(store, "s"))
-	s.Submit("go")
+	s.Submit(agentkit.Input{Text: "go"})
 	nextTurnEnd(t, sub)
 	if n := store.saveCount(); n != 1 {
 		t.Fatalf("Save called %d times, want 1 per turn", n)
@@ -311,7 +311,7 @@ func TestTurn_OneRoleUserPerTurnInvariant(t *testing.T) {
 	llm := &stepLLM{steps: []agentkit.Step{answerStep("ok")}}
 	s, sub := newSession(t, llm, agentkit.WithStore(store, "s"))
 	for range turns {
-		s.Submit("q")
+		s.Submit(agentkit.Input{Text: "q"})
 		nextTurnEnd(t, sub)
 	}
 	h := store.history()
@@ -337,8 +337,8 @@ func TestSession_SubmitSubscribe_Serialized(t *testing.T) {
 	}
 	s, sub := newSession(t, llm)
 
-	s.Submit("one")
-	s.Submit("two")
+	s.Submit(agentkit.Input{Text: "one"})
+	s.Submit(agentkit.Input{Text: "two"})
 
 	<-llm.entered // turn 1 has entered Next and is parked on the gate
 	// The single worker is stuck in turn 1's Next, so turn 2 cannot have started.
@@ -374,7 +374,7 @@ func TestSession_Cancel_MidTurn(t *testing.T) {
 	llm := &stepLLM{steps: []agentkit.Step{callStep("c1", "block", "{}"), answerStep("normal")}}
 	s, sub := newSession(t, llm, agentkit.WithTools(set), agentkit.WithStore(store, "s"))
 
-	s.Submit("go")
+	s.Submit(agentkit.Input{Text: "go"})
 	<-entered
 	s.Cancel()
 
@@ -388,7 +388,7 @@ func TestSession_Cancel_MidTurn(t *testing.T) {
 	}
 
 	// The next submit runs normally on a fresh turn context.
-	s.Submit("again")
+	s.Submit(agentkit.Input{Text: "again"})
 	if end2, _ := nextTurnEnd(t, sub); end2.Err != nil {
 		t.Fatalf("turn 2 TurnEnd.Err = %v, want nil", end2.Err)
 	}
@@ -407,7 +407,7 @@ func TestSession_Close_ClosesStreamAndStopsLoop(t *testing.T) {
 	// A post-close Submit is a no-op (no block, no panic).
 	done := make(chan struct{})
 	go func() {
-		s.Submit("late")
+		s.Submit(agentkit.Input{Text: "late"})
 		close(done)
 	}()
 	select {
@@ -451,7 +451,7 @@ func TestTurn_ErrTurnTimeout_Surfaced(t *testing.T) {
 		defer cancel()
 		s := agentkit.NewSession(ctx, llm, agentkit.WithTools(set), agentkit.WithTimeout(50*time.Millisecond))
 		sub := s.Subscribe()
-		s.Submit("go")
+		s.Submit(agentkit.Input{Text: "go"})
 
 		end, _ := nextTurnEnd(t, sub)
 		// A wall-clock stop cancels the ctx with cause ErrTurnTimeout; turn() surfaces that clear
@@ -465,7 +465,94 @@ func TestTurn_ErrTurnTimeout_Surfaced(t *testing.T) {
 	})
 }
 
-func TestBuildSession_LoadsPersistedHistory(t *testing.T) {
+// Once names a wall-clock stop as a Session does: what a fired agent or a sub-agent's caller is
+// handed is the reason, not the bare context.Canceled the aborted tool call bubbled up.
+func TestOnce_ErrTurnTimeout_Surfaced(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		block := newTool(t, "block", func(ctx context.Context, _ string) (string, error) {
+			<-ctx.Done()
+			return "", ctx.Err()
+		})
+		llm := &stepLLM{steps: []agentkit.Step{callStep("c1", "block", "{}"), answerStep("never")}}
+		cs := &captureSink{}
+		ctx := agentkit.WithSink(context.Background(), cs.fn())
+
+		_, err := agentkit.Once(ctx, llm, "go", agentkit.WithTools(newSet(t, block)), agentkit.WithTimeout(50*time.Millisecond))
+		if !errors.Is(err, agentkit.ErrTurnTimeout) {
+			t.Fatalf("err = %v, want ErrTurnTimeout", err)
+		}
+		if end := lastTurnEnd(t, cs.all()); !errors.Is(end.Err, agentkit.ErrTurnTimeout) {
+			t.Fatalf("TurnEnd.Err = %v, want ErrTurnTimeout", end.Err)
+		}
+	})
+}
+
+// A sub-agent runs on its parent's remaining time, not on a budget of its own, and when that runs
+// out inside it, every level reports the timeout: the sub-agent's turn, the tool result its parent
+// gets for it, and the parent's own turn.
+func TestOnce_SubAgentInheritsTheParentsDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const budget = 50 * time.Millisecond
+		start := time.Now()
+		wait := newTool(t, "wait", func(context.Context, string) (string, error) {
+			time.Sleep(budget / 2) // the parent spends half its time before it delegates
+			return "waited", nil
+		})
+		var blocked time.Duration
+		block := newTool(t, "block", func(ctx context.Context, _ string) (string, error) {
+			<-ctx.Done()
+			blocked = time.Since(start)
+			return "", ctx.Err()
+		})
+		sub := &stepLLM{steps: []agentkit.Step{callStep("b", "block", "{}"), answerStep("never")}}
+		// The sub-agent's own, longer timeout must not apply: it is nested, so the parent's governs.
+		helper := agentkit.AgentTool(agentkit.Agent{Name: "helper"}, sub, newSet(t, block), agentkit.WithTimeout(time.Hour))
+		parent := &stepLLM{steps: []agentkit.Step{
+			callStep("w", "wait", "{}"),
+			callStep("a", "helper", `{"input":"x"}`),
+			answerStep("never"),
+		}}
+		cs := &captureSink{}
+		ctx := agentkit.WithSink(context.Background(), cs.fn())
+
+		_, err := agentkit.Once(ctx, parent, "go", agentkit.WithTools(newSet(t, wait, helper)), agentkit.WithTimeout(budget))
+		if !errors.Is(err, agentkit.ErrTurnTimeout) {
+			t.Fatalf("parent err = %v, want ErrTurnTimeout", err)
+		}
+		if blocked != budget {
+			t.Errorf("sub-agent stopped after %v, want the parent's %v", blocked, budget)
+		}
+
+		events := cs.all()
+		var helperID uint64
+		for _, e := range toolEndEvents(events) {
+			if e.Tool != "helper" {
+				continue
+			}
+			helperID = e.ID
+			if !errors.Is(e.Err, agentkit.ErrTurnTimeout) {
+				t.Errorf("sub-agent tool result err = %v, want ErrTurnTimeout", e.Err)
+			}
+		}
+		if helperID == 0 {
+			t.Fatal("no ToolEnd for the sub-agent call")
+		}
+		var subEnded bool
+		for _, e := range events {
+			if end, ok := e.(agentkit.TurnEnd); ok && end.Frame == helperID {
+				subEnded = true
+				if !errors.Is(end.Err, agentkit.ErrTurnTimeout) {
+					t.Errorf("sub-agent TurnEnd.Err = %v, want ErrTurnTimeout", end.Err)
+				}
+			}
+		}
+		if !subEnded {
+			t.Error("no TurnEnd in the sub-agent's frame")
+		}
+	})
+}
+
+func TestOnce_LoadsPersistedHistory(t *testing.T) {
 	store := &fakeStore{loadMsgs: []agentkit.Message{
 		{Role: agentkit.RoleUser, Content: "prior q"},
 		{Role: agentkit.RoleAssistant, Content: "prior a"},
@@ -480,7 +567,7 @@ func TestBuildSession_LoadsPersistedHistory(t *testing.T) {
 	}
 }
 
-func TestBuildSession_LoadError_StartsEmpty(t *testing.T) {
+func TestOnce_LoadError_StartsEmpty(t *testing.T) {
 	log := &memLogger{}
 	store := &fakeStore{loadErr: errors.New("disk gone")}
 	llm := &stepLLM{steps: []agentkit.Step{answerStep("ok")}}
@@ -596,7 +683,7 @@ func TestSink_DoesNotBlockPastCancel(t *testing.T) {
 	s := agentkit.NewSession(ctx, llm, agentkit.WithTools(set))
 	sub := s.Subscribe()
 
-	s.Submit("go")
+	s.Submit(agentkit.Input{Text: "go"})
 	<-sub // consume TurnStart, then stop draining so the buffer fills and the sink parks
 
 	cancel() // must release the parked sink
@@ -614,7 +701,7 @@ func TestSink_DoesNotBlockPastCancel(t *testing.T) {
 	}
 }
 
-func TestAssemble_SystemPromptEphemeral(t *testing.T) {
+func TestOnce_SystemPromptEphemeral(t *testing.T) {
 	llm := &stepLLM{steps: []agentkit.Step{answerStep("ok")}}
 	store := &fakeStore{}
 	if _, err := agentkit.Once(context.Background(), llm, "q",
@@ -677,10 +764,10 @@ func TestSystemFunc_ReevaluatedPerTurn(t *testing.T) {
 			}
 		}
 	}
-	sess.Submit("a")
+	sess.Submit(agentkit.Input{Text: "a"})
 	awaitTurn()
 	prompt = "SECOND" // changed between turns, with the session still open
-	sess.Submit("b")
+	sess.Submit(agentkit.Input{Text: "b"})
 	awaitTurn()
 
 	if got := llm.convAt(0); len(got) == 0 || !strings.Contains(got[0].Content, "FIRST") {
@@ -775,5 +862,17 @@ func TestCore_NoHITL_WithoutGate(t *testing.T) {
 	}
 	if !ran {
 		t.Fatal("tool did not run; core should be HITL-agnostic without a gate")
+	}
+}
+
+func TestTurn_KeepsTheInputsContextApartFromItsText(t *testing.T) {
+	store := &fakeStore{}
+	llm := &stepLLM{steps: []agentkit.Step{answerStep("ok")}}
+	s, sub := newSession(t, llm, agentkit.WithStore(store, "s"))
+	s.Submit(agentkit.Input{Text: "what goes in?", Context: "<item/>", ContextLabel: "Shakshuka"})
+	nextTurnEnd(t, sub)
+	got := store.history()[0]
+	if got.Content != "what goes in?" || got.Context != "<item/>" || got.ContextLabel != "Shakshuka" {
+		t.Fatalf("stored user message = %+v, want the text, its context and label apart", got)
 	}
 }

@@ -59,6 +59,7 @@ import (
 
 	"github.com/efuturetoday/nocturn/internal/discovery"
 	"github.com/efuturetoday/nocturn/internal/extension"
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 	"github.com/efuturetoday/nocturn/internal/mcp"
 	"github.com/efuturetoday/nocturn/internal/plugin"
 )
@@ -73,10 +74,12 @@ import (
 const DefaultURL = "https://efuturetoday.github.io/nocturn/catalog.json"
 
 const (
-	// schemaVersion is the catalog shape this build understands. A catalog announcing a different one
-	// is refused whole rather than read selectively: a field this build cannot see is a field it
+	// SchemaVersion is the newest catalog shape this build understands. A catalog announcing a newer
+	// one is refused whole rather than read selectively: a field this build cannot see is a field it
 	// cannot honour, and half-understanding a security-relevant document is worse than not reading it.
-	schemaVersion = 1
+	// 2 added the shelf (Item.Category, Featured, Pitch, Publisher, Example); a catalog of 1 has none
+	// and reads the same.
+	SchemaVersion = 2
 
 	// maxCatalogBytes caps the response. Skill bodies ride inline, so the catalog is the largest thing
 	// this daemon fetches — and an unbounded read from a remote host is a memory budget somebody else
@@ -126,6 +129,17 @@ type Item struct {
 	Homepage    string   `json:"homepage,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
 
+	// The shelf: how the Library shows it. Pitch (one line of what it does for you), Publisher (who
+	// made what it runs) and Example (something a person would ask it) are claims a person picks by,
+	// so they are part of the signed listing (ListingDigest). Category and Featured are the
+	// catalog's arrangement, like the order and the set of entries, which a signature does not cover
+	// either (see signature.go): a host deciding the shelves decides nothing about the entry.
+	Category  string `json:"category,omitempty"` // one of Categories
+	Featured  bool   `json:"featured,omitempty"`
+	Pitch     string `json:"pitch,omitempty"`
+	Publisher string `json:"publisher,omitempty"`
+	Example   string `json:"example,omitempty"`
+
 	// Manifest is the shared declaration (manifest.json): the config a human supplies and the
 	// credentials the host injects. Empty means the extension asks for nothing.
 	Manifest string `json:"manifest,omitempty"`
@@ -166,7 +180,13 @@ func (it Item) Carries(p extension.Payload) bool {
 // to install. It is recomputed rather than carried, so a catalog cannot sign one listing and show
 // another.
 func (it Item) listingDigest() string {
-	return ListingDigest(it.Title, it.Description, it.Homepage, it.Tags)
+	return ListingDigest(it.Listing())
+}
+
+// Listing is what of this entry a person reads when deciding to install.
+func (it Item) Listing() Listing {
+	return Listing{Title: it.Title, Description: it.Description, Homepage: it.Homepage, Tags: it.Tags,
+		Pitch: it.Pitch, Publisher: it.Publisher, Example: it.Example}
 }
 
 // Source is where a catalog comes from. Split out so a test can serve one without a network, and so
@@ -399,8 +419,8 @@ func parse(data []byte, log *slog.Logger, signing signaturePolicy, seen *freshne
 	if err := dec.Decode(&cat); err != nil {
 		return nil, fmt.Errorf("library: catalog: %w", err)
 	}
-	if cat.SchemaVersion != schemaVersion {
-		return nil, fmt.Errorf("library: catalog schema %d, this build reads %d", cat.SchemaVersion, schemaVersion)
+	if cat.SchemaVersion < 1 || cat.SchemaVersion > SchemaVersion {
+		return nil, fmt.Errorf("library: catalog schema %d, this build reads 1 to %d", cat.SchemaVersion, SchemaVersion)
 	}
 	cat.Items = validItems(cat.Items, log, signing, seen)
 	return &cat, nil
@@ -433,10 +453,16 @@ func validItems(items []Item, log *slog.Logger, signing signaturePolicy, seen *f
 		default:
 			// The signature first, and only then the payloads: refusing an entry nobody vouched for
 			// before parsing what it declares keeps the parser off unvouched bytes.
-			if err := verifyItemSignature(it, signing == signaturesRequired); err != nil {
+			vouched, unvouched, err := verifyItemSignature(it, signing == signaturesRequired)
+			if err != nil {
 				log.Warn("catalog entry dropped", "id", it.ID, "reason", err)
 				continue
 			}
+			if unvouched {
+				log.Info("catalog entry's pitch, publisher and example left out", "id", it.ID,
+					"reason", "signed before it had them")
+			}
+			it = vouched
 			// Then freshness, which a signature cannot answer: this one is genuine and may still be
 			// yesterday's — including one withdrawn for a reason.
 			if it.Signature != "" {
@@ -525,12 +551,7 @@ func (s *Store) save(cat *Catalog) {
 	if err != nil {
 		return
 	}
-	tmp := s.cache + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		s.log.Warn("caching the catalog", "err", err)
-		return
-	}
-	if err := os.Rename(tmp, s.cache); err != nil {
+	if err := fsutil.WriteFileAtomic(s.cache, data, 0o600); err != nil {
 		s.log.Warn("caching the catalog", "err", err)
 	}
 }

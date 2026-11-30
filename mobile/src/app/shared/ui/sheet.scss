@@ -1,0 +1,105 @@
+:host {
+  --n-sheet-pad: var(--n-gutter);
+
+  --n-sheet-max: 90vh;
+  --n-sheet-end: var(--n-space-8);
+
+  /* A column as tall as what it shows, up to the sheet's height: the head and the foot keep their
+     size and the content between them scrolls. It stands on the bottom inset (the home indicator,
+     or the keyboard while it is up), so nothing it holds is under the keys. */
+  display: flex;
+  flex-direction: column;
+  max-height: var(--n-sheet-max);
+  padding-bottom: var(--n-bottom-inset);
+  background: var(--n-surface);
+  color: var(--n-text);
+}
+.head {
+  flex: none;
+  padding: 0 var(--n-sheet-pad);
+}
+.head:empty,
+.foot:empty {
+  display: none;
+}
+/* The content scrolls by itself; a row in it reaches over the gutter (the padding) and no further,
+   so nothing scrolls sideways. */
+.body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--n-sheet-pad) var(--n-sheet-end);
+}
+/* With a foot the content ends a step above it: the foot brings its own air and a hairline. */
+:host(:has(> .foot:not(:empty))) {
+  --n-sheet-end: var(--n-space-4);
+}
+.foot {
+  flex: none;
+  padding: var(--n-space-3) var(--n-sheet-pad) var(--n-space-4);
+  border-top: var(--n-line) solid var(--n-rule);
+}
+/* The head: the title, and the one quiet dismiss on its first line, an underlined word as the
+   strip's Connect is (the approval sheet's head, the same for every sheet). */
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--n-space-4);
+  padding: var(--n-space-5) 0 var(--n-space-4);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: var(--n-type-title);
+  letter-spacing: var(--n-track-title);
+}
+.later {
+  position: relative;
+  flex: none;
+  margin-top: 5px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: var(--n-type-sub);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/* The word is drawn small; its target reaches 44px round it. */
+.later::before {
+  content: '';
+  position: absolute;
+  inset: 50% -12px auto;
+  height: 44px;
+  transform: translateY(-50%);
+}
+/* A word answers in ink, under a resting pointer (a desktop) as when pressed. */
+@media (hover: hover) and (pointer: fine) {
+  .later:hover {
+    color: var(--n-text);
+  }
+}
+.later:active {
+  color: var(--n-text);
+}
+/* The context: one quiet cap line under the title. */
+.context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: calc(-1 * var(--n-space-2)) 0 var(--n-space-4);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.context .label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

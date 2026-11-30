@@ -1,6 +1,7 @@
 package secret_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,7 +15,7 @@ import (
 func pctEncodeAll(s string) string {
 	var b strings.Builder
 	for i := range len(s) {
-		b.WriteString(fmt.Sprintf("%%%02X", s[i]))
+		fmt.Fprintf(&b, "%%%02X", s[i])
 	}
 	return b.String()
 }
@@ -157,5 +158,30 @@ func TestScanPatterns_WarnAction_LoggedNotRedactedNotBlocked(t *testing.T) {
 	out := string(sc.RedactIngress([]byte(line)))
 	if out != line {
 		t.Fatalf("warn-action redacted ingress: %q", out)
+	}
+}
+
+func TestRedactResult(t *testing.T) {
+	store := secret.NewStore()
+	store.Set("api", []byte("SUPERSECRETVALUE123"))
+	sc := secret.NewScanner(store)
+
+	out, err := sc.RedactResult(context.Background(), "tool", "got SUPERSECRETVALUE123 back", nil)
+	if err != nil || strings.Contains(out, "SUPERSECRETVALUE123") || !strings.Contains(out, "got ") {
+		t.Fatalf("RedactResult out = %q, %v", out, err)
+	}
+
+	base := errors.New("server said SUPERSECRETVALUE123")
+	_, err = sc.RedactResult(context.Background(), "tool", "", base)
+	if err == nil || strings.Contains(err.Error(), "SUPERSECRETVALUE123") {
+		t.Fatalf("error not redacted: %v", err)
+	}
+	if !errors.Is(err, base) {
+		t.Fatal("the redacted error lost its original")
+	}
+
+	plain := errors.New("nothing secret here")
+	if _, err := sc.RedactResult(context.Background(), "tool", "", plain); err != plain {
+		t.Fatalf("an error with nothing to redact was replaced: %v", err)
 	}
 }

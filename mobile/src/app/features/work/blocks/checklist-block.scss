@@ -1,0 +1,62 @@
+:host {
+  display: block;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A checklist entry is a row (shared/ui/row.scss): it reaches over the page's gutter
+   (--n-row-bleed) and takes it back as padding, so the whole line is the target and lights when
+   pressed, while its box, its words and its hairline (drawn over a transparent border, inset by the
+   bleed) stay on the gutter. */
+.check button {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-3);
+  width: calc(100% + 2 * var(--n-row-bleed, var(--n-gutter)));
+  min-height: 44px;
+  margin-inline: calc(-1 * var(--n-row-bleed, var(--n-gutter)));
+  padding: 0 var(--n-row-bleed, var(--n-gutter));
+  border: 0;
+  border-bottom: var(--n-line) solid transparent;
+  background: linear-gradient(var(--n-rule), var(--n-rule)) center bottom /
+    calc(100% - 2 * var(--n-row-bleed, var(--n-gutter))) var(--n-line) no-repeat border-box;
+  color: var(--n-text);
+  font: var(--n-type-body);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+@media (hover: hover) and (pointer: fine) {
+  .check button:hover {
+    background-color: var(--n-hover);
+  }
+}
+.check button:active {
+  background-color: var(--n-fill);
+  transition: none;
+}
+.box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: var(--n-line) solid var(--n-rule-strong);
+}
+.done .box {
+  border-color: var(--n-text);
+}
+.done .box::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: var(--n-text);
+}
+.check .text {
+  flex: 1;
+}
+.act {
+  margin-top: var(--n-space-3);
+}

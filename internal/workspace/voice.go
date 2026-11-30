@@ -1,49 +1,14 @@
 package workspace
 
 import (
+	"context"
+
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/permtree"
 	"github.com/efuturetoday/nocturn/internal/speaker"
-	"github.com/efuturetoday/nocturn/internal/tools"
 	"github.com/efuturetoday/nocturn/internal/voice"
 )
-
-// voiceCage is the tool set a spoken session may reach. It is an ALLOWLIST, and everything on it is
-// read-only or self-addressed: nothing here changes the world outside this workspace.
-//
-// The reasoning is the microphone. A speaker in a room takes instructions from whoever is audible —
-// the household, a guest, a television, an assistant on someone else's phone. None of them are
-// authenticated, and unlike a typed chat there is no moment where a human deliberately submits.
-// So the boundary is drawn by absence: a writing tool is not bound into the session at all, which
-// is stronger than a policy that could deny it, because a tool that is never declared cannot be
-// named, hallucinated into, or talked around.
-//
-// Adding a writing tool here is a security decision, not a feature toggle. The path for one is an
-// out-of-band confirmation on the phone (see the driver's approver), never a widening of this list.
-var voiceCage = map[string]bool{
-	"file_list":   true,
-	"file_read":   true,
-	"file_search": true,
-	"file_stat":   true,
-	"http_read":   true,
-	"dns_resolve": true,
-	"ping":        true,
-	"remind":      true,
-	"remind_list": true,
-	"skill_read":  true,
-	"time_now":    true,
-	"notify":      true,
-	// Reading only. memory_read carries no authority — it is context, the same argument skill_read
-	// rests on — and without it a spoken conversation is the one place the assistant forgets who it
-	// is talking to. memory_write stays out: writing is a decision, and the sentence above about
-	// adding a writing tool applies to it exactly.
-	"memory_read": true,
-	// The same argument again: searching the user's own documents produces text and reaches nothing.
-	// A spoken question about something they wrote down is exactly the case this is for, and without
-	// it a voice session is the one place the assistant cannot look anything up.
-	"knowledge_search": true,
-	"whoami":           true,
-}
 
 // voiceRider is appended to the workspace persona for spoken sessions. A persona written for a
 // screen does not survive contact with a speaker: there is no formatting, no scrollback, and no
@@ -83,78 +48,19 @@ func addressing(speaker string) string {
 		"to check whether that still holds; an empty name there means it no longer does."
 }
 
-// voicePolicy is the gate policy for a spoken session, and it deliberately differs from policy():
-// the read kinds are ALLOWED rather than asked.
-//
-// That reads like a loosening and is the opposite. policy() asks on NetKind and FileKind because a
-// typed session can reach write tools through the same kinds; a voice session cannot, because
-// voiceCage never binds them. The cage carries the restriction, so the policy carrying it a second
-// time would only produce approval prompts mid-sentence — which in practice trains a user to
-// approve reflexively, and a reflexive approver is worse than none.
-//
-// Everything outside the read kinds still denies. A tool that somehow reached this policy without
-// being in the cage is a bug, and it fails closed rather than defaulting to allow.
-// The kinds a caged voice session may use at all. Anything else denies.
-func voiceAllowed(kind string) bool {
-	switch kind {
-	case tools.NetKind, tools.FileKind, tools.NotifyKind, tools.RemindKind:
-		return true
-	}
-	return false
-}
-
-func voicePolicy(ask map[string]bool) gate.Policy {
-	return gate.PolicyFunc(func(a gate.Action) gate.Ruling {
-		switch {
-		case !voiceAllowed(a.Kind):
-			return gate.Denied()
-		case ask[a.Kind]:
-			// RecallNever, not RecallSession: this path exists to be felt repeatedly within one
-			// conversation. A remembered yes would answer the first ask and hide every one after it,
-			// which is the opposite of what a measurement wants to observe.
-			return gate.AskWith(gate.RecallNever)
-		default:
-			return gate.Allowed()
-		}
-	})
-}
-
 // VoiceOption configures how a voice session is composed.
 type VoiceOption func(*voiceConfig)
 
 type voiceConfig struct {
 	approver gate.Approver
-	ask      map[string]bool
 	driver   []voice.Option
 }
 
-// VoiceApprover routes a voice session's asks to a human. The default is none, which is the
-// unattended posture a screenless satellite runs in: an Ask with no covering grant fails closed.
-//
-// Passing one is only meaningful together with VoiceAsk — with the shipped policy nothing in the
-// cage ever asks.
+// VoiceApprover routes a voice session's asks to a human, on the phone and never remembered. The
+// default is none, which is the unattended posture a screenless satellite runs in: an Ask then fails
+// closed. What asks is the voice column of the permission tree.
 func VoiceApprover(a gate.Approver) VoiceOption {
 	return func(c *voiceConfig) { c.approver = a }
-}
-
-// VoiceAsk switches the named gate kinds from allow to ask.
-//
-// This is a MEASUREMENT instrument, not a configuration: it exists to find out what an approval
-// actually feels like in the middle of a spoken sentence — how long the silence is, what the model
-// says while it waits, whether a user talks over it — before that shape is committed to. The
-// shipped posture asks nothing, because the cage already carries the restriction and asking every
-// sentence teaches people to approve without reading.
-//
-// Unknown kinds are accepted and simply never match; the caller is experimenting, not configuring.
-func VoiceAsk(kinds ...string) VoiceOption {
-	return func(c *voiceConfig) {
-		if c.ask == nil {
-			c.ask = make(map[string]bool, len(kinds))
-		}
-		for _, k := range kinds {
-			c.ask[k] = true
-		}
-	}
 }
 
 // VoiceDriver passes options through to the driver (budget, observer, …).
@@ -162,62 +68,68 @@ func VoiceDriver(opts ...voice.Option) VoiceOption {
 	return func(c *voiceConfig) { c.driver = append(c.driver, opts...) }
 }
 
-// Voice builds a driver for a spoken session over live, caged by voiceCage and gated by
-// voicePolicy. It shares this workspace's durable grants and its persona, so a voice conversation
-// is the same assistant the terminal and the app talk to — reachable through a narrower door.
+// Voice builds a driver for a spoken session over live: its tools are what the voice column of the
+// permission tree offers when the session opens, every call is decided in that column, and an answer
+// to one of its asks is never remembered. It shares this workspace's persona, so a voice
+// conversation is the same assistant the terminal and the app talk to — reachable through a
+// narrower door.
 //
-// With no options it is the shipped posture: nothing asks, and there is no approver, so an Ask that
-// somehow escaped the cage has no one to answer it and fails closed.
+// The cage is built per session, as an agent's is per run: an edit of the voice column, or a reload
+// that brings a tool in or takes one away, holds from the next wake word without a restart, and
+// VoiceTools reports what that session will have. A session already talking keeps the tools it
+// opened with — a live session declares them once — while every call it makes is still decided in
+// the column as it stands now.
 func (w *Workspace) Voice(live agentkit.LiveLLM, opts ...VoiceOption) *voice.Driver {
 	var cfg voiceConfig
 	for _, o := range opts {
 		o(&cfg)
 	}
-	caged := w.snapshot().tools.Select(func(name string) bool { return voiceCage[name] })
+	cage := func() agentkit.ToolSet {
+		c, err := w.cage(permtree.Voice)
+		if err != nil {
+			w.log.Error("voice cage", "err", err)
+			return agentkit.ToolSet{}
+		}
+		return c
+	}
 	persona := resolvePersona(w.dir, w.log) + "\n" + voiceRider
 	driver := append([]voice.Option{
 		// Built per session, so a spoken conversation sees the notes the assistant has written since
 		// the daemon started — the same picture a typed one gets, which it did not have before.
-		voice.WithSystemFunc(func(speaker string) string {
-			return composePrompt(persona+addressing(speaker), w.mem, hasTool(caged))
+		voice.WithSystemFunc(func(speaker string, tools agentkit.ToolSet) string {
+			return composePrompt(persona+addressing(speaker), w.mem, tools)
 		}),
 		voice.WithLogger(w.log.With("component", "voice")),
+		// The same leak scan every typed session's tool results pass (runtime.WithResultFilter).
+		voice.WithResultFilter(w.sec.scanner.RedactResult),
+		voice.WithToolContext(func(ctx context.Context) context.Context { return permtree.WithHolder(ctx, permtree.Voice) }),
 	}, cfg.driver...)
-	return voice.New(live, caged, voicePolicy(cfg.ask), w.grants, cfg.approver, driver...)
+	return voice.New(live, cage, w.perms, w.perms, cfg.approver, driver...)
 }
 
 // startVoice builds this workspace's voice session manager. Nil host LLM means the process was not
 // configured for speech, and then there is nothing to manage — a satellite connecting to it gets
-// told so rather than opening a session that cannot talk.
+// told so rather than opening a session that cannot talk. Its asks go to the same devices
+// everything else's do.
 func (w *Workspace) startVoice(live agentkit.LiveLLM, approver gate.Approver) {
 	if live == nil {
 		return
 	}
-	// A spoken session asks on NetKind and routes the ask to the same devices everything else does.
-	//
-	// This is the measurement VoiceAsk was written for, not a settled posture: it is the only way to
-	// find out what an approval costs in the middle of a sentence — how long the silence is, what the
-	// model says while it waits, whether people talk over it. The comment on voicePolicy warns that
-	// asking constantly teaches reflexive approval, and that warning stands. What is being tested is
-	// whether ONE asking kind is worth what it costs; if the answer is no, this is one line to remove.
-	w.voice = voice.NewManager(
-		w.Voice(live, VoiceApprover(approver), VoiceAsk(tools.NetKind)),
-		w.log,
-	)
+	w.voice = voice.NewManager(w.Voice(live, VoiceApprover(approver)), w.log)
 }
 
 // VoiceSessions returns the manager for spoken sessions, or nil when this process has no live model
 // configured. Callers check for nil rather than being handed a manager that cannot start anything.
 func (w *Workspace) VoiceSessions() *voice.Manager { return w.voice }
 
-// VoiceTools reports the caged tool names, sorted, so a caller can show the user what a spoken
-// session is actually able to do. An always-on microphone should not have to be taken on trust.
+// VoiceTools reports the tools a spoken session is offered, sorted, so a caller can show the user
+// what it is actually able to do. An always-on microphone should not have to be taken on trust.
 func (w *Workspace) VoiceTools() []string {
-	var names []string
-	for _, spec := range w.snapshot().tools.Select(func(name string) bool { return voiceCage[name] }).Specs() {
-		names = append(names, spec.Name)
+	caged, err := w.cage(permtree.Voice)
+	if err != nil {
+		return nil
 	}
-	return names
+	return toolNames(caged)
 }
 
 // Voices are the enrolled speakers of this workspace, used to tell who is talking to a satellite.

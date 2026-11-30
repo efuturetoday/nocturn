@@ -1,0 +1,90 @@
+/* Layer 1 of the theme: primitives. Raw values with no meaning attached. Only layer 2
+   (2-semantic.css) may reference a --p- token; component styles never do, and stylelint holds that.
+   Spec: .agents/docs/app-design/a-spec.md, section 1. */
+:root {
+  /* stone: warm neutral, 25 = lightest … 975 = darkest */
+  --p-stone-25: #fbfbf9;
+  --p-stone-50: #f2f1ed;
+  --p-stone-75: #ebeae5;
+  --p-stone-100: #e8e5de;
+  --p-stone-150: #e4e2dc;
+  --p-stone-200: #dcdad4;
+  --p-stone-300: #bdbab3;
+  --p-stone-400: #a6a39c;
+  --p-stone-500: #858379;
+  --p-stone-600: #6e6c67;
+  --p-stone-700: #4a4946;
+  --p-stone-800: #3a3b3b;
+  --p-stone-900: #242525;
+  --p-stone-912: #1c1d1d;
+  --p-stone-925: #151616;
+  --p-stone-950: #121212;
+  --p-stone-975: #0c0d0d;
+  --p-white: #ffffff;
+  --p-black: #000000;
+  --p-green-400: #5fd38d;
+  --p-green-700: #12793b;
+  --p-amber-400: #ffb000;
+  --p-amber-700: #9a5700;
+  --p-red-400: #ff6b5a;
+  --p-red-700: #c42b1c;
+
+  --p-font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --p-font-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+
+  /* type ramp: size / line-height in px */
+  --p-fs-11: 11px;
+  --p-fs-12: 12px;
+  --p-fs-13: 13px;
+  --p-fs-14: 14px;
+  --p-fs-15: 15px;
+  --p-fs-16: 16px;
+  --p-fs-19: 19px;
+  --p-fs-21: 21px;
+  --p-fs-22: 22px;
+  --p-fs-28: 28px;
+  --p-lh-14: 14px;
+  --p-lh-16: 16px;
+  --p-lh-18: 18px;
+  --p-lh-20: 20px;
+  --p-lh-22: 22px;
+  --p-lh-28: 28px;
+  --p-lh-29: 29px;
+  --p-fw-400: 400;
+  --p-fw-500: 500;
+  --p-fw-600: 600;
+  --p-track-0: 0;
+  --p-track-cap: 0.09em;
+  --p-track-section: 0.08em;
+  --p-track-btn: 0.1em;
+  --p-track-tight: -0.01em;
+
+  /* spacing: 4px base */
+  --p-space-1: 4px;
+  --p-space-2: 8px;
+  --p-space-3: 12px;
+  --p-space-4: 16px;
+  --p-space-5: 20px;
+  --p-space-6: 24px;
+  --p-space-8: 32px;
+  --p-space-10: 40px;
+  --p-size-row: 52px;
+  --p-size-row-tree: 40px;
+  --p-size-btn: 50px;
+  --p-size-btn-sm: 32px;
+  --p-size-key: 36px;
+  --p-size-header: 52px;
+  --p-size-icon: 20px;
+  --p-size-target: 44px;
+  --p-radius-0: 0;
+  --p-radius-2: 2px;
+  --p-radius-4: 4px;
+  --p-line-1: 1px;
+  --p-line-2: 2px;
+  --p-line-4: 4px;
+  --p-dur-fast: 120ms;
+  --p-dur-trace: 57ms;
+  --p-dur-decay: 300ms;
+  --p-dur-type: 70ms;
+  --p-dur-breathe: 4000ms;
+}

@@ -37,11 +37,9 @@ func gemm(m, k, n int, a, b, c []float32) {
 	var wg sync.WaitGroup
 	for lo := 0; lo < m; lo += band {
 		hi := min(lo+band, m)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			gemmSerial(hi-lo, k, n, a[lo*k:hi*k], b, c[lo*n:hi*n])
-		}()
+		})
 	}
 	wg.Wait()
 }

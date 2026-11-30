@@ -72,3 +72,18 @@ func TestBuildMessages_RoleMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildMessages_UserContextGoesBeforeTheWords(t *testing.T) {
+	in := agentkit.Message{Role: agentkit.RoleUser, Content: "what goes in?", Context: "<item>Shakshuka</item>", ContextLabel: "Shakshuka"}
+	got := buildMessages([]agentkit.Message{in})
+	want := goopenai.ChatCompletionMessage{Role: goopenai.ChatMessageRoleUser, Content: "<item>Shakshuka</item>\n\nwhat goes in?"}
+	if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Fatalf("buildMessages = %+v, want %+v", got, want)
+	}
+
+	in.Images = []agentkit.Image{{MIME: "image/png", Ref: "a", Data: []byte("PNG")}}
+	parts := buildMessages([]agentkit.Message{in})[0].MultiContent
+	if len(parts) != 2 || parts[0].Text != "<item>Shakshuka</item>\n\nwhat goes in?" {
+		t.Fatalf("with an image, parts = %+v, want the context and the words as the text part, then the image", parts)
+	}
+}

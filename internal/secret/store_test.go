@@ -13,7 +13,7 @@ import (
 // bool — never a secret value. If someone adds a value-returning method to the
 // interface, this fails.
 func TestStore_GuestViewExposesOnlyExists(t *testing.T) {
-	iface := reflect.TypeOf((*secret.GuestView)(nil)).Elem()
+	iface := reflect.TypeFor[secret.GuestView]()
 	if got := iface.NumMethod(); got != 1 {
 		t.Fatalf("GuestView has %d methods, want exactly 1 (Exists)", got)
 	}
@@ -21,9 +21,9 @@ func TestStore_GuestViewExposesOnlyExists(t *testing.T) {
 	if m.Name != "Exists" {
 		t.Fatalf("GuestView method is %q, want Exists", m.Name)
 	}
-	byteSlice := reflect.TypeOf([]byte(nil))
-	for i := range m.Type.NumOut() {
-		if m.Type.Out(i) == byteSlice {
+	byteSlice := reflect.TypeFor[[]byte]()
+	for out := range m.Type.Outs() {
+		if out == byteSlice {
 			t.Fatalf("GuestView.%s returns []byte — a guest could read a value", m.Name)
 		}
 	}
@@ -35,11 +35,10 @@ func TestStore_GuestViewExposesOnlyExists(t *testing.T) {
 // only, which is exactly the guest-reachable surface.
 func TestStore_ValueUnexported_HostOnly(t *testing.T) {
 	st := reflect.TypeOf(secret.NewStore())
-	byteSlice := reflect.TypeOf([]byte(nil))
-	for i := range st.NumMethod() {
-		m := st.Method(i)
-		for j := range m.Type.NumOut() {
-			if m.Type.Out(j) == byteSlice {
+	byteSlice := reflect.TypeFor[[]byte]()
+	for m := range st.Methods() {
+		for out := range m.Type.Outs() {
+			if out == byteSlice {
 				t.Fatalf("exported (*Store).%s returns []byte — leaks a value", m.Name)
 			}
 		}

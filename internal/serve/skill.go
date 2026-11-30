@@ -4,62 +4,47 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/efuturetoday/nocturn/internal/skill"
-	"github.com/efuturetoday/nocturn/internal/workspace"
+	"github.com/efuturetoday/nocturn/internal/view"
 )
 
-// SkillList requests a workspace's skills (client → server).
-type SkillList struct {
-	Cmd string `json:"cmd"`
+// SkillListCmd requests a workspace's skills (client → server).
+type SkillListCmd struct {
+	Cmd string `json:"cmd" tstype:"'skill.list'"`
 	Ws  string `json:"ws"`
 }
 
-// SkillRead requests one skill's SKILL.md verbatim (client → server).
-type SkillRead struct {
-	Cmd  string `json:"cmd"`
+// SkillReadCmd requests one skill's SKILL.md verbatim (client → server).
+type SkillReadCmd struct {
+	Cmd  string `json:"cmd" tstype:"'skill.read'"`
 	Ws   string `json:"ws"`
 	Name string `json:"name"`
 }
 
-// SkillEnable switches a skill on or off (client → server).
-type SkillEnable struct {
-	Cmd  string `json:"cmd"`
+// SkillEnableCmd switches a skill on or off (client → server).
+type SkillEnableCmd struct {
+	Cmd  string `json:"cmd" tstype:"'skill.enable'"`
 	Ws   string `json:"ws"`
 	Name string `json:"name"`
 	On   bool   `json:"on"`
 }
 
-// SkillRemove deletes a skill's directory (client → server).
-type SkillRemove struct {
-	Cmd  string `json:"cmd"`
+// SkillRemoveCmd deletes a skill's directory (client → server).
+type SkillRemoveCmd struct {
+	Cmd  string `json:"cmd" tstype:"'skill.remove'"`
 	Ws   string `json:"ws"`
 	Name string `json:"name"`
 }
 
-// SkillInfo is one skill in the list.
-type SkillInfo struct {
-	Name        string `json:"name"`
-	Folder      string `json:"folder"`
-	Description string `json:"description,omitempty"`
-	Enabled     bool   `json:"enabled"`
-	Bytes       int    `json:"bytes"`
-	// Plugin names the plugin that BUNDLED this skill, empty for a skill of its own in skills/. Such
-	// a skill can be neither switched off nor deleted here: it belongs to the plugin and goes when it
-	// does. It is listed anyway, because it is in front of the model — a page that said "no skills"
-	// while the prompt carried one would be lying about the only thing it exists to show.
-	Plugin string `json:"plugin,omitempty"`
-}
-
-// SkillListResult carries a workspace's skills (server → client).
-type SkillListResult struct {
-	Type  string      `json:"type"`
-	Ws    string      `json:"ws"`
-	Items []SkillInfo `json:"items"`
+// SkillList carries a workspace's skills (server → client).
+type SkillList struct {
+	Type  string       `json:"type" tstype:"'skill.list'"`
+	Ws    string       `json:"ws"`
+	Items []view.Skill `json:"items"`
 }
 
 // SkillBody carries one skill's SKILL.md (server → client).
 type SkillBody struct {
-	Type string `json:"type"`
+	Type string `json:"type" tstype:"'skill.body'"`
 	Ws   string `json:"ws"`
 	Name string `json:"name"`
 	Body string `json:"body"`
@@ -73,7 +58,7 @@ type SkillBody struct {
 func (c *conn) skillCmd(ctx context.Context, cmd string, data []byte) {
 	switch cmd {
 	case "skill.list":
-		var m SkillList
+		var m SkillListCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad skill.list")
 			return
@@ -86,7 +71,7 @@ func (c *conn) skillCmd(ctx context.Context, cmd string, data []byte) {
 		return
 
 	case "skill.read":
-		var m SkillRead
+		var m SkillReadCmd
 		if err := json.Unmarshal(data, &m); err != nil || m.Name == "" {
 			c.badRequest(ctx, "bad skill.read")
 			return
@@ -97,7 +82,7 @@ func (c *conn) skillCmd(ctx context.Context, cmd string, data []byte) {
 		}
 		// One tree, one read: a skill an extension carries alongside code sits in that extension's
 		// folder like any other, so there is no second place to look.
-		body, err := skill.Read(ws.SkillsDir(), m.Name)
+		body, err := ws.Extensions().SkillBody(m.Name)
 		if err != nil {
 			c.badRequest(ctx, err.Error())
 			return
@@ -113,7 +98,7 @@ func (c *conn) skillCmd(ctx context.Context, cmd string, data []byte) {
 
 	switch cmd {
 	case "skill.enable":
-		var m SkillEnable
+		var m SkillEnableCmd
 		if err := json.Unmarshal(data, &m); err != nil || m.Name == "" {
 			c.badRequest(ctx, "bad skill.enable")
 			return
@@ -122,14 +107,14 @@ func (c *conn) skillCmd(ctx context.Context, cmd string, data []byte) {
 		if !ok {
 			return
 		}
-		if err := skill.SetEnabled(ws.SkillsDir(), m.Name, m.On); err != nil {
+		if err := ws.Extensions().SetSkillEnabled(m.Name, m.On); err != nil {
 			c.badRequest(ctx, err.Error())
 			return
 		}
 		c.applySkills(ws, "enable", m.Name)
 
 	case "skill.remove":
-		var m SkillRemove
+		var m SkillRemoveCmd
 		if err := json.Unmarshal(data, &m); err != nil || m.Name == "" {
 			c.badRequest(ctx, "bad skill.remove")
 			return
@@ -145,30 +130,12 @@ func (c *conn) skillCmd(ctx context.Context, cmd string, data []byte) {
 	}
 }
 
-// removeSkill deletes a skill and takes its standing permissions with it.
-//
-// A skill used to be text with no authority, so removing one was a file deletion and nothing more.
-// One that declares a credential has the same shape a plugin has — a host, a token, a remembered
-// NetKind grant — so it gets the same treatment plugin.remove has: read the hosts from the
-// declaration WHILE it still exists, delete, then forget each host's grant. A grant records what,
-// never why; once the skill that prompted the question is gone, the answer would stand alone for
-// whatever reaches that host next.
-func (c *conn) removeSkill(ctx context.Context, ws *workspace.Workspace, name string) {
-	// By FOLDER, because that is what owns the credential — the frontmatter name is what the model
-	// calls it. find() resolves one to the other, so ask the skills list for the folder first.
-	var hosts []string
-	if folder, ok := skill.FolderOf(ws.SkillsDir(), name); ok {
-		hosts = ws.ExtensionCredentialHosts(folder)
-	}
-	if err := skill.Remove(ws.SkillsDir(), name); err != nil {
+// removeSkill deletes a skill and its standing network grants (Extensions.RemoveSkill), then tells
+// every device and reloads.
+func (c *conn) removeSkill(ctx context.Context, ws extensions, name string) {
+	if err := ws.Extensions().RemoveSkill(name); err != nil {
 		c.badRequest(ctx, err.Error())
 		return
-	}
-	for _, host := range hosts {
-		if ws.ForgetNetAccess(host) {
-			c.log.Info("revoked the remembered network grant of a removed skill",
-				"ws", ws.Name(), "skill", name, "host", host)
-		}
 	}
 	c.applySkills(ws, "remove", name)
 }
@@ -184,7 +151,7 @@ func (c *conn) removeSkill(ctx context.Context, ws *workspace.Workspace, name st
 // It is detached rather than awaited for the same reason. Reload is single-flight, so two devices
 // toggling at once queue rather than interleave, and a failure leaves the previous discovery
 // standing — the set on screen is still what the daemon will have.
-func (c *conn) applySkills(ws *workspace.Workspace, action, name string) {
+func (c *conn) applySkills(ws extensions, action, name string) {
 	c.hub.broadcast(skillList(ws))
 	log := c.log.With("ws", ws.Name(), "skill", name, "action", action)
 	log.Info("skills changed")
@@ -196,30 +163,11 @@ func (c *conn) applySkills(ws *workspace.Workspace, action, name string) {
 }
 
 // sendSkills answers this connection with a workspace's skills.
-func (c *conn) sendSkills(ctx context.Context, ws *workspace.Workspace) {
+func (c *conn) sendSkills(ctx context.Context, ws contents) {
 	c.send(ctx, skillList(ws))
 }
 
-// skillList renders a workspace's skills for the wire, disabled ones included — a list that omitted
-// them could not offer switching one back on.
-func skillList(ws *workspace.Workspace) SkillListResult {
-	entries, err := skill.List(ws.SkillsDir())
-	if err != nil {
-		entries = nil
-	}
-	items := make([]SkillInfo, 0, len(entries))
-	for _, e := range entries {
-		items = append(items, SkillInfo{
-			Name:        e.Name,
-			Folder:      e.Folder,
-			Description: e.Description,
-			Enabled:     e.Enabled,
-			Bytes:       e.Bytes,
-			// Set when the folder carries more than instructions. Such a skill is not removable or
-			// switchable on its own: its folder is a plugin's or a server's too, and deleting it
-			// would take the code, the declaration and the credentials with it.
-			Plugin: e.PartOf,
-		})
-	}
-	return SkillListResult{Type: "skill.list", Ws: ws.Name(), Items: items}
+// skillList renders a workspace's skills for the wire.
+func skillList(ws contents) SkillList {
+	return SkillList{Type: "skill.list", Ws: ws.Name(), Items: view.Skills(ws.Extensions())}
 }

@@ -1,22 +1,24 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/internal/discovery"
+	"github.com/efuturetoday/nocturn/internal/frontmatter"
+	"github.com/efuturetoday/nocturn/internal/models"
 )
 
 // Discover reads dir/<name>/agent.md for every subdirectory into a Set. A missing dir yields an
 // empty Set. A malformed agent.md is SKIPPED with a diagnostic rather than aborting the scan — a
 // broken agent's authority is then simply absent (fail-closed), and the other agents still load. A
-// duplicate name keeps the first (shadowing).
+// duplicate name keeps the first (shadowing). An autonomy: line is reported and otherwise ignored:
+// what an agent may ask is its column of the permission tree, where the line was carried over to.
 func Discover(dir string, diag *agentkit.Diagnostics) Set {
 	set := Set{}
 	entries, err := os.ReadDir(dir)
@@ -31,7 +33,7 @@ func Discover(dir string, diag *agentkit.Diagnostics) Set {
 		if !e.IsDir() {
 			continue
 		}
-		a, err := loadAgent(filepath.Join(dir, e.Name(), "agent.md"))
+		a, legacy, err := loadAgent(filepath.Join(dir, e.Name(), "agent.md"))
 		if err != nil {
 			discovery.Diagnose(diag, "agent:"+e.Name(), err.Error())
 			continue
@@ -45,6 +47,10 @@ func Discover(dir string, diag *agentkit.Diagnostics) Set {
 			continue // folder name not a valid identifier
 		}
 		a.Name = name
+		if legacy {
+			discovery.Diagnose(diag, "agent:"+a.Name, "autonomy: is no longer read; what the agent may do, and whether it "+
+				"asks, is its column of the permission tree (nocturn agent show "+a.Name+"); remove the line")
+		}
 		if _, dup := set[a.Name]; dup {
 			discovery.Diagnose(diag, "agent:"+a.Name, "skipped (duplicate name; first wins)")
 			continue
@@ -54,84 +60,81 @@ func Discover(dir string, diag *agentkit.Diagnostics) Set {
 	return set
 }
 
-// frontmatter is the YAML head of an agent.md; the markdown body below it is the Instructions.
-type frontmatter struct {
+// agentMeta is the YAML head of an agent.md; the markdown body below it is the Instructions.
+type agentMeta struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description"`
 	Tools       []string `yaml:"tools"`
 	When        string   `yaml:"when"`
+	Model       string   `yaml:"model"`
 	Effort      string   `yaml:"effort"`
 	Budget      string   `yaml:"budget"`
-	Autonomy    string   `yaml:"autonomy"`
+	Park        *bool    `yaml:"park"`
+	Autonomy    string   `yaml:"autonomy"` // read only to say it is no longer read
 }
 
-// loadAgent parses one agent.md into an Agent, or (nil, nil) if the file is absent.
-func loadAgent(path string) (*Agent, error) {
+// parking reads park: — absent is the default by schedule, true always, false never.
+func parking(p *bool) Parking {
+	switch {
+	case p == nil:
+		return ParkScheduled
+	case *p:
+		return ParkAlways
+	default:
+		return ParkNever
+	}
+}
+
+// loadAgent parses one agent.md into an Agent, or (nil, nil) if the file is absent. legacy reports an
+// autonomy: line, which nothing reads any more.
+func loadAgent(path string) (_ *Agent, legacy bool, _ error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	head, body := splitFrontmatter(data)
-	var fm frontmatter
-	if err := yaml.Unmarshal(head, &fm); err != nil {
-		return nil, fmt.Errorf("agent %s: %w", path, err)
+	// The shared reader, so an agent's frontmatter is split and size-capped exactly like a skill's. A
+	// file without one is all instructions. A block that opens and never closes is refused: its tools
+	// and budget would otherwise be guessed.
+	var fm agentMeta
+	body, err := frontmatter.Decode(data, &fm)
+	switch {
+	case errors.Is(err, frontmatter.ErrUnterminated):
+		return nil, false, fmt.Errorf("agent %s: %w", path, err)
+	case errors.Is(err, frontmatter.ErrNone):
+		body = string(data)
+	case err != nil:
+		return nil, false, fmt.Errorf("agent %s: %w", path, err)
 	}
-	// A bad budget or autonomy is a hard error here so Discover skips the agent fail-closed rather
-	// than run it with the wrong bound or the wrong (looser) autonomy.
+	// A bad budget is a hard error here so Discover skips the agent fail-closed rather than run it
+	// with the wrong bound.
 	var budget time.Duration
 	if fm.Budget != "" {
 		budget, err = time.ParseDuration(fm.Budget)
 		if err != nil {
-			return nil, fmt.Errorf("agent %s: budget %q: %w", path, fm.Budget, err)
+			return nil, false, fmt.Errorf("agent %s: budget %q: %w", path, fm.Budget, err)
 		}
 	}
-	autonomy, err := parseAutonomy(fm.Autonomy)
+	// A misspelled effort is refused for the same reason: a provider would reject it on every run. A
+	// model preset is not checked here, because the presets are the daemon's and this package does not
+	// know them; a run naming one that does not exist fails with the name in its error.
+	effort, err := models.ParseEffort(fm.Effort)
 	if err != nil {
-		return nil, fmt.Errorf("agent %s: %w", path, err)
+		return nil, false, fmt.Errorf("agent %s: %w", path, err)
 	}
 	// The name is optional here: Discover resolves it (a frontmatter name overrides
 	// the folder name, else the folder name is used).
 	return &Agent{
 		Name:         fm.Name,
 		Description:  strings.TrimSpace(fm.Description),
-		Instructions: strings.TrimSpace(string(body)),
+		Instructions: strings.TrimSpace(body),
 		Tools:        fm.Tools,
 		When:         fm.When,
-		Effort:       agentkit.Effort(fm.Effort),
+		Model:        strings.TrimSpace(fm.Model),
+		Effort:       effort,
 		Budget:       budget,
-		Autonomy:     autonomy,
-	}, nil
-}
-
-// parseAutonomy maps the frontmatter dial to an Autonomy, defaulting empty to Strict (fail-closed).
-// An unrecognized value is an error so a typo never silently runs an agent looser than intended.
-func parseAutonomy(s string) (Autonomy, error) {
-	switch s {
-	case "", string(Strict):
-		return Strict, nil
-	case string(Guarded):
-		return Guarded, nil
-	default:
-		return "", fmt.Errorf("autonomy %q: must be %q or %q", s, Strict, Guarded)
-	}
-}
-
-// splitFrontmatter splits a "---\n<yaml>\n---\n<body>" document into its yaml head and markdown body.
-// Without a leading "---" the whole input is the body (no frontmatter).
-func splitFrontmatter(data []byte) (head, body []byte) {
-	s := strings.TrimLeft(string(data), " \t\r\n")
-	if !strings.HasPrefix(s, "---") {
-		return nil, []byte(s)
-	}
-	rest := s[len("---"):]
-	h, after, ok := strings.Cut(rest, "\n---")
-	if !ok {
-		return []byte(rest), nil // unterminated: treat all as head
-	}
-	// after is the remainder of the closing "---" line; the body starts on the next line.
-	_, b, _ := strings.Cut(after, "\n")
-	return []byte(h), []byte(b)
+		Park:         parking(fm.Park),
+	}, fm.Autonomy != "", nil
 }

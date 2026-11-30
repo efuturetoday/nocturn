@@ -9,7 +9,7 @@ import (
 // connection is active, approvals route to it in-band; when none is active they go out of band (a
 // push). A fresh connection is active until it says otherwise.
 type PresenceSet struct {
-	Cmd    string `json:"cmd"`
+	Cmd    string `json:"cmd" tstype:"'presence.set'"`
 	Active bool   `json:"active"`
 }
 

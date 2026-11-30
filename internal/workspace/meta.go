@@ -6,6 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/efuturetoday/nocturn/internal/fsutil"
+	"github.com/efuturetoday/nocturn/internal/widget"
 )
 
 // metaFile holds the parts of a workspace a person edits and discovery does not decide.
@@ -14,6 +18,27 @@ const metaFile = "workspace.json"
 // meta is the on-disk shape of metaFile. Optional: a workspace without one is named by its folder.
 type meta struct {
 	Title string `json:"title,omitempty"`
+	// ForAWhile is how long an answer "for a while" lets a chat go on without asking, as a Go
+	// duration ("2h"); empty or unreadable is defaultWhile.
+	ForAWhile string `json:"forAWhile,omitempty"`
+	// ParkFor is how long a call an agent parked as a draft waits for the owner before it is dropped,
+	// as a Go duration; empty or unreadable is defaultParkFor.
+	ParkFor string `json:"parkFor,omitempty"`
+	// WidgetIdle is how long the widgets keep refreshing after a device last looked at them, as a
+	// Go duration; "never" keeps them refreshing, empty or unreadable is the engine's default (30m).
+	WidgetIdle string `json:"widgetIdle,omitempty"`
+}
+
+// widgetLimits is the engine's limits as the workspace's meta sets them.
+func (m meta) widgetLimits() widget.Limits {
+	var l widget.Limits
+	switch d, err := time.ParseDuration(m.WidgetIdle); {
+	case m.WidgetIdle == "never":
+		l.Idle = -1
+	case err == nil && d > 0:
+		l.Idle = d
+	}
+	return l
 }
 
 // title is the workspace's display name, held apart from its identity.
@@ -51,11 +76,17 @@ func (t *title) set(v string) {
 // Title is what to call this workspace on a screen. It is the folder name until someone sets one.
 func (w *Workspace) Title() string { return w.title.get(w.name) }
 
+// ForAWhile is how long an answer "for a while" lets a chat go on without asking in this workspace:
+// workspace.json's "forAWhile", read now, or the default.
+func (w *Workspace) ForAWhile() time.Duration { return w.perms.while() }
+
 // SetTitle renames the workspace for human eyes only — the folder, the keys and the wire name are
 // untouched. An empty or blank title clears the override, so the folder name shows again.
 func (w *Workspace) SetTitle(v string) error {
 	v = strings.TrimSpace(v)
-	if err := writeMeta(w.dir, meta{Title: v}); err != nil {
+	m := readMeta(w.dir)
+	m.Title = v
+	if err := writeMeta(w.dir, m); err != nil {
 		return err
 	}
 	w.title.set(v)
@@ -83,10 +114,5 @@ func writeMeta(dir string, m meta) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, metaFile)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsutil.WriteFileAtomic(filepath.Join(dir, metaFile), data, 0o600)
 }

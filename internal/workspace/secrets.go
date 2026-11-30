@@ -28,9 +28,11 @@ type workspaceSecrets struct {
 }
 
 // buildWorkspaceSecrets opens this workspace's vault and assembles its injector + scanner, seeding
-// env secrets and per-workspace bindings. A nil master (vault locked, no passphrase) yields a zero
-// workspaceSecrets: the workspace runs without host-owned credentials or leak scanning. The vault is
-// held for its lifetime — an OAuth refresh persists the new token back through it.
+// env secrets and per-workspace bindings. A nil master (vault locked, no passphrase) yields no vault
+// and no injector: the workspace runs without host-owned credentials. It still gets a scanner, over
+// an empty store: the stored-value tier then finds nothing, but the pattern tier (key formats, tokens)
+// needs no vault, and a locked vault is no reason to let a recognisable key leave unchecked. The vault
+// is held for its lifetime — an OAuth refresh persists the new token back through it.
 //
 // What it deliberately does NOT do is anything that depends on DISCOVERY. Reading the plugin/MCP
 // shards and registering their OAuth token sources used to happen here, once, and that was invisible
@@ -41,7 +43,9 @@ func buildWorkspaceSecrets(master *secret.Master, dir, name string, log *slog.Lo
 	log = log.With("component", "secret")
 	if master == nil {
 		log.Info("vault locked (no master passphrase) — running without host-owned credentials")
-		return workspaceSecrets{}, nil
+		scanner := secret.NewScanner(secret.NewStore())
+		scanner.SetLogger(log)
+		return workspaceSecrets{scanner: scanner}, nil
 	}
 	vault, err := secret.OpenVault(filepath.Join(dir, vaultFile), master.WorkspaceKey(name))
 	if err != nil {
@@ -93,5 +97,5 @@ func (s workspaceSecrets) reconcile(dir, name string, log *slog.Logger) {
 	s.resolution.Reset(next)
 	// OAuth tokens live in each plugin/mcp folder's shard (path-encrypted), not the workspace vault —
 	// registerOAuth reads and refreshes them through the shard router, keyed by the credential's name.
-	registerOAuth(s.injector, NewShardTokens(s.master, dir, name, log), dir, log)
+	registerOAuth(s.injector, extension.NewShardTokens(s.master, dir, name, log), dir, log)
 }

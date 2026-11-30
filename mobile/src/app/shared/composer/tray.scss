@@ -1,0 +1,117 @@
+/* The tray: thumbnails in a row that scrolls sideways when it does not fit. */
+:host {
+  --n-comp-thumb: 64px;
+  --n-tray-x: 20px;
+
+  display: flex;
+  gap: var(--n-space-3);
+  padding: var(--n-space-1) var(--n-space-1) var(--n-space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:host::-webkit-scrollbar {
+  display: none;
+}
+
+.thumb {
+  position: relative;
+  flex: none;
+  width: var(--n-comp-thumb);
+}
+.pic {
+  display: block;
+  padding: 0;
+  border: 0;
+  cursor: zoom-in;
+  width: var(--n-comp-thumb);
+  height: var(--n-comp-thumb);
+  overflow: hidden;
+  border-radius: var(--n-radius);
+  background: var(--n-rule);
+}
+img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The square remove mark on the corner, inverted so it reads on any picture; its target is 44px. */
+.remove {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  display: grid;
+  place-items: center;
+  width: var(--n-tray-x);
+  height: var(--n-tray-x);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--n-text);
+  color: var(--n-bg);
+  font: var(--n-type-btn);
+  cursor: pointer;
+}
+.remove::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
+}
+
+.bar {
+  display: block;
+  height: var(--n-line-mark);
+  margin-top: var(--n-space-1);
+  background: var(--n-rule);
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--n-text);
+}
+.failed .bar i {
+  background: var(--n-danger);
+}
+
+.state {
+  display: block;
+  margin-top: 3px;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+  white-space: nowrap;
+}
+.retry {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.retry::before {
+  content: '';
+  position: absolute;
+  inset: -14px -10px;
+}
+/* A picture this browser cannot draw (HEIC outside WebKit) shows its tile, not a broken-image mark. */
+img.unshown {
+  visibility: hidden;
+}
+.pic:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+/* The remove mark is an inverted key: a step towards its dim under a resting pointer (a desktop). */
+@media (hover: hover) and (pointer: fine) {
+  .remove:hover {
+    background: var(--n-accent-hover);
+  }
+  .retry:hover {
+    color: var(--n-text-muted);
+  }
+}

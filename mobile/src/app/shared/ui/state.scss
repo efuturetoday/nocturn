@@ -1,0 +1,52 @@
+:host {
+  --n-state-title: var(--n-text);
+  --n-state-text: var(--n-text-muted);
+  --n-state-mark: var(--n-text-faint);
+  --n-state-error-outline: var(--n-danger);
+  --n-skeleton: var(--n-rule);
+
+  display: block;
+}
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 0;
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+.bars i {
+  display: block;
+  background: var(--n-skeleton);
+}
+.bars .a {
+  height: 10px;
+}
+.bars .b {
+  height: 8px;
+}
+.empty {
+  padding: var(--n-space-6) 0;
+}
+.mark {
+  font: var(--n-type-value);
+  font-size: 15px;
+  color: var(--n-state-mark);
+  margin-bottom: 10px;
+}
+.title {
+  font: var(--n-type-tab);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-state-title);
+}
+.text {
+  margin: var(--n-space-1) 0 0;
+  font: var(--n-type-body);
+  color: var(--n-state-text);
+}
+n-note {
+  --n-note-outline: var(--n-state-error-outline);
+}
+.retry {
+  margin-top: var(--n-space-3);
+}

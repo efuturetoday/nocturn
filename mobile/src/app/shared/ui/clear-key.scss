@@ -1,0 +1,35 @@
+:host {
+  --n-clear-size: 28px;
+  --n-clear-color: var(--n-text-faint);
+
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--n-clear-size);
+  height: var(--n-clear-size);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-clear-color);
+  cursor: pointer;
+}
+/* Drawn 28px; the target reaches 44px. */
+:host::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+/* It answers in ink, under a resting pointer (a desktop) as when pressed. */
+@media (hover: hover) and (pointer: fine) {
+  :host(:hover) {
+    --n-clear-color: var(--n-text);
+  }
+}
+:host(:active) {
+  --n-clear-color: var(--n-text);
+}
+:host(:focus-visible) {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: -2px;
+}

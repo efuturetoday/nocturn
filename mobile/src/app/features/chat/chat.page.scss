@@ -1,0 +1,30 @@
+/* The bottom padding tracks the lift below, so the last message clears the composer wherever
+   the composer currently is (same expression as the transform in styles.scss), and is as tall as
+   the scroll-to-end key with its gap (scroll-end.scss) and a step: at the end, nothing in the last
+   message (a block's keys) sits under the key. */
+.chat-content {
+  --padding-top: 18px;
+  --padding-bottom: calc(
+    var(--n-space-4) + var(--n-size-target) + var(--n-space-3) +
+      max(0px, var(--n-kb-height, 0px) - var(--n-safe-bottom))
+  );
+}
+/* The page's column (n-page-body), gutter to gutter on a phone; on a wide pane it stops at the
+   reading measure and centres, as the composer below does, so the two line up. Inside it the same
+   rule holds: the answer takes the full width, the owner's message alone is inset (message.scss). */
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-4);
+}
+
+/* The composer bar sits on the page colour. Opaque, so the transcript ends AT it rather than
+   sliding under it — which is also why the content below reserves its height instead of a
+   gradient having to hide the overlap. */
+ion-footer.composer-bar {
+  --background: var(--n-bg);
+  background: var(--n-bg);
+  /* Clearance for the home indicator, held CONSTANT — see styles.scss for how the keyboard
+     parks it behind the keys rather than removing it. */
+  padding-bottom: var(--n-safe-bottom);
+}

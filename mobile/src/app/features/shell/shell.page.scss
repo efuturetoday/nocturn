@@ -1,0 +1,262 @@
+/* The drawer: the surface with a control-strength line on its open edge (a-spec, 04). Every row is
+   a plain button or link in Mono caps; the destination in view carries a 3px marker in the margin. */
+ion-menu {
+  --width: 316px;
+  --background: var(--n-surface);
+}
+/* Pinned beside the page (lg up) the drawer is a fixed column, not Ionic's 28% of the window, which
+   grows to 400px on a desktop and takes the page's room. */
+ion-split-pane {
+  --side-min-width: 264px;
+  --side-max-width: 264px;
+}
+ion-menu::part(container) {
+  border-inline-end: var(--n-line) solid var(--n-rule-strong);
+}
+ion-menu ion-content {
+  --background: var(--n-surface);
+}
+
+/* One column as tall as the drawer: everything above the footer scrolls as one (the workspace and
+   the destinations go up and away, so on a short phone the chats get the whole height), the search
+   sticks at the top once it reaches it, and the footer (Settings and the server) stays on the
+   bottom edge. */
+.drawer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-top: var(--n-safe-top);
+}
+/* A column as the drawer is, so its parts keep the drawer's width (a button would shrink to its
+   content in a plain block). */
+.scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.scroll > * {
+  flex: none;
+}
+.drawer > ion-menu-toggle {
+  flex: none;
+}
+
+.ws {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px var(--n-gutter) 0;
+  padding: 10px 12px;
+  min-height: 56px;
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  text-align: start;
+  font: inherit;
+}
+.ws .m {
+  flex: 1;
+  min-width: 0;
+}
+.ws b {
+  display: block;
+  font: var(--n-type-head);
+}
+.cap {
+  display: block;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+
+.dnav {
+  padding: 10px var(--n-gutter) 0;
+}
+/* The destinations and the chats are rows (shared/ui/row.scss): each reaches over the drawer's
+   gutter and takes it back as padding, so the whole line is the target and lights when pressed from
+   edge to edge of the drawer, while its text and its hairline stay on the gutter (the hairline drawn
+   over a transparent border, inset by the gutter). */
+.dest,
+.cr {
+  --n-drawer-rule: var(--n-rule);
+
+  width: calc(100% + 2 * var(--n-gutter));
+  margin-inline: calc(-1 * var(--n-gutter));
+  border: 0;
+  border-bottom: var(--n-line) solid transparent;
+  background: linear-gradient(var(--n-drawer-rule), var(--n-drawer-rule)) center bottom /
+    calc(100% - 2 * var(--n-gutter)) var(--n-line) no-repeat border-box;
+  transition: background-color var(--n-dur-fast) linear;
+}
+.dest,
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font: var(--n-type-tab);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--n-text-muted);
+  text-decoration: none;
+  text-align: start;
+}
+.dest {
+  padding: 0 var(--n-gutter);
+}
+/* The last destination draws no line under it: the chats' head that follows opens the next group. */
+.dnav ion-menu-toggle:last-child .dest {
+  --n-drawer-rule: transparent;
+}
+/* Hovered (a desktop), a drawer row takes the quieter hover fill over the same area; pressed, it lights
+   (fill) at once, as a key does, and lets go over the short duration. Only the colour: a row's image
+   is its hairline. */
+@media (hover: hover) and (pointer: fine) {
+  .dest:hover,
+  .foot:hover,
+  .cr:hover,
+  .ws:hover {
+    background-color: var(--n-hover);
+  }
+}
+.dest:active,
+.foot:active,
+.cr:active,
+.ws:active {
+  background-color: var(--n-fill);
+  transition: none;
+}
+.dest > span:not(.n) {
+  flex: 1;
+}
+.ico {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: currentColor;
+}
+.foot .nav-label {
+  flex: 1;
+}
+.dest.on,
+.dest.new,
+.foot.on {
+  color: var(--n-text);
+}
+.dest.on::before {
+  content: '';
+  width: 3px;
+  height: 16px;
+  margin-inline: calc(-1 * var(--n-gutter)) calc(var(--n-gutter) - 3px - 10px);
+  background: var(--n-text);
+}
+/* What waits: an ask LED and the count in ink. */
+.dest .n {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--n-text);
+}
+
+/* The chats' head and the slim search under it stick at the top of the scrolling column, on the
+   drawer's own surface, above the chats that pass under them. */
+.chats-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--n-layer-header);
+  padding: var(--n-space-2) var(--n-gutter) var(--n-space-1);
+  background: var(--n-surface);
+}
+/* Close under the destinations: a group's head, not a page section's. */
+.chats-head n-section-head {
+  --n-sh-space-top: var(--n-space-3);
+}
+.search {
+  display: block;
+  margin-top: var(--n-space-1);
+}
+
+.chats {
+  padding: 0 var(--n-gutter) var(--n-gutter);
+}
+.cr {
+  display: block;
+  min-height: 44px;
+  padding: 9px var(--n-gutter);
+  color: var(--n-text);
+  text-align: start;
+}
+.cr b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--n-type-name);
+  font-size: 14.5px;
+}
+.cr .t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* When it last moved, at the end of the name's line: quiet Mono, never cut. */
+.cr .when {
+  flex: none;
+  font: var(--n-type-value);
+  font-weight: 400;
+  color: var(--n-text-faint);
+}
+n-led.none {
+  visibility: hidden;
+}
+.cr .s {
+  display: block;
+  padding-inline-start: 15px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}
+/* Waiting: said in prose, in muted ink; the amber LED before the name carries the state. */
+.cr .s.ask {
+  color: var(--n-text-muted);
+}
+.cr.on b {
+  color: var(--n-text);
+}
+/* A day's chats are a bracketed group (styles.scss): the last one closes it in rule-group, and the
+   next day's head draws its top edge over that line. */
+ion-menu-toggle:last-of-type .cr {
+  --n-drawer-rule: var(--n-rule-group);
+}
+ion-menu-toggle + n-section-head {
+  margin-top: calc(-1 * var(--n-line));
+  border-top: var(--n-line) solid var(--n-rule-group);
+}
+
+.foot {
+  width: 100%;
+  padding: 0 var(--n-gutter);
+  min-height: 56px;
+  border: 0;
+  border-top: var(--n-line) solid var(--n-rule-strong);
+  background: transparent;
+  padding-bottom: var(--n-safe-bottom);
+}
+.srv {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--n-text-muted);
+}
+
+.ws-list {
+  padding-bottom: var(--n-gutter);
+}

@@ -1,0 +1,117 @@
+:host {
+  --n-log-font: var(--n-type-log);
+  --n-log-color: var(--n-text-muted);
+  --n-log-key-width: 44px;
+  --n-log-key-color: var(--n-text-faint);
+  --n-log-end-color: var(--n-text-faint);
+  --n-log-rule: var(--n-rule);
+  --n-log-rule-end: var(--n-log-rule);
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  /* A line runs edge to edge as a row does (row.scss): it reaches over its container's gutter
+     (--n-row-bleed, the gutter unless a container without one sets 0) and takes it back as padding,
+     so the whole line is the target and lights when pressed, while its text and its hairlines stay
+     on the gutter: each is drawn over a transparent border, inset by the bleed on both sides. A line
+     that follows another shares its hairline: styles.scss sets --n-log-top to 0 on it. It is not
+     declared here, so that rule (on the element, from outside) is not outranked by :host. */
+  margin-inline: calc(-1 * var(--n-row-bleed, var(--n-gutter)));
+  padding: var(--n-space-2) var(--n-row-bleed, var(--n-gutter));
+  border-top: var(--n-log-top, var(--n-line)) solid transparent;
+  border-bottom: var(--n-line) solid transparent;
+  background:
+    linear-gradient(var(--n-log-rule), var(--n-log-rule)) center top /
+      calc(100% - 2 * var(--n-row-bleed, var(--n-gutter))) var(--n-log-top, var(--n-line)) no-repeat border-box,
+    linear-gradient(var(--n-log-rule-end), var(--n-log-rule-end)) center bottom /
+      calc(100% - 2 * var(--n-row-bleed, var(--n-gutter))) var(--n-line) no-repeat border-box;
+  font: var(--n-log-font);
+  color: var(--n-log-color);
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* Hovered (a desktop), the line takes the quieter hover fill; pressed, it lights at once, as a key
+   does, and lets go over the short duration. Only the colour: the images are the hairlines. A still
+   line (a readout) answers neither. */
+:host(.still) {
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  :host(:hover:not(.still)) {
+    background-color: var(--n-hover);
+  }
+}
+:host(:active:not(.still)) {
+  background-color: var(--n-fill);
+  transition: none;
+}
+/* A line in a state: its LED before the key word, the word in ink. A waiting line reads in text. */
+:host(.lit) {
+  --n-log-key-color: var(--n-text);
+}
+:host(.wait) {
+  color: var(--n-text);
+}
+/* A fixed column, so the texts of a list start on one line; digits are tabular. What does not fit is
+   cut at the column's edge, never drawn over the text: a key is a short word (four characters, or a
+   time of five from `dayKey`), and a line in a state sets its word a little tighter after the LED. */
+.key {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: var(--n-log-key-width);
+  overflow: hidden;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--n-log-key-color);
+}
+:host(.lit) .word {
+  letter-spacing: 0.02em;
+}
+.key n-led {
+  flex: none;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+}
+.duration {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--n-log-end-color);
+}
+.review {
+  position: relative;
+  flex: none;
+  min-height: 32px;
+  padding: 0 var(--n-space-2);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: none;
+  color: var(--n-text);
+  font: var(--n-type-btn-sm);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+/* The key is drawn 32px tall; its target reaches 44px. */
+@media (hover: hover) and (pointer: fine) {
+  .review:hover {
+    background: var(--n-hover);
+  }
+}
+.review:active {
+  background: var(--n-fill);
+}
+.review::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}

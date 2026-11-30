@@ -24,8 +24,8 @@
 // One folder per THING, not per kind: an integration that brings a server and the instructions for it
 // is one entry with one signature, so nobody can install half of it.
 //
-// The generated file lives under docs/public/ so the docs workflow publishes it with the site; that is
-// the URL library.DefaultURL points at.
+// The generated file lives under docs/public/, the docs site's public folder, which VitePress copies
+// into the root of the GitHub Pages site; that is the URL library.DefaultURL points at.
 package catalog
 
 //go:generate go run generate.go entryread.go

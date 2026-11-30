@@ -1,0 +1,118 @@
+/* A nested call stands in by --n-tool-indent (16px a level, set by the component). */
+:host {
+  display: block;
+  padding-left: var(--n-tool-indent, 0px);
+  border-bottom: var(--n-line) solid var(--n-rule);
+  font: var(--n-type-log);
+}
+ion-accordion-group,
+ion-accordion {
+  background: none;
+}
+/* The header is a row (shared/ui/row.scss): the accordion reaches over the sheet's gutter
+   (--n-row-bleed) and, on the left, over its own indent too (an accordion clips what overflows it,
+   so it is the accordion that bleeds); the header and the detail take both back as padding, so the
+   whole line is the target and lights when pressed from edge to edge of the sheet while the text
+   keeps its place. */
+ion-accordion-group {
+  margin-inline: calc(-1 * (var(--n-row-bleed, var(--n-gutter)) + var(--n-tool-indent, 0px)))
+    calc(-1 * var(--n-row-bleed, var(--n-gutter)));
+}
+.head {
+  --background: transparent;
+  --min-height: 44px;
+  --padding-start: calc(var(--n-row-bleed, var(--n-gutter)) + var(--n-tool-indent, 0px));
+  --inner-padding-end: var(--n-row-bleed, var(--n-gutter));
+  --padding-top: 0;
+  --padding-bottom: 0;
+  font: var(--n-type-log);
+  color: var(--n-text-muted);
+}
+/* The same key column as a log line: the word in ink, an LED before it where the call is in a state. */
+.key {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 44px;
+  margin-inline-end: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--n-text-faint);
+}
+.key:is(.wait, .denied, .failed) {
+  color: var(--n-text);
+  letter-spacing: 0.02em;
+}
+.key n-led {
+  flex: none;
+}
+.head-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+/* Tool names and their arguments are identifiers: Mono, as they were typed. */
+.tool-name {
+  flex-shrink: 0;
+  color: var(--n-text);
+}
+.args {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dur {
+  flex-shrink: 0;
+  margin-inline-start: var(--n-gap);
+  color: var(--n-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.detail {
+  padding: var(--n-space-1) var(--n-row-bleed, var(--n-gutter)) var(--n-space-3)
+    calc(var(--n-row-bleed, var(--n-gutter)) + var(--n-tool-indent, 0px));
+}
+.detail section {
+  margin-bottom: var(--n-space-3);
+}
+.detail section:last-child {
+  margin-bottom: 0;
+}
+.io-label {
+  display: block;
+  margin-bottom: 6px;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+/* Input and output between hairlines rather than in a tinted box. */
+.detail pre {
+  margin: 0;
+  padding: var(--n-space-2) 0;
+  border-block: var(--n-line) solid var(--n-rule);
+  font: var(--n-type-log);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+/* What failed: ink, marked by a 2px danger bar along its left edge (colour as a bar, never on words). */
+.detail pre.err {
+  padding-inline-start: var(--n-space-2);
+  border-inline-start: var(--n-line-mark) solid var(--n-danger);
+  color: var(--n-text);
+}
+.detail code {
+  font-family: var(--n-font-mono);
+}
+/* A row opens when tapped; it carries no chevron (a-spec, principle 6). Ionic adds the toggle icon
+   to the header item itself, outside this component's template. */
+.head ::ng-deep .ion-accordion-toggle-icon {
+  display: none;
+}

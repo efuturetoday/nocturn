@@ -63,6 +63,19 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The Instrument style's one rule (.agents/docs/app-design/a-spec.md): every style under src/
+      # reads --n-* tokens only — no colour literal, no --ion-color-*, no primitive outside the theme
+      # — and package.json carries no Tailwind or daisyUI. No exceptions and no ignore file: a
+      # component that needs a value the tokens lack adds a token to the theme.
+      - name: Lint styles
+        run: npm run lint:styles
+
+      # The app's layering (.agents/docs/conventions.md, "Open/closed"): shared/ and core/ import no
+      # feature, a feature reaches another only through its entry points, and the generated protocol
+      # types are taken from nocturn-protocol.ts. What breaks it today is listed in the script.
+      - name: Lint imports
+        run: npm run lint:imports
+
       # Formatting is drift like everything else here, and for the same reason gofmt is in ci.yml: a
       # pull request that left a file unformatted fails, a push to main is reformatted for you, and
       # the heal commit is its own commit — so a reformat cannot hide a change under it.
@@ -83,6 +96,21 @@ jobs:
           paths: 'mobile/src/**'
           name: prettier
           hint: npm run format
+
+      # The theme's derived values (-rgb, shade, tint, the step ramps Ionic reads, and the System-light
+      # copy of the light roles) are generated from 1-primitives.css and 2-semantic.css. One writer:
+      # Prettier ignores the file, and this runs after the prettier check (whose paths cover
+      # src/**), so the two drift checks cannot both report its lines.
+      - name: Derive the theme tokens
+        if: inputs.check-drift
+        run: npm run tokens
+
+      - uses: ./.github/actions/drift
+        if: inputs.check-drift
+        with:
+          paths: mobile/src/theme/2-derived.css
+          name: tokens
+          hint: npm run tokens
 
       # package.json is the only place `version` and `config.buildNumber` are written; re-applying
       # and diffing is what makes that true rather than merely intended. Trapeze is idempotent.

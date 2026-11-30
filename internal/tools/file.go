@@ -15,6 +15,7 @@ import (
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
+	"github.com/efuturetoday/nocturn/internal/kinds"
 	"github.com/efuturetoday/nocturn/internal/secret"
 )
 
@@ -24,6 +25,24 @@ import (
 // move are mutations gated on this kind so they ask. Path matching (a "notes/*" grant covering that
 // directory, path.Match's "*" not crossing "/") lives here with the tool that owns it.
 const FileKind = "file"
+
+// FileSpec registers FileKind: a write in the workspace asks. Voice may use the Kind: a spoken
+// session's cage holds only the read tools, which never check it.
+var FileSpec = kinds.Spec{Kind: FileKind, Attended: kinds.Ask, Unattended: kinds.Ask, Voice: true, Target: "path"}
+
+// ReadKind is the Kind another tool checks when it reads a workspace file for the model to use
+// elsewhere — a mail's attachment. Its Target is the workspace-relative path. It governs no tool: it
+// is decided by file_read's node for the holder (ReadTool), so a holder that may not read the
+// workspace with file_read may not have a file of it read by any other tool either, and an
+// answer to it is never remembered, since it would be an answer about file_read.
+const ReadKind = "file.read"
+
+// ReadTool is the tool whose node decides ReadKind.
+const ReadTool = "file_read"
+
+// ReadSpec registers ReadKind. Its rules are file_read's defaults: no tool takes its defaults from
+// it, and the decision is file_read's cell.
+var ReadSpec = kinds.Spec{Kind: ReadKind, Attended: kinds.Allow, Unattended: kinds.Allow, Voice: true, Target: "path"}
 
 const (
 	maxFileBytes     = 1 << 20 // 1 MiB read cap, so a huge file can't blow up memory/context
@@ -52,36 +71,44 @@ func (f files) Tools() ([]agentkit.Tool, error) {
 		name, desc string
 		schema     *agentkit.Schema
 		fn         agentkit.ToolFunc
+		targets    []string // where a gated one's paths are in its arguments (gate.Targeted)
+		readOnly   bool     // an observation: it only reads (gate.ReadOnly)
 	}{
 		{"file_read", "Read a UTF-8 text file from the workspace and return its contents.",
-			agentkit.Object(agentkit.Prop("path", agentkit.String("Workspace-relative path to read"))).Require("path"), f.read},
+			agentkit.Object(agentkit.Prop("path", agentkit.String("Workspace-relative path to read"))).Require("path"), f.read, nil, true},
 		{"file_write", "Write a UTF-8 text file to the workspace (creating parent directories). This is a write and may require approval.",
 			agentkit.Object(
 				agentkit.Prop("path", agentkit.String("Workspace-relative path to write")),
 				agentkit.Prop("content", agentkit.String("File contents")),
-			).Require("path", "content"), f.write},
+			).Require("path", "content"), f.write, []string{"/path"}, false},
 		{"file_list", "List the entries of a workspace directory. Returns a JSON array of {name, isDir, size}.",
-			agentkit.Object(agentkit.Prop("path", agentkit.String("Workspace-relative directory (default the workspace root)"))), f.list},
+			agentkit.Object(agentkit.Prop("path", agentkit.String("Workspace-relative directory (default the workspace root)"))), f.list, nil, true},
 		{"file_stat", `Stat a workspace path. Returns JSON {exists, isDir, size}; a missing path returns {"exists":false}.`,
-			agentkit.Object(agentkit.Prop("path", agentkit.String("Workspace-relative path to stat"))).Require("path"), f.stat},
+			agentkit.Object(agentkit.Prop("path", agentkit.String("Workspace-relative path to stat"))).Require("path"), f.stat, nil, true},
 		{"file_remove", "Remove a file (or empty directory) from the workspace. This is a write and may require approval.",
-			agentkit.Object(agentkit.Prop("path", agentkit.String("Workspace-relative path to remove"))).Require("path"), f.remove},
+			agentkit.Object(agentkit.Prop("path", agentkit.String("Workspace-relative path to remove"))).Require("path"), f.remove, []string{"/path"}, false},
 		{"file_search", "Find files in the workspace by glob pattern, walking subdirectories. A pattern with no '/' matches file names anywhere (e.g. \"*.md\"); a pattern with a '/' matches the path relative to the search root. Returns a JSON array of paths.",
 			agentkit.Object(
 				agentkit.Prop("pattern", agentkit.String("Glob pattern, e.g. *.md or src/*.go")),
 				agentkit.Prop("path", agentkit.String("Workspace-relative directory to search under (default the workspace root)")),
-			).Require("pattern"), f.search},
+			).Require("pattern"), f.search, nil, true},
 		{"file_move", "Move or rename a file within the workspace. This is a write and may require approval.",
 			agentkit.Object(
 				agentkit.Prop("from", agentkit.String("Workspace-relative source path")),
 				agentkit.Prop("to", agentkit.String("Workspace-relative destination path")),
-			).Require("from", "to"), f.move},
+			).Require("from", "to"), f.move, []string{"/from", "/to"}, false},
 	}
 	out := make([]agentkit.Tool, 0, len(specs))
 	for _, s := range specs {
 		t, err := agentkit.NewTool(s.name, s.desc, s.fn, agentkit.WithSchema(s.schema))
 		if err != nil {
 			return nil, err
+		}
+		if len(s.targets) > 0 {
+			t = gate.WithTargets(t, s.targets...)
+		}
+		if s.readOnly {
+			t = gate.WithReadOnly(t)
 		}
 		out = append(out, t)
 	}
@@ -288,7 +315,7 @@ func (f files) write(ctx context.Context, args string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := gate.Check(ctx, gate.Action{Kind: FileKind, Target: target}, pathMatch, dirSuggestions(target)...); err != nil {
+	if err := gate.Check(ctx, gate.Action{Kind: FileKind, Target: target}); err != nil {
 		return "", err
 	}
 	root, err := os.OpenRoot(f.root)
@@ -315,7 +342,7 @@ func (f files) remove(ctx context.Context, args string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := gate.Check(ctx, gate.Action{Kind: FileKind, Target: target}, pathMatch, dirSuggestions(target)...); err != nil {
+	if err := gate.Check(ctx, gate.Action{Kind: FileKind, Target: target}); err != nil {
 		return "", err
 	}
 	root, err := os.OpenRoot(f.root)
@@ -350,7 +377,7 @@ func (f files) move(ctx context.Context, args string) (string, error) {
 		return "", err
 	}
 	// Gated on the destination (the write) as the target a grant scopes.
-	if err := gate.Check(ctx, gate.Action{Kind: FileKind, Target: toTarget}, pathMatch, dirSuggestions(toTarget)...); err != nil {
+	if err := gate.Check(ctx, gate.Action{Kind: FileKind, Target: toTarget}); err != nil {
 		return "", err
 	}
 	root, err := os.OpenRoot(f.root)
@@ -403,26 +430,6 @@ func (f files) confine(userPath string) (target string, err error) {
 		return "", fmt.Errorf("path %q escapes the workspace", userPath)
 	}
 	return filepath.ToSlash(rel), nil
-}
-
-// pathMatch reports whether a granted path pattern covers a target path, using path.Match glob
-// semantics ("*" does not cross "/"), plus "*" for any.
-func pathMatch(pattern, target string) bool {
-	if pattern == "*" || pattern == target {
-		return true
-	}
-	ok, err := path.Match(pattern, target)
-	return err == nil && ok
-}
-
-// dirSuggestions offers the human one widening beyond the exact path: allow the whole containing
-// directory ("notes/todo.md" -> a "notes/*" grant). A file at the workspace root yields no widening.
-func dirSuggestions(target string) []gate.Grant {
-	dir := path.Dir(target)
-	if dir == "." || dir == "/" || dir == "" {
-		return nil
-	}
-	return []gate.Grant{{Kind: FileKind, Target: dir + "/*"}}
 }
 
 // jsonResult marshals a tool's structured result to the JSON-as-string every tool returns.

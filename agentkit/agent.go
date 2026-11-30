@@ -6,13 +6,15 @@ import (
 	"fmt"
 )
 
-// Agent is an agent's declaration: a name, its instructions and its reasoning effort. It carries NO
+// Agent is an agent's declaration: a name, its instructions, the model it asks for and its reasoning
+// effort (both "" = whatever the run that calls it runs on). It carries NO
 // authority type (no policy/cage/capability), NO schedule, and NO tool list — scheduling is the
 // consumer's business, and an agent's tools are chosen where it is wired (the ToolSet passed to
 // AgentTool). Name must satisfy ToolNamePattern, since AgentTool uses it as the tool name.
 type Agent struct {
 	Name         string
 	Instructions string
+	Model        string
 	Effort       Effort
 }
 
@@ -50,6 +52,7 @@ func AgentTool(a Agent, llm LLM, tools ToolSet, opts ...Option) Tool {
 			runOpts := append([]Option{
 				WithSystem(a.Instructions),
 				WithTools(tools),
+				WithModel(a.Model),
 				WithEffort(a.Effort),
 			}, opts...)
 			return Once(ctx, llm, in.Input, runOpts...)

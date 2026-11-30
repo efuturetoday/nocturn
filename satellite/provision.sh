@@ -10,7 +10,7 @@
 # changes, not what the firmware reads.
 #
 #   ./provision.sh --ssid home --pass secret --bearer TOKEN
-#   ./provision.sh ... --host 192.168.2.179 --port 8765   # when mDNS does not get through
+#   ./provision.sh ... --host 192.168.2.179 --port 8080   # when mDNS does not get through
 #
 # Get the bearer from an already-paired device:
 #
@@ -64,7 +64,7 @@ CSV
 # dependable thing on a home network, and a satellite that cannot find its daemon does nothing.
 if [[ -n $host ]]; then
 	printf 'host,data,string,%s\n' "$host" >>"$work/nvs.csv"
-	printf 'port,data,u16,%s\n' "${port:-8765}" >>"$work/nvs.csv"
+	printf 'port,data,u16,%s\n' "${port:-8080}" >>"$work/nvs.csv"  # the daemon's default, NOCTURN_PORT
 fi
 
 echo "building nvs image ($size at $offset)"
@@ -75,8 +75,9 @@ docker run --rm ${DOCKER_TTY:--i} \
 	python /opt/esp/idf/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py \
 	generate nvs.csv nvs.bin "$size"
 
-port="${PORT:-$(ls /dev/cu.usbmodem* 2>/dev/null | head -1)}"
-: "${port:?no board found — plug it in, or set PORT=}"
+# The board's serial port, which PORT names — not the daemon's, which --port does.
+serial="${PORT:-$(ls /dev/cu.usbmodem* 2>/dev/null | head -1)}"
+: "${serial:?no board found — plug it in, or set PORT=}"
 
 esptool="$here/.tools/esptool-macos-arm64/esptool"
 if [[ ! -x $esptool ]]; then
@@ -84,6 +85,6 @@ if [[ ! -x $esptool ]]; then
 	exit 1
 fi
 
-echo "writing to $port at $offset"
-"$esptool" --chip esp32s3 -p "$port" write-flash "$offset" "$work/nvs.bin"
+echo "writing to $serial at $offset"
+"$esptool" --chip esp32s3 -p "$serial" write-flash "$offset" "$work/nvs.bin"
 echo "provisioned. the token is not stored anywhere on this machine."

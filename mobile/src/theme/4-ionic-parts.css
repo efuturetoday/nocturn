@@ -1,0 +1,483 @@
+/* Layer 4 for Ionic's components: shape and type, through their documented custom properties and
+   ::part only. Every value comes from layer 2. Colour is already right from 3-ionic.css; this file
+   makes things square, flat and set in the two faces.
+   Spec: .agents/docs/app-design/a-spec.md, section 1, layer 4. */
+
+/* Header: a 52px toolbar with a hairline below. */
+ion-toolbar {
+  --min-height: var(--n-size-header);
+  --border-width: 0 0 var(--n-line);
+  --border-style: solid;
+  --border-color: var(--n-rule);
+  --padding-start: var(--n-space-1);
+  --padding-end: var(--n-space-1);
+}
+ion-header.header-md {
+  box-shadow: none;
+}
+
+/* Layering. A routed page is opaque and owns its background, so a page moving over another in a
+   transition covers it whole (shared/page-transition.ts moves pages, not their parts). Inside it the
+   header stands in the flow above ion-content, the status strip in the header's own flow under the
+   toolbar, opaque as a whole; ion-content starts below it and never runs under it. */
+ion-router-outlet > .ion-page {
+  background: var(--n-bg);
+}
+ion-header {
+  z-index: var(--n-layer-header);
+  background: var(--n-bg);
+}
+ion-toast {
+  z-index: var(--n-layer-toast) !important;
+}
+ion-footer.footer-md {
+  box-shadow: none;
+}
+ion-title {
+  font: var(--n-type-head);
+}
+
+/* Rows: no inset, no ripple, 52px. Pressed, an item lights square (fill), as a key does; under a
+   resting pointer (a desktop) a tappable one takes the quieter hover fill over the same area. Ionic
+   draws both on one overlay and lets its hover rule outrank the pressed one, so while an item is
+   held its hover is the pressed fill. */
+ion-item {
+  --padding-start: 0;
+  --inner-padding-end: 0;
+  --min-height: var(--n-size-row);
+  --background: transparent;
+  --background-hover: transparent;
+  --background-activated: var(--n-fill);
+  --background-activated-opacity: 1;
+  --background-focused: transparent;
+  --ripple-color: transparent;
+  --color: var(--n-text);
+  --border-color: var(--n-rule);
+}
+@media (hover: hover) and (pointer: fine) {
+  ion-item {
+    --background-hover: var(--n-hover);
+    --background-hover-opacity: 1;
+  }
+  ion-item:is(:active, .ion-activated) {
+    --background-hover: var(--n-fill);
+  }
+}
+ion-list {
+  --background: transparent;
+  background: transparent;
+}
+ion-list-header {
+  --color: var(--n-text-faint);
+  --background: transparent;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+}
+ion-list-header ion-label {
+  font: inherit;
+}
+ion-note {
+  --color: var(--n-text-faint);
+}
+
+/* Page tabs and the holder switcher: Mono caps, an underline sitting on the hairline. */
+ion-segment {
+  --background: transparent;
+  border-radius: 0;
+}
+ion-segment-button {
+  --indicator-color: var(--n-text);
+  --indicator-height: var(--n-line-mark);
+  --indicator-box-shadow: none;
+  --border-radius: 0;
+  --background: transparent;
+  --background-checked: transparent;
+  --background-hover: transparent;
+  --background-focused: transparent;
+  --color: var(--n-text-faint);
+  --color-checked: var(--n-text);
+  --ripple-color: transparent;
+  --padding-start: 0;
+  --padding-end: 0;
+  min-width: auto;
+  margin-inline-end: 22px;
+  text-transform: uppercase;
+}
+ion-segment-button::part(native) {
+  font: var(--n-type-tab);
+  letter-spacing: 0.06em;
+}
+ion-segment-button ion-label {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+/* The square selector: equal cells, the chosen one lit (fill and a 2px text bar), not inverted. */
+ion-segment.n-select {
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+}
+ion-segment.n-select ion-segment-button {
+  --indicator-color: var(--n-text);
+  --indicator-height: var(--n-line-mark);
+  --background-checked: var(--n-fill);
+  --color: var(--n-text-muted);
+  --color-checked: var(--n-text);
+  margin: 0;
+  min-height: 38px;
+  border-inline-start: var(--n-line) solid var(--n-rule-strong);
+}
+ion-segment.n-select ion-segment-button:first-of-type {
+  border-inline-start: 0;
+}
+ion-segment.n-select ion-segment-button::part(native) {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+}
+
+/* Option list: a square box with a square mark. */
+ion-radio::part(container) {
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  border: var(--n-line) solid var(--n-rule-strong);
+}
+ion-radio::part(mark) {
+  width: 8px;
+  height: 8px;
+  border-radius: 0;
+  background: var(--n-text);
+  border: 0;
+}
+ion-radio.radio-checked::part(container) {
+  border-color: var(--n-text);
+}
+
+/* Toggle: a square track, a square knob. */
+ion-toggle {
+  --track-background: transparent;
+  --track-background-checked: var(--n-fill);
+  --handle-width: 16px;
+  --handle-height: 16px;
+  --handle-border-radius: 0;
+  --handle-box-shadow: none;
+  --handle-background: var(--n-text-faint);
+  --handle-background-checked: var(--n-text);
+  --handle-spacing: 3px;
+  --border-radius: var(--n-radius);
+}
+ion-toggle::part(track) {
+  width: 46px;
+  height: 24px;
+  border: var(--n-line) solid var(--n-rule-strong);
+}
+ion-toggle.toggle-checked::part(track) {
+  border-color: var(--n-text);
+}
+
+/* Buttons: square, flat, Mono caps. */
+ion-button {
+  --border-radius: var(--n-radius);
+  --border-width: var(--n-line);
+  --box-shadow: none;
+  --ripple-color: transparent;
+  --background-activated: var(--n-fill);
+  --background-activated-opacity: 1;
+  --padding-start: var(--n-space-3);
+  --padding-end: var(--n-space-3);
+  font: var(--n-type-btn);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+}
+ion-button.button-outline {
+  --border-color: var(--n-rule-strong);
+}
+ion-button.button-clear {
+  --color: var(--n-text);
+}
+
+/* Sheets: surface, a strong top edge, 4px top corners, no grabber. */
+ion-modal {
+  --border-radius: var(--n-radius-sheet);
+  --background: var(--n-surface);
+  --box-shadow: none;
+}
+ion-modal::part(content) {
+  border-top: var(--n-line) solid var(--n-rule-strong);
+}
+ion-modal::part(handle) {
+  display: none;
+}
+
+/* A sheet is as tall as what it shows, anchored to the bottom, at most 90% of the screen. A swipe
+   down still closes it (breakpoints [0, 1] of the auto height). The page Ionic puts in the modal (a
+   ModalController component's host, or the inline template's delegate host) is absolutely placed and
+   size-contained by default, which gives an auto-height sheet no height at all: here it is in the
+   flow. Inside it n-sheet (shared/ui/sheet.ts) is the sheet's one structure: its head and foot stay,
+   its content scrolls between them, and it stands on the bottom inset, the keyboard's height while
+   the keyboard is up (KeyboardService: --n-kb-height; Capacitor resizes nothing), so its fields
+   stay in view above the keys. The page scrolls only what does not fit beside it. A sheet that
+   needs the whole screen opts out with sheetOptions({ full: true }) (n-sheet-full). */
+ion-modal.n-sheet:not(.n-sheet-full) {
+  --height: auto;
+  --max-width: var(--n-measure);
+}
+ion-modal.n-sheet:not(.n-sheet-full) > .ion-page {
+  position: relative;
+  display: block;
+  contain: none;
+  max-height: 90vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+ion-modal.n-sheet:not(.n-sheet-full) > .ion-page .ion-page {
+  position: relative;
+  display: block;
+  contain: none;
+}
+
+ion-searchbar {
+  --border-radius: var(--n-radius);
+  --box-shadow: none;
+  --background: transparent;
+  --color: var(--n-text);
+  --placeholder-color: var(--n-text-faint);
+  --icon-color: var(--n-text-faint);
+}
+/* The app's search field is n-search (shared/ui/search.ts); a stock ion-searchbar is made to look the
+   same: no inset, 40px, a hairline outline, a small glyph, the clear key faint. */
+ion-searchbar.searchbar-md,
+ion-searchbar.searchbar-ios {
+  --clear-button-color: var(--n-text-faint);
+  min-height: 0;
+  padding: 0;
+}
+ion-searchbar .searchbar-input-container {
+  height: 40px;
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+}
+ion-searchbar .searchbar-input-container:focus-within {
+  border-color: var(--n-text-muted);
+}
+ion-searchbar .searchbar-input.sc-ion-searchbar-md,
+ion-searchbar .searchbar-input.sc-ion-searchbar-ios {
+  padding-block: 0;
+  font: var(--n-type-body);
+}
+ion-searchbar .searchbar-search-icon {
+  width: 14px;
+  height: 14px;
+}
+
+ion-skeleton-text {
+  --background: var(--n-rule);
+  --border-radius: 0;
+}
+
+ion-menu {
+  --background: var(--n-surface);
+}
+
+ion-input,
+ion-textarea {
+  --highlight-color-focused: var(--n-text);
+  --border-radius: var(--n-radius);
+}
+
+ion-badge {
+  --background: transparent;
+  --color: var(--n-text);
+  --padding-start: 0;
+  --padding-end: 0;
+  border-radius: 0;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+}
+
+ion-chip {
+  --background: transparent;
+  --color: var(--n-text-muted);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+}
+
+ion-accordion-group,
+ion-accordion {
+  --background: transparent;
+}
+
+/* Confirmations and choices: every ion-alert and ion-action-sheet of the app looks like A, whoever
+   opens it (confirmDestructive in shared/ui opens the alerts). A square surface with a control
+   outline, the title in the head style and the message in muted prose, then keys: Mono caps in a
+   1px outline, the quiet one first, a destructive one in danger. No shadow and no ripple; Ionic's
+   hover tint (currentColor at 4%) is replaced by the theme's hover fill under a resting pointer.
+   Set on the host with its mode class: Ionic declares these on its scoped host class, which a bare
+   type selector does not outrank. */
+ion-alert:is(.md, .ios),
+ion-action-sheet:is(.md, .ios) {
+  --background: var(--n-surface);
+  --color: var(--n-text);
+  --button-color: var(--n-text);
+  --button-background-selected: var(--n-fill);
+  --button-background-activated: var(--n-fill);
+  --button-background-activated-opacity: 1;
+  --button-background-focused: var(--n-fill);
+  --button-background-focused-opacity: 1;
+  --button-background-hover: transparent;
+  font-family: var(--n-font-sans);
+}
+@media (hover: hover) and (pointer: fine) {
+  ion-alert:is(.md, .ios),
+  ion-action-sheet:is(.md, .ios) {
+    --button-background-hover: var(--n-hover);
+    --button-background-hover-opacity: 1;
+  }
+  /* An alert's keys (md draws no hover of its own) take it as a key does, inside their outline. */
+  ion-alert:is(.md, .ios) .alert-button:hover {
+    background: var(--n-hover);
+  }
+  /* Ionic's hover overlay outranks its pressed one, so while a choice is held its hover is the
+     pressed fill. */
+  ion-action-sheet:is(.md, .ios) .action-sheet-button:not(:disabled):active {
+    --button-background-hover: var(--n-fill);
+  }
+}
+ion-alert:is(.md, .ios) {
+  --max-width: min(360px, calc(100% - 2 * var(--n-gutter)));
+}
+ion-alert:is(.md, .ios) .alert-wrapper {
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  box-shadow: none;
+}
+ion-alert:is(.md, .ios) .alert-head {
+  padding: var(--n-space-5) var(--n-gutter) var(--n-space-2);
+  text-align: start;
+}
+ion-alert:is(.md, .ios) .alert-title {
+  margin: 0;
+  font: var(--n-type-head);
+  color: var(--n-text);
+}
+ion-alert:is(.md, .ios) .alert-sub-title {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+ion-alert:is(.md, .ios) .alert-message {
+  padding: 0 var(--n-gutter) var(--n-space-5);
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+ion-alert:is(.md, .ios) .alert-button-group {
+  flex-flow: row nowrap;
+  gap: var(--n-space-2);
+  padding: 0 var(--n-gutter) var(--n-gutter);
+}
+ion-alert:is(.md, .ios) .alert-button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-btn);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+}
+ion-alert:is(.md, .ios) .alert-button .alert-button-inner {
+  justify-content: center;
+}
+ion-alert:is(.md, .ios) .alert-button:active {
+  background: var(--n-fill);
+}
+ion-alert:is(.md, .ios) .alert-button-role-destructive {
+  border-color: var(--n-danger);
+  color: var(--n-danger);
+}
+
+/* An action sheet: the bottom sheet's shape (surface, a strong top edge, 4px top corners), its
+   choices as rows between hairlines in Mono caps, a destructive one in danger, Cancel a quiet row
+   of its own. A choice is a row as n-row is: it runs from edge to edge of the sheet, so the whole
+   line is the target and lights when pressed, and takes the gutter back as its padding; its text and
+   its hairline (drawn over a transparent border, inset by the gutter) stay on the gutter. */
+ion-action-sheet:is(.md, .ios) .action-sheet-wrapper {
+  max-width: var(--n-measure);
+}
+ion-action-sheet:is(.md, .ios) .action-sheet-container {
+  padding: 0;
+}
+ion-action-sheet:is(.md, .ios) .action-sheet-group {
+  border-top: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius-sheet);
+  box-shadow: none;
+  padding: var(--n-space-2) 0 0;
+}
+ion-action-sheet:is(.md, .ios) .action-sheet-group-cancel {
+  border-top: 0;
+  border-radius: 0;
+  padding-bottom: calc(var(--n-space-2) + var(--n-safe-bottom));
+}
+ion-action-sheet:is(.md, .ios) .action-sheet-title {
+  padding: var(--n-space-3) var(--n-gutter);
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+  text-align: start;
+}
+ion-action-sheet:is(.md, .ios) .action-sheet-button {
+  min-height: 52px;
+  padding: 0 var(--n-gutter);
+  border-bottom: var(--n-line) solid transparent;
+  border-radius: 0;
+  background: linear-gradient(var(--n-rule), var(--n-rule)) center bottom / calc(100% - 2 * var(--n-gutter))
+    var(--n-line) no-repeat border-box;
+  font: var(--n-type-btn);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  text-align: start;
+}
+ion-action-sheet:is(.md, .ios) .action-sheet-button:active {
+  background-color: var(--n-fill);
+}
+ion-action-sheet:is(.md, .ios) .action-sheet-destructive {
+  color: var(--n-danger);
+}
+ion-action-sheet:is(.md, .ios) .action-sheet-cancel {
+  border-bottom: 0;
+  background-image: none;
+  color: var(--n-text-muted);
+}
+ion-alert:is(.md, .ios) .alert-wrapper,
+ion-action-sheet:is(.md, .ios) .action-sheet-container {
+  box-shadow: none;
+}
+ion-popover {
+  border-radius: var(--n-radius);
+  box-shadow: none;
+}
+ion-popover {
+  --background: var(--n-surface);
+  --box-shadow: none;
+}
+ion-popover::part(content) {
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+}
+ion-toast {
+  --background: var(--n-surface);
+  --color: var(--n-text);
+  --border-radius: var(--n-radius);
+  --border-color: var(--n-rule-strong);
+  --border-width: var(--n-line);
+  --border-style: solid;
+  --box-shadow: none;
+}

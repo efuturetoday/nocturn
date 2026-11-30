@@ -14,8 +14,12 @@ import (
 	"github.com/efuturetoday/nocturn/internal/auth"
 	"github.com/efuturetoday/nocturn/internal/chat"
 	"github.com/efuturetoday/nocturn/internal/hitl"
+	"github.com/efuturetoday/nocturn/internal/models"
+	"github.com/efuturetoday/nocturn/internal/profile"
 	"github.com/efuturetoday/nocturn/internal/speaker"
 	"github.com/efuturetoday/nocturn/internal/tools"
+	"github.com/efuturetoday/nocturn/internal/view"
+	"github.com/efuturetoday/nocturn/internal/widget"
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
@@ -34,6 +38,13 @@ type hub struct {
 	// like beat, and written once at construction — it is a fact about this daemon rather than about
 	// any one connection, which is why it lives here and not on conn.
 	devicesChanged func()
+
+	// models is the presets a chat may run on, daemon-wide like the LLM they route to. Written once at
+	// construction.
+	models *models.Catalog
+
+	// notes transcribes voice notes, nil when the daemon takes none. Written once at construction.
+	notes *voiceNotes
 
 	mu    sync.Mutex
 	conns map[*conn]struct{}
@@ -87,15 +98,17 @@ func (h *hub) sendAudio(device string, pcm []byte, abort <-chan struct{}) bool {
 	return c.sendAudio(pcm, abort)
 }
 
-// control delivers a JSON message to a device's newest connection. Unlike send it goes on the control
-// queue, so it overtakes whatever speech is already buffered — which matters for the one message
-// that tells a device to throw that speech away.
+// address delivers a JSON message of stream s to a device's newest connection, when that
+// connection's class receives s at all (capabilities.receives). It goes on the connection's own
+// session queue, which nothing else shares, is never dropped (conn.deliver) and overtakes whatever
+// speech is already buffered — which matters for the one message that tells a device to throw that
+// speech away.
 //
 // The same connection speech went to, necessarily: an interrupt is only meaningful to whoever holds
 // the audio it cancels.
-func (h *hub) control(device string, msg any) {
-	if c := h.newest(device); c != nil {
-		c.trySend(msg)
+func (h *hub) address(device string, s stream, msg any) {
+	if c := h.newest(device); c != nil && c.can.receives(s) {
+		c.deliver(msg)
 	}
 }
 
@@ -184,7 +197,8 @@ func (h *hub) closeDevice(device string) int {
 	return len(conns)
 }
 
-// broadcast sends msg to every connection without blocking (a slow one drops it and resyncs).
+// broadcast sends msg to every connection that follows the household (streamHousehold), without
+// blocking (a slow one drops it and resyncs).
 func (h *hub) broadcast(msg any) { h.broadcastTo(func(*conn) bool { return true }, msg) }
 
 // broadcastTo is broadcast narrowed to the connections want accepts.
@@ -193,11 +207,15 @@ func (h *hub) broadcast(msg any) { h.broadcastTo(func(*conn) bool { return true 
 // it, so it may only reach a connection allowed to enrol. The predicate takes the connection rather
 // than a capability so that what a class may do stays read from conn.can, which serve.go computed
 // once at accept time — there is no second place a class is interpreted.
+//
+// Whether a connection follows the household at all is asked here and nowhere else, so no broadcast
+// can reach a class whose contract it is not part of — an appliance — by somebody forgetting a
+// predicate.
 func (h *hub) broadcastTo(want func(*conn) bool, msg any) {
 	h.mu.Lock()
 	conns := make([]*conn, 0, len(h.conns))
 	for c := range h.conns {
-		if want(c) {
+		if c.can.receives(streamHousehold) && want(c) {
 			conns = append(conns, c)
 		}
 	}
@@ -263,7 +281,8 @@ func cors(h http.Handler, log *slog.Logger) http.Handler {
 // Serve runs a WebSocket daemon at addr exposing space's chats until ctx is cancelled. Every /ws
 // connection must carry a paired device's bearer; the first device pairs via POST /pair with the
 // bootstrap code logged at startup, further devices via POST /join + /join/confirm. One backend,
-// many fronts — the backend is the truth.
+// many fronts — the backend is the truth. catalog is the model presets the daemon's LLM routes
+// between, which model.list shows and chat.configure and chat.submit are checked against.
 func Serve(
 	ctx context.Context,
 	addr string,
@@ -271,10 +290,11 @@ func Serve(
 	devices *auth.Store,
 	broker *hitl.Broker,
 	embedder *speaker.Embedder,
+	catalog *models.Catalog,
 	log *slog.Logger,
 	opts ...Option,
 ) error {
-	return serveOn(ctx, addr, spaces, devices, broker, embedder, log, defaultHeartbeat, nil, opts...)
+	return serveOn(ctx, addr, spaces, devices, broker, embedder, catalog, log, defaultHeartbeat, nil, opts...)
 }
 
 // serveOn is Serve with the two things only a test varies: the liveness check its connections run,
@@ -287,6 +307,7 @@ func serveOn(
 	devices *auth.Store,
 	broker *hitl.Broker,
 	embedder *speaker.Embedder,
+	catalog *models.Catalog,
 	log *slog.Logger,
 	beat heartbeat,
 	ready func(string),
@@ -316,20 +337,27 @@ func serveOn(
 	// by chatId. So a session's turn is never tied to one connection.
 	hub := newHub(beat)
 	hub.devicesChanged = cfg.onDevicesChanged
+	hub.models = catalog
+	hub.notes = newVoiceNotes(cfg.transcriber, cfg.transcriberBy)
 
 	// One place decides what the daemon does around a workspace, and the registry calls it for every
 	// workspace there will ever be — the ones open at startup, and the ones a device creates later.
 	// A startup loop could only do the first kind, which is how "created at runtime" would have
 	// silently meant "streams nothing and runs no agents".
-	spaces.OnOpen(func(ws *workspace.Workspace) { attach(ctx, hub, ws) })
+	spaces.OnOpen(func(ws *workspace.Workspace) { attach(ctx, hub, ws, broker, devices) })
 	for _, ws := range spaces.Snapshot() {
-		attach(ctx, hub, ws)
+		attach(ctx, hub, ws, broker, devices)
 	}
 	// On daemon shutdown (Serve returns): stop every workspace's reapers, timers and live sessions.
 	// A workspace deleted before then was already closed by the registry.
 	defer spaces.Close()
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", handleHealth)
+	if cfg.metricsToken != "" {
+		src := metricsSource{version: cfg.version, started: time.Now(), spaces: spaces, devices: devices, broker: broker, hub: hub}
+		mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) { handleMetrics(w, r, cfg.metricsToken, src) })
+	}
 	mux.HandleFunc("/daemon.json", func(w http.ResponseWriter, r *http.Request) {
 		handleDaemon(w, r, devices, cfg.version)
 	})
@@ -339,7 +367,20 @@ func serveOn(
 	mux.HandleFunc("/join/confirm", func(w http.ResponseWriter, r *http.Request) { handleJoinConfirm(w, r, devices, log) })
 	mux.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) { handleRegister(w, r, devices, log) })
 	mux.HandleFunc("/reload", func(w http.ResponseWriter, r *http.Request) { handleReload(w, r, spaces, devices, log) })
+	mux.HandleFunc("POST /capture", func(w http.ResponseWriter, r *http.Request) { handleCapture(w, r, devices, hub, log) })
 	mux.HandleFunc("POST /devices", func(w http.ResponseWriter, r *http.Request) { handleEnrol(w, r, devices, log) })
+	mux.HandleFunc("POST /devices/agent", func(w http.ResponseWriter, r *http.Request) { handleAgentEnrol(w, r, devices, log) })
+	mcpHandler := func(w http.ResponseWriter, r *http.Request) {
+		handleMCP(w, r, spaces, devices, cfg.version, log.With("endpoint", "mcp"))
+	}
+	mux.HandleFunc("POST /attachments/{ws}", func(w http.ResponseWriter, r *http.Request) {
+		handleUpload(w, r, spaces, devices, hub.notes, hub.models.AnyAudio(), log)
+	})
+	mux.HandleFunc("GET /attachments/{ws}/{ref}", func(w http.ResponseWriter, r *http.Request) {
+		handleDownload(w, r, spaces, devices)
+	})
+	mux.HandleFunc("/mcp", mcpHandler)
+	mux.HandleFunc("/mcp/{ws}", mcpHandler)
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 			// The Origin was already checked by cors, which wraps this mux — see originOK. Skipping the
@@ -372,8 +413,10 @@ func serveOn(
 		if !can.approve {
 			approver = nil
 		}
-		newConn(ws, spaces, devices, approver, hub, dev.ID, can, embedder, cfg.library,
-			log.With("remote", r.RemoteAddr, "device", dev.ID, "class", dev.Class)).serve(r.Context())
+		cn := newConn(ws, spaces, devices, approver, hub, dev, can, embedder, cfg.library,
+			log.With("remote", r.RemoteAddr, "device", dev.ID, "class", dev.Class))
+		cn.private = privateTransport(r)
+		cn.serve(r.Context())
 	})
 
 	// The browser front-end, last and least specific. ServeMux matches the longest pattern, so every
@@ -419,16 +462,17 @@ func serveOn(
 	return srv.Serve(ln)
 }
 
-// attach wires one workspace to the hub: chat activity, both event streams, reminder changes and
-// proactive notifications, and then starts its background work.
+// attach wires one workspace to the hub: chat activity, both event streams, work changes,
+// proactive notifications and what its inbox is made of (composeInbox), and then starts its
+// background work.
 //
 // The order at the end is load-bearing. Schedulers start only AFTER the subscriptions are in place,
 // because a scheduled firing saves a transcript and streams events — starting first would race the
 // wiring and lose the first run of a workspace created a moment ago.
-func attach(ctx context.Context, hub *hub, ws *workspace.Workspace) {
+func attach(ctx context.Context, hub *hub, ws observed, broker *hitl.Broker, devices *auth.Store) {
 	name := ws.Name()
-	ws.OnChatUpdate(func(m chat.Meta) {
-		hub.broadcast(ChatActivity{Type: "chat.activity", Ws: name, Chat: m})
+	ws.Chats().OnUpdate(func(m chat.Meta) {
+		hub.broadcast(chatActivity(name, m))
 	})
 	// Both managers' live events reach every device on the same wire form (chatEvent, tagged with the
 	// chat/run id) — so an agent run streams its tokens/tools exactly like a user chat, and the client
@@ -439,20 +483,39 @@ func attach(ctx context.Context, hub *hub, ws *workspace.Workspace) {
 			hub.broadcast(msg)
 		}
 	}
-	ws.Chats().OnEvent(stream)
-	ws.AgentChats().OnEvent(stream)
-	// A reminder set, cancelled or fired changes what a device should be listing. Broadcast the bare
-	// fact and let each client re-list, so devices converge on the daemon's set.
-	ws.OnReminderChange(func() {
-		hub.broadcast(ReminderChanged{Type: "reminder.changed", Ws: name})
+	ws.Chats().User().OnEvent(stream)
+	ws.Chats().Agent().OnEvent(stream)
+	// A retry drops a failed turn before the turn that replaces it streams: tell every device first,
+	// on the same chat-id routing as the stream.
+	retried := func(chatID string) { hub.broadcast(ChatRetried{Type: "chat.retried", ChatID: chatID}) }
+	ws.Chats().User().OnRetry(retried)
+	ws.Chats().Agent().OnRetry(retried)
+	// What the inbox shows changed: something was kept, or something was marked read.
+	composeInbox(ws, broker, devices)
+	// An item made, changed, popped or answered changes what a device lists, and what the inbox
+	// shows. Broadcast the bare fact and let each client re-list, so devices converge on the daemon's.
+	ws.Work().OnChange(func() {
+		hub.broadcast(WorkChanged{Type: "work.changed", Ws: name})
+		ws.Inbox().Changed()
 	})
-	// The in-app half of a proactive delivery (a fired reminder or a notify): the notifier routes here
+	ws.Inbox().OnChange(func() {
+		hub.broadcast(NotificationChanged{Type: "notification.changed", Ws: name})
+	})
+	// A widget ran, changed or went, a watch acted or ended, Home was arranged: every device gets it
+	// as it is now.
+	ws.OnStandingChange(func(ev widget.Event) {
+		hub.broadcast(widgetEvent(name, ws.Widgets(), ev))
+	})
+	ws.Profile().OnChange(func(profile.Profile) {
+		hub.broadcast(ProfileInfo{Type: "profile", Ws: name, Profile: view.ProfileOf(ws.Profile().Get(), ws.ProfileAccess())})
+	})
+	// The in-app half of a proactive delivery (an item whose time came, or a notify): the notifier routes here
 	// when a device is in the foreground, and to the push otherwise — so this fires only in the former
 	// case, never both.
 	ws.OnNotification(func(n tools.Notification) {
 		hub.broadcast(Notification{
 			Type: "notification", Ws: n.Ws, Kind: n.Kind,
-			ChatID: n.ChatID, Title: n.Title, Message: n.Message,
+			ItemID: n.ItemID, ChatID: n.ChatID, Title: n.Title, Message: n.Message,
 		})
 	})
 	go ws.StartAgents(ctx)

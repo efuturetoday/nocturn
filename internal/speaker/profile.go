@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 )
 
 // DefaultThreshold is the similarity a match must reach to count as a person rather than as nobody.
@@ -184,9 +186,5 @@ func (p *Profiles) save() error {
 	if err != nil {
 		return err
 	}
-	tmp := p.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p.path)
+	return fsutil.WriteFileAtomic(p.path, data, 0o600)
 }

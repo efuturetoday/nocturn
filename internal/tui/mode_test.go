@@ -106,7 +106,7 @@ func setMode(t *testing.T, a *app, m mode) {
 // ctrlKeysIn pulls the letters out of every "Ctrl+X" the line names.
 func ctrlKeysIn(hints string) []rune {
 	var out []rune
-	for _, part := range strings.Split(hints, " · ") {
+	for part := range strings.SplitSeq(hints, " · ") {
 		if after, ok := strings.CutPrefix(part, "Ctrl+"); ok && after != "" {
 			out = append(out, unicodeLower([]rune(after)[0]))
 		}

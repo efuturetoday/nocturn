@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,12 +51,23 @@ type Header struct {
 }
 
 // Message is one mail, flattened to what a language model can use: its header plus the text/plain
-// body. HTML-only mail yields an empty Text rather than a wall of markup, and attachments are not
-// carried at all — a tool that needs them can grow its own accessor.
+// body. HTML-only mail yields an empty Text rather than a wall of markup. Its attachments are listed,
+// never carried: their bytes are fetched one at a time when one is saved (Client.Attachment).
 type Message struct {
 	Header
-	To   []string
-	Text string
+	To          []string
+	Text        string
+	Attachments []Received
+}
+
+// Received is one attachment of a received message, as a listing names it: an ID to fetch it by
+// (its place among the message's attachments, "1" first), the name and type its sender wrote, and
+// its decoded size. Name and type are the sender's words, not facts: saving one types it by its bytes.
+type Received struct {
+	ID   string
+	Name string
+	MIME string
+	Size int64
 }
 
 // Client is a connected mailbox. It is NOT safe for concurrent use: one connection carries one
@@ -293,12 +306,59 @@ func (c *Client) Read(ctx context.Context, folder string, uid uint32) (Message, 
 	if buf.Envelope != nil {
 		m.To = addresses(buf.Envelope.To)
 	}
-	text, err := plainText(buf.FindBodySection(section), maxBodyBytes)
+	text, atts, err := walkParts(buf.FindBodySection(section), maxBodyBytes, "", nil)
 	if err != nil {
 		return Message{}, fmt.Errorf("mail: parse uid %d: %w", uid, err)
 	}
-	m.Text = text
+	m.Text, m.Attachments = text, atts
 	return m, nil
+}
+
+// Attachment returns one attachment of a message by its ID (as Read lists it): what it is, and its
+// decoded bytes, at most limit+1 of them, so a caller can tell one that ends at limit from a larger one.
+// The fetch peeks, as Read does.
+func (c *Client) Attachment(ctx context.Context, folder string, uid uint32, id string, limit int64) (Received, []byte, error) {
+	raw, err := c.fetchRaw(ctx, folder, uid)
+	if err != nil {
+		return Received{}, nil, err
+	}
+	var data []byte
+	_, atts, err := walkParts(raw, 0, id, func(r io.Reader) error {
+		data, err = io.ReadAll(io.LimitReader(r, limit+1))
+		return err
+	})
+	if err != nil {
+		return Received{}, nil, fmt.Errorf("mail: parse uid %d: %w", uid, err)
+	}
+	for _, a := range atts {
+		if a.ID == id {
+			return a, data, nil
+		}
+	}
+	return Received{}, nil, fmt.Errorf("attachment %q of uid %d: %w", id, uid, ErrNotFound)
+}
+
+// fetchRaw returns one message's raw bytes, peeking.
+func (c *Client) fetchRaw(ctx context.Context, folder string, uid uint32) ([]byte, error) {
+	cl, err := c.bound(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := cl.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+		return nil, fmt.Errorf("mail: select %q: %w", folder, err)
+	}
+	section := &imap.FetchItemBodySection{Peek: true}
+	msgs, err := cl.Fetch(imap.UIDSetNum(imap.UID(uid)), &imap.FetchOptions{
+		UID:         true,
+		BodySection: []*imap.FetchItemBodySection{section},
+	}).Collect()
+	if err != nil {
+		return nil, fmt.Errorf("mail: fetch uid %d from %q: %w", uid, folder, err)
+	}
+	if len(msgs) == 0 {
+		return nil, fmt.Errorf("uid %d in %q: %w", uid, folder, ErrNotFound)
+	}
+	return msgs[0].FindBodySection(section), nil
 }
 
 // ErrNotFound reports a UID the server does not have — a message moved or deleted between a listing
@@ -335,45 +395,83 @@ func addresses(addrs []imap.Address) []string {
 // memory this call allocates and how much of the model's context it fills.
 const maxBodyBytes = 16 << 10
 
-// plainText pulls the text/plain body out of a raw message, decoding transfer encoding and charset on
-// the way, and stops after limit bytes. A message with no plain part yields "" and no error:
-// HTML-only mail is common and is not a failure, and handing the model a page of markup would be
-// worse than handing it nothing.
+// maxListed bounds how many attachments a listing names: a message nobody here controls decides how
+// many parts it has.
+const maxListed = 50
+
+// walkParts walks a raw message once. It gathers the text/plain body, decoding transfer encoding and
+// charset on the way and stopping after limit bytes, and lists the attachments: every part its
+// sender marked as one, and every other part that is not text and carries a file name (a PDF sent
+// inline is still a file). An attachment's ID is its place in that list, "1" first. When open is
+// given, the attachment with the ID want is handed to it instead of being counted.
 //
-// It reads one byte past the limit on purpose, so a caller can tell a body that happened to end
-// exactly there from one that was cut.
-func plainText(raw []byte, limit int) (string, error) {
-	if len(raw) == 0 || limit <= 0 {
-		return "", nil
+// A message with no plain part yields "" and no error: HTML-only mail is common and is not a
+// failure, and handing the model a page of markup would be worse than handing it nothing. The text
+// reads one byte past the limit on purpose, so a caller can tell a body that happened to end exactly
+// there from one that was cut.
+func walkParts(raw []byte, limit int, want string, open func(io.Reader) error) (string, []Received, error) {
+	if len(raw) == 0 {
+		return "", nil, nil
 	}
 	r, err := gomail.CreateReader(bytes.NewReader(raw))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer r.Close()
 	var b strings.Builder
-	for b.Len() <= limit {
+	var atts []Received
+	for len(atts) < maxListed {
 		p, err := r.NextPart()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		h, ok := p.Header.(*gomail.InlineHeader)
-		if !ok {
-			continue // an attachment, not something to read
-		}
-		t, _, err := h.ContentType()
-		if err != nil || t != "text/plain" {
+		name, kind, isFile := describePart(p.Header)
+		if !isFile {
+			if kind != "text/plain" || b.Len() > limit || limit <= 0 {
+				continue
+			}
+			if b.Len() > 0 {
+				b.WriteString("\n\n") // parts are separate texts; concatenating them joins two sentences
+			}
+			if _, err := io.Copy(&b, io.LimitReader(p.Body, int64(limit-b.Len())+1)); err != nil {
+				return "", nil, err
+			}
 			continue
 		}
-		if b.Len() > 0 {
-			b.WriteString("\n\n") // parts are separate texts; concatenating them joins two sentences
+		a := Received{ID: strconv.Itoa(len(atts) + 1), Name: name, MIME: kind}
+		if open != nil && a.ID == want {
+			if err := open(p.Body); err != nil {
+				return "", nil, err
+			}
+		} else if a.Size, err = io.Copy(io.Discard, p.Body); err != nil {
+			return "", nil, err
 		}
-		if _, err := io.Copy(&b, io.LimitReader(p.Body, int64(limit-b.Len())+1)); err != nil {
-			return "", err
-		}
+		atts = append(atts, a)
 	}
-	return b.String(), nil
+	return b.String(), atts, nil
+}
+
+// describePart says what a part is: its file name, its type, and whether it is an attachment.
+func describePart(h gomail.PartHeader) (name, kind string, isFile bool) {
+	switch h := h.(type) {
+	case *gomail.AttachmentHeader:
+		name, _ = h.Filename()
+		kind, _, _ = h.ContentType()
+		return name, cmp.Or(kind, "application/octet-stream"), true
+	case *gomail.InlineHeader:
+		t, params, _ := h.ContentType()
+		if strings.HasPrefix(t, "text/") || strings.HasPrefix(t, "multipart/") {
+			return "", t, false
+		}
+		if _, dp, err := h.ContentDisposition(); err == nil && dp["filename"] != "" {
+			name = dp["filename"]
+		} else {
+			name = params["name"]
+		}
+		return name, t, name != ""
+	}
+	return "", "", false
 }

@@ -1,0 +1,96 @@
+:host {
+  display: block;
+}
+n-row.closed {
+  --n-row-sub-color: var(--n-text-faint);
+
+  color: var(--n-text-faint);
+}
+.tick {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: calc(-1 * var(--n-space-3));
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.box {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: var(--n-line) solid var(--n-rule-strong);
+}
+.tick.done .box {
+  border-color: var(--n-text);
+}
+.tick.done .box::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: var(--n-text);
+}
+:host(.cards) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--n-space-3);
+  padding-top: var(--n-space-4);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  border: var(--n-line) solid var(--n-rule);
+  border-radius: var(--n-radius);
+  background: none;
+  color: var(--n-text);
+  text-align: start;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* Hovered (a desktop), the card takes the quieter hover fill inside its outline; pressed, the whole
+   card lights (fill), as a row does, and lets go over the short duration. */
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    background-color: var(--n-hover);
+  }
+}
+.card:active {
+  background-color: var(--n-fill);
+  transition: none;
+}
+.card:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+.pic {
+  display: block;
+  aspect-ratio: 4 / 3;
+  background: var(--n-fill);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+.pic app-attachment-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.card .title {
+  padding: var(--n-space-2) var(--n-space-3) 0;
+  font: var(--n-type-name);
+}
+.card .title:first-child {
+  padding-top: var(--n-space-3);
+}
+.card .facts {
+  padding: var(--n-space-1) var(--n-space-3) var(--n-space-3);
+  font: var(--n-type-value);
+  color: var(--n-text-muted);
+}
+.card .title:last-child {
+  padding-bottom: var(--n-space-3);
+}

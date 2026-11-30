@@ -139,6 +139,20 @@ jobs:
           name: gsx
           hint: tui generate ./internal/tui/...
 
+      # The app's protocol types are generated from internal/view and internal/serve (tygo.yaml) and
+      # committed into mobile/, so a message or a view changed without regenerating fails here rather
+      # than on a phone. Pinned like the GSX generator, for the same reason.
+      - name: Regenerate the protocol types
+        run: |
+          go install github.com/gzuidhof/tygo@v0.2.21
+          "$(go env GOPATH)/bin/tygo" generate
+
+      - uses: ./.github/actions/drift
+        with:
+          paths: mobile/src/app/core/protocol/generated
+          name: protocol
+          hint: tygo generate
+
       # The published catalog is generated from catalog/ and committed, because docs/public is what
       # the docs workflow deploys. A body edited without its digest recomputed is an entry the daemon
       # drops in silence, so the generator is the only writer and this is where that is enforced.
@@ -175,7 +189,7 @@ jobs:
       - name: Tidy the modules
         run: |
           go mod tidy
-          for mod in agentkit agentkit/gate agentkit/openai agentkit/runtime agentkit/tools agentkit/gemini; do
+          for mod in agentkit agentkit/gate agentkit/openai agentkit/runtime agentkit/gemini; do
             (cd "$mod" && go mod tidy)
           done
 
@@ -191,6 +205,16 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # gopls's hint-level diagnostics (modernize, deprecations, simplifications) fail the build, so
+      # they cannot pile up again. Pinned like the GSX tool above. gopls exits 0 whatever it finds,
+      # hence the output check. Generated *_gsx.go are skipped. There are no exclusions.
+      - name: gopls diagnostics
+        run: |
+          go install golang.org/x/tools/gopls@v0.23.0
+          out=$(find . -name '*.go' -not -name '*_gsx.go' -not -path './mobile/*' -not -path './docs/*' -not -path './media/*' \
+            | xargs "$(go env GOPATH)/bin/gopls" check -severity=hint 2>&1)
+          if [ -n "$out" ]; then echo "$out"; exit 1; fi
+
       - name: Test
         run: go test -race ./...
 
@@ -199,7 +223,7 @@ jobs:
       # in gomlx, which exists precisely so that dependency never enters nocturn's graph.
       - name: Test the agentkit modules
         run: |
-          for mod in agentkit/gate agentkit/openai agentkit/tools agentkit/runtime agentkit/gemini; do
+          for mod in agentkit/gate agentkit/openai agentkit/runtime agentkit/gemini; do
             echo "== $mod"
             (cd "$mod" && go build ./... && go vet ./... && go test -race ./...)
           done
@@ -240,11 +264,51 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: go build -o /dev/null ./cmd/nocturn
 
+  # The Bitwarden client against a real server. internal/secret/bitwarden/vaultwarden_test.go
+  # registers its own accounts, organisation and items, so the container needs nothing but signups
+  # (on by default). The image's own health check waits a minute before its first probe; the one here
+  # is what lets the job start in seconds. The package builds without the embedded guest, so this job
+  # does not wait for it.
+  vaultwarden:
+    name: Vaultwarden E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      vaultwarden:
+        image: vaultwarden/server:1.37.3
+        ports:
+          - 127.0.0.1:8080:80
+        env:
+          LOGIN_RATELIMIT_MAX_BURST: '100'
+          # Since 1.37 the server refuses to start without a volume unless told the data may go: a
+          # test server's data should.
+          I_REALLY_WANT_VOLATILE_STORAGE: 'true'
+        options: >-
+          --health-cmd /healthcheck.sh
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test against Vaultwarden 1.37.3
+        env:
+          NOCTURN_VAULTWARDEN_URL: http://127.0.0.1:8080
+        run: go test -race -count=1 -run 'Vaultwarden' -v ./internal/secret/bitwarden/
+
   # Granted here and nowhere else in this file: heal is the only job that can write, and it runs no
   # project code. `needs` covers EVERY job, not just the two that detect drift — an artefact must not
   # be committed while a target it has to build for is red.
   heal:
-    needs: [guest, go, crosscompile]
+    needs: [guest, go, crosscompile, vaultwarden]
     if: github.event_name == 'push'
     permissions:
       contents: write

@@ -23,6 +23,7 @@ import (
 
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/internal/frontmatter"
+	"github.com/efuturetoday/nocturn/internal/kinds"
 	"github.com/efuturetoday/nocturn/internal/secret"
 )
 
@@ -30,6 +31,13 @@ import (
 // path, so a grant can be widened to a directory ("people/*"). Reads carry no Kind at all — they are
 // not gated. The matcher lives here with the tool that owns it, like FileKind's in internal/tools.
 const Kind = "memory"
+
+// Spec registers Kind. A memory write is not an effect in the world; its risk is that untrusted text
+// becomes durable context nobody looks at again. In a chat somebody is watching, the call shows in the
+// transcript as it happens, so asking would buy "before" instead of "after" and nothing else: it runs
+// free. Where nobody is watching (a fired agent writing into the store folded into every future
+// prompt) it asks out of band. Voice may not write memory.
+var Spec = kinds.Spec{Kind: Kind, Attended: kinds.Allow, Unattended: kinds.Ask, Voice: false, Target: "path"}
 
 // IndexBudget is how many bytes of catalog reach the system prompt. Exported because it is a ceiling
 // a PERSON has to be able to see: it is enforced, not requested, so a workspace that has quietly
@@ -247,7 +255,7 @@ func (s *Store) confine(userPath string) (string, error) {
 	rel, err := filepath.Rel(rootAbs, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		// Logged like the file tools log theirs — and it matters more here: past this folder lie
-		// grants.json, vault.enc and PERSONA.md, so an attempt is worth seeing in the trace.
+		// permissions.json, vault.enc and PERSONA.md, so an attempt is worth seeing in the trace.
 		s.log.Warn("memory path escapes the memory folder", "path", userPath)
 		return "", fmt.Errorf("path %q escapes the memory folder", userPath)
 	}

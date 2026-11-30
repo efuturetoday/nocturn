@@ -2,13 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Mobile</title>
+    <!-- No frame of this page may navigate anywhere: the html blocks a chat shows run in sandboxed
+         srcdoc frames (shared/sandbox/frame.ts), and this is what stops one from sending itself
+         to another address with what it knows in the URL. ADR-33. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
+    <title>nocturn</title>
     <base href="/" />
     <meta
       name="viewport"
       content="viewport-fit=cover, width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
+    <meta name="color-scheme" content="dark light" />
     <link rel="icon" type="image/x-icon" href="favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <!-- The two 400 weights carry most text; the other weights load on first use (src/theme/0-fonts.css). -->
+    <link rel="preload" href="fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <app-root></app-root>

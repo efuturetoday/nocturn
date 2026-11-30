@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/efuturetoday/nocturn/internal/chat"
+	"github.com/efuturetoday/nocturn/internal/view"
 )
 
 // The sidebar lists CONVERSATIONS and nothing else.
@@ -89,8 +89,8 @@ func (a *app) rows() []row {
 // mergeRows is the list itself, kept pure so the ordering and the filter can be checked without a
 // workspace — which is the only way they can be checked at all, since opening one needs a vault, a
 // network and a disk.
-func mergeRows(chats, runs []chat.Meta, f listFilter, now time.Time) []row {
-	var metas []chat.Meta
+func mergeRows(chats, runs []view.Chat, f listFilter, now time.Time) []row {
+	var metas []view.Chat
 	if f != filterRuns {
 		metas = append(metas, chats...)
 	}
@@ -100,7 +100,7 @@ func mergeRows(chats, runs []chat.Meta, f listFilter, now time.Time) []row {
 	if len(metas) == 0 {
 		return []row{{Kind: rowEmpty, Label: emptyLabel(f)}}
 	}
-	slices.SortFunc(metas, func(x, y chat.Meta) int { return y.Updated.Compare(x.Updated) })
+	slices.SortFunc(metas, func(x, y view.Chat) int { return y.Updated.Compare(x.Updated) })
 
 	out := make([]row, 0, len(metas))
 	for _, m := range metas {
@@ -109,9 +109,9 @@ func mergeRows(chats, runs []chat.Meta, f listFilter, now time.Time) []row {
 			ID:     m.ID,
 			Label:  rowLabel(m),
 			When:   ago(m.Updated, now),
-			Unread: m.Updated.After(m.Read),
+			Unread: m.Unread(),
 		}
-		if m.Source == chat.SourceAgent {
+		if m.Source == view.SourceAgent {
 			r.Kind, r.Source = rowRun, m.Agent
 		}
 		out = append(out, r)
@@ -121,7 +121,7 @@ func mergeRows(chats, runs []chat.Meta, f listFilter, now time.Time) []row {
 
 // rowLabel is what the conversation is about. A chat is named after its first message; an agent run
 // has no such line, so it falls back to the agent that produced it.
-func rowLabel(m chat.Meta) string {
+func rowLabel(m view.Chat) string {
 	switch {
 	case m.Name != "":
 		return m.Name
@@ -156,10 +156,10 @@ func (a *app) refreshLists() {
 	if !a.ready() {
 		return
 	}
-	if metas, err := a.ws.Chats().List(); err == nil {
-		a.chats.Set(metas)
+	if chats, err := view.Chats(a.ws.Chats().Manager("user")); err == nil {
+		a.chats.Set(chats)
 	}
-	if runs, err := a.ws.AgentRuns(); err == nil {
+	if runs, err := view.Chats(a.ws.Chats().Manager("agent")); err == nil {
 		a.runs.Set(runs)
 	}
 	a.clampCursor()
@@ -197,7 +197,7 @@ func (a *app) selectRow(r row) {
 // chat while the transcript shows the run, and the two would disagree about where you are.
 func (a *app) cursorOnto(id string) {
 	want := filterChats
-	if m, ok := a.metaFor(id); ok && m.Source == chat.SourceAgent {
+	if m, ok := a.metaFor(id); ok && m.Source == view.SourceAgent {
 		want = filterRuns
 	}
 	a.filter.Set(want)

@@ -12,7 +12,7 @@ import (
 	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/agentkit/gate"
 	"github.com/efuturetoday/nocturn/internal/hitl"
-	"github.com/efuturetoday/nocturn/internal/tools"
+	"github.com/efuturetoday/nocturn/internal/turnctx"
 )
 
 // discard returns a logger that drops everything, keeping test output quiet.
@@ -473,6 +473,13 @@ func TestAttach_RepresentsOpenApprovals_WithFrame(t *testing.T) {
 	if !slices.Equal(repr.Options, orig.Options) {
 		t.Errorf("re-presented options = %+v, want %+v", repr.Options, orig.Options)
 	}
+	// Asked now it interrupts; shown again it waits until the person looks.
+	if orig.Again {
+		t.Error("the first presentation says Again")
+	}
+	if !repr.Again {
+		t.Error("the re-presentation does not say Again")
+	}
 
 	b.Resolve(orig.ID, "once")
 	<-res
@@ -606,9 +613,9 @@ func TestAsk_FrameFromCtx_PropagatedToSink(t *testing.T) {
 }
 
 // TestAsk_ChatIDFromCtx_PropagatedToSink: Ask reads the raising chat id from ctx (stamped by the chat
-// manager via tools.WithChatID) and forwards it to the sink for provenance.
+// manager via turnctx.WithChatID) and forwards it to the sink for provenance.
 func TestAsk_ChatIDFromCtx_PropagatedToSink(t *testing.T) {
-	ctx := tools.WithChatID(context.Background(), "chat42")
+	ctx := turnctx.WithChatID(context.Background(), "chat42")
 	b := hitl.NewBroker(nil, discard())
 	sink := newFakeSink()
 	b.Attach(ctx, sink)
@@ -823,5 +830,15 @@ func TestOptionsUnderARecallSessionCeiling(t *testing.T) {
 	}
 	if widen.Recall != gate.RecallSession {
 		t.Errorf("the widening carries recall %v, want session", widen.Recall)
+	}
+}
+
+func TestBroker_Waiting_NilAndEmpty(t *testing.T) {
+	var none *hitl.Broker
+	if got := none.Waiting(); got != nil {
+		t.Errorf("a nil broker waits for %v, want nothing", got)
+	}
+	if got := hitl.NewBroker(nil, discard()).Waiting(); len(got) != 0 {
+		t.Errorf("a new broker waits for %v, want nothing", got)
 	}
 }

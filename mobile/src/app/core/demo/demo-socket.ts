@@ -26,12 +26,14 @@ export interface SocketLike {
   onmessage: ((ev: MessageEvent) => unknown) | null;
   onerror: ((ev: Event) => unknown) | null;
   onclose: ((ev: CloseEvent) => unknown) | null;
-  send(data: string): void;
+  binaryType: 'arraybuffer' | 'blob';
+  send(data: string | ArrayBuffer): void;
   close(): void;
 }
 
 export class DemoSocket implements SocketLike {
   readyState = CONNECTING;
+  binaryType: 'arraybuffer' | 'blob' = 'arraybuffer';
   onopen: ((ev: Event) => unknown) | null = null;
   onmessage: ((ev: MessageEvent) => unknown) | null = null;
   onerror: ((ev: Event) => unknown) | null = null;
@@ -53,8 +55,9 @@ export class DemoSocket implements SocketLike {
     });
   }
 
-  send(data: string): void {
-    if (this.readyState !== OPEN) return;
+  send(data: string | ArrayBuffer): void {
+    // The demo has no microphone to hear: a binary frame is audio, and audio goes nowhere here.
+    if (this.readyState !== OPEN || typeof data !== 'string') return;
     let cmd: ClientCommand;
     try {
       cmd = JSON.parse(data) as ClientCommand;

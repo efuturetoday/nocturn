@@ -10,13 +10,12 @@ const config: CapacitorConfig = {
     // one of native/body/ionic on a delay of the keyboard's animation duration PLUS 200ms, as an
     // unanimated write (Keyboard.m, setKeyboardHeight:delay:), so the composer always lands after the
     // keys have stopped. native additionally resizes the WebView, which changes what a vh is and
-    // shrinks the hero's mascot; body and ionic shrink ion-app, which moves the hero's centred
-    // lockup. So: nothing resizes, and KeyboardService lifts the composer from keyboardWillShow.
+    // moves the start page's centred content; body and ionic shrink ion-app, which moves it too.
+    // So: nothing resizes, and KeyboardService lifts the composer from keyboardWillShow.
     //
-    // Dark keyboard, always. Otherwise iOS takes the keyboard's look from the DEVICE appearance and
-    // a phone in light mode drops a white keyboard under a dark-only app — theme/variables.css has
-    // no light variant to fall back to.
-    Keyboard: { resize: KeyboardResize.None, style: KeyboardStyle.Dark },
+    // The keyboard follows the appearance the app is drawn in: the device's until ThemeService sets
+    // Light or Dark explicitly once the owner chose one.
+    Keyboard: { resize: KeyboardResize.None, style: KeyboardStyle.Default },
   },
   // `server.url` points the webview at a dev server instead of the bundled assets. Convenient on the
   // LAN, fatal in a shipped build — and invisible once committed, because `cap sync` bakes it into

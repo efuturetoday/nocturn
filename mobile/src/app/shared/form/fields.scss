@@ -1,0 +1,29 @@
+:host {
+  display: block;
+}
+input,
+select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-value);
+}
+select {
+  appearance: none;
+}
+input::placeholder {
+  color: var(--n-text-faint);
+}
+input:focus-visible,
+select:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 1px;
+}
+input[aria-invalid='true'] {
+  border-color: var(--n-danger);
+}

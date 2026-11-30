@@ -1,0 +1,254 @@
+/* The matrix: a place column, then Chat, Voice and the compared holders, then one column per group
+   of holders; the unfolded group's columns share one track that scrolls sideways by itself
+   (`--n-perm-template`, written by the page). */
+.matrix {
+  --n-perm-place: minmax(160px, 1.6fr);
+  --n-perm-col: minmax(96px, 1fr);
+  --n-perm-col-min: 112px;
+  --n-perm-shift: 0px;
+
+  padding-top: var(--n-space-6);
+}
+.mhead,
+.mrow {
+  display: grid;
+  grid-template-columns: var(--n-perm-template);
+  align-items: center;
+  column-gap: var(--n-space-2);
+}
+.mhead {
+  position: sticky;
+  top: 0;
+  z-index: var(--n-layer-header);
+  align-items: end;
+  min-height: 48px;
+  border-bottom: var(--n-line) solid var(--n-rule-strong);
+  background: var(--n-bg);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text);
+}
+.mplace {
+  align-self: center;
+  color: var(--n-text-faint);
+}
+/* A column's head: the holder's or the group's name, its kind under it, at the column's end. */
+.mholder,
+.mgroup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: 48px;
+  padding: var(--n-space-1) 0;
+  border: 0;
+  background: none;
+  color: var(--n-text);
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: end;
+  text-transform: inherit;
+}
+button.mholder,
+.mgroup {
+  cursor: pointer;
+  transition: color var(--n-dur-fast) linear;
+}
+.hname {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hname.ident {
+  display: block;
+  font: var(--n-type-id);
+  letter-spacing: var(--n-track-0);
+  text-transform: none;
+}
+.mholder small,
+.mgroup small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  font: var(--n-type-tab-sub);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--n-text-faint);
+}
+/* A group's head names a kind, not one holder: a quiet word that answers in ink (it unfolds). Its
+   name may take two lines ("Widgets & watches") rather than lose its end. */
+.mgroup {
+  color: var(--n-text-muted);
+}
+.mgroup .hname {
+  white-space: normal;
+}
+.mgroup.open {
+  min-height: 0;
+  padding-bottom: 2px;
+  color: var(--n-text);
+}
+.pin {
+  flex: none;
+  color: var(--n-text-muted);
+}
+.pin.hollow {
+  color: var(--n-text-faint);
+}
+button.mholder:disabled {
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  button.mholder:hover:not(:disabled),
+  .mgroup:hover {
+    color: var(--n-text);
+  }
+  button.mholder:hover:not(:disabled) .pin {
+    color: var(--n-text);
+  }
+}
+button.mholder:active:not(:disabled),
+.mgroup:active {
+  color: var(--n-text);
+}
+
+/* The unfolded group: its name over its holders' heads, which scroll sideways; every line's cells
+   of the group follow that scroll (`--n-perm-shift`), clipped to the same track. */
+.mseg-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-inline: var(--n-line) solid var(--n-rule);
+}
+.mseg-scroll {
+  display: flex;
+  column-gap: var(--n-space-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.mseg-scroll > .mholder {
+  flex: 1 0 var(--n-perm-col-min);
+}
+.mseg {
+  align-self: stretch;
+  min-width: 0;
+  overflow: clip;
+  border-inline: var(--n-line) solid var(--n-rule);
+}
+.mseg-in {
+  display: flex;
+  column-gap: var(--n-space-2);
+  height: 100%;
+  transform: translateX(calc(-1 * var(--n-perm-shift)));
+}
+.mseg-in > .mcell {
+  flex: 1 0 var(--n-perm-col-min);
+}
+
+.mrow {
+  min-height: var(--n-size-row-tree);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+/* A matrix line holds one target per column: the place's name opens the node, each cell its sheet
+   (a holder's) or who of a group allows and asks. Each lights (fill) while held, and takes the hover
+   fill under a resting pointer, over the whole height of the line. The name reaches over the
+   matrix's gutter as a row does (row.scss) and takes it back as padding, so the line's first target
+   starts at the edge while the name stays on the gutter; a cell reaches half the column gap past its
+   word, so its fill does not end on the letters. */
+.mname,
+.mcell {
+  align-self: stretch;
+  transition: background-color var(--n-dur-fast) linear;
+}
+@media (hover: hover) and (pointer: fine) {
+  .mname:hover,
+  button.mcell:hover {
+    background-color: var(--n-hover);
+  }
+}
+.mname:active,
+button.mcell:active {
+  background-color: var(--n-fill);
+  transition: none;
+}
+.mname {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  margin-inline-start: calc(-1 * var(--n-gutter));
+  padding: 0 0 0 var(--n-gutter);
+  border: 0;
+  background: none;
+  color: var(--n-text);
+  font: var(--n-type-id);
+  text-align: start;
+  cursor: pointer;
+}
+.mname.child {
+  padding-inline-start: calc(var(--n-gutter) + var(--n-space-4));
+}
+.mtext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.warn {
+  display: block;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.guide {
+  font: var(--n-type-log);
+  color: var(--n-rule-strong);
+}
+/* A matrix column is too narrow for the state column's fixed width; the cell sits at its end. */
+.mcell n-led-cell {
+  --n-cell-width: 0;
+}
+.mcell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: 44px;
+  margin-inline-end: calc(-1 * var(--n-space-2) / 2);
+  padding: 0 calc(var(--n-space-2) / 2) 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+/* Where a holder cannot reach the place: a dash, nothing to set. */
+.mcell.beyond {
+  font: var(--n-type-cap);
+  color: var(--n-text-faint);
+  cursor: default;
+}
+.mname:focus-visible,
+.mcell:focus-visible,
+.mholder:focus-visible,
+.mgroup:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mname,
+  .mcell,
+  button.mholder,
+  .mgroup {
+    transition: none;
+  }
+}

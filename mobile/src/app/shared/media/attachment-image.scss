@@ -1,0 +1,36 @@
+/* The picture fills the box its parent gives it, cropped to it; the parent sets the size. */
+:host {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--n-radius);
+  background: var(--n-rule);
+}
+img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--n-text-faint);
+}
+
+:host(.contain) {
+  border-radius: 0;
+  background: transparent;
+}
+:host(.contain) img {
+  object-fit: contain;
+}

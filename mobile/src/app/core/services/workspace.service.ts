@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { Preferences } from '@capacitor/preferences';
 import { ConnectionService } from './connection.service';
-import type { WorkspaceInfo } from '../protocol/nocturn-protocol';
+import type { Workspace } from '../protocol/nocturn-protocol';
 
 const KEY_ACTIVE = 'nocturn.activeWorkspace';
 
@@ -21,7 +21,7 @@ const KEY_ACTIVE = 'nocturn.activeWorkspace';
 export class WorkspaceService {
   private readonly conn = inject(ConnectionService);
 
-  private readonly _workspaces = signal<WorkspaceInfo[]>([]);
+  private readonly _workspaces = signal<Workspace[]>([]);
   readonly workspaces = this._workspaces.asReadonly();
 
   private readonly _active = signal<string | null>(null);

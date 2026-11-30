@@ -1,0 +1,8 @@
+:host {
+  display: block;
+}
+app-message-media.images {
+  --n-media-max: 100%;
+
+  margin: var(--n-space-4) 0 0;
+}

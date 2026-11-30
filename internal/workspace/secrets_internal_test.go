@@ -53,9 +53,16 @@ func TestBuildWorkspaceSecrets_Isolation(t *testing.T) {
 		t.Fatal("workspace b's key decrypted workspace a's vault — keys not domain-separated")
 	}
 
-	// A locked master (nil) runs the workspace without credentials.
+	// A locked master (nil) runs the workspace without credentials, but still with a scanner: its
+	// pattern tier needs no vault.
 	locked, err := buildWorkspaceSecrets(nil, t.TempDir(), "c", log)
-	if err != nil || locked != (workspaceSecrets{}) {
-		t.Fatalf("nil master must yield a zero workspaceSecrets; got %+v err=%v", locked, err)
+	if err != nil {
+		t.Fatalf("nil master: %v", err)
+	}
+	if locked.master != nil || locked.vault != nil || locked.resolution != nil || locked.injector != nil {
+		t.Fatalf("nil master must yield no vault and no credentials; got %+v", locked)
+	}
+	if locked.scanner == nil {
+		t.Fatal("nil master must still yield a scanner")
 	}
 }

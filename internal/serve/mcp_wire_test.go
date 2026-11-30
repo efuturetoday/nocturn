@@ -23,18 +23,31 @@ func mcpStates(msg map[string]any) map[string]string {
 }
 
 // Which servers a workspace declares, and which of them failed, is the same kind of fact as which
-// workspaces exist — so listing is open. Declaring or dropping one takes manage.
+// workspaces exist — so listing is open to whoever may chat. Declaring or dropping one takes manage.
 func TestMCP_ListIsOpen_ChangesNeedManage(t *testing.T) {
-	conn, ctx, _ := gateDaemonSpaces(t, auth.ClassAppliance)
+	c := owner(t)
+	c.can = needsChat
 
-	send(t, conn, ctx, map[string]any{"cmd": "mcp.list", "ws": workspace.DefaultWorkspace})
-	if got := awaitType(t, conn, ctx, "mcp.list"); got["items"] == nil {
-		t.Fatalf("an appliance could not list servers: %v", got)
+	c.run(t, map[string]any{"cmd": "mcp.list", "ws": workspace.DefaultWorkspace})
+	if got := next[MCPList](t, c); got.Items == nil {
+		t.Fatalf("a device that may chat could not list servers: %+v", got)
 	}
-
 	for _, cmd := range []map[string]any{
 		{"cmd": "mcp.add", "ws": workspace.DefaultWorkspace, "name": "acme", "url": "https://acme.example/mcp"},
 		{"cmd": "mcp.remove", "ws": workspace.DefaultWorkspace, "name": "acme"},
+	} {
+		c.run(t, cmd)
+		recvError(t, c, "may not")
+	}
+}
+
+// An appliance does not even list them.
+func TestMCP_RefusedToAnAppliance(t *testing.T) {
+	conn, ctx, _ := gateDaemonSpaces(t, auth.ClassAppliance)
+
+	for _, cmd := range []map[string]any{
+		{"cmd": "mcp.list", "ws": workspace.DefaultWorkspace},
+		{"cmd": "mcp.add", "ws": workspace.DefaultWorkspace, "name": "acme", "url": "https://acme.example/mcp"},
 	} {
 		send(t, conn, ctx, cmd)
 		if e := awaitType(t, conn, ctx, "error"); e["text"] == "" {
@@ -61,7 +74,7 @@ func TestMCP_AddReportsConnectingThenTheOutcome(t *testing.T) {
 	}
 
 	// The declaration is on disk immediately — the disk is what the next start will read either way.
-	if _, err := os.Stat(filepath.Join(ws.MCPDir(), "acme", "mcp.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(ws.Extensions().Dir(), "acme", "mcp.json")); err != nil {
 		t.Fatalf("the declaration was not written: %v", err)
 	}
 
@@ -90,10 +103,10 @@ func TestMCP_RemoveDropsTheFolder(t *testing.T) {
 	})
 	awaitType(t, conn, ctx, "mcp.list")
 
-	if _, err := os.Stat(filepath.Join(ws.MCPDir(), "acme")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(ws.Extensions().Dir(), "acme")); !os.IsNotExist(err) {
 		t.Error("the folder survived the removal")
 	}
-	// That the host's remembered grant went with it is Workspace.ForgetNetAccess's own test — the
+	// That the host's remembered answer went with it is the workspace's own test — the
 	// wire cannot see a grant, and inventing a way for it to would be API built for a test.
 }
 

@@ -1,0 +1,179 @@
+/* The transcript's two sides. The answer takes the whole column, gutter to gutter: text, log
+   lines, code and tables alike. The owner's message is the only block and the only thing inset:
+   a square box (quiet fill, hairline), pushed in from the left edge by --n-chat-own-indent, its
+   right edge on the gutter. */
+:host {
+  --n-chat-own-indent: var(--n-space-8);
+  --n-chat-meta-gap: 10px;
+  --n-chat-seg-gap: var(--n-space-4);
+
+  display: block;
+  min-width: 0;
+  overflow-wrap: break-word;
+  color: var(--n-text);
+}
+:host(.own) {
+  margin-left: var(--n-chat-own-indent);
+  padding: var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule);
+  border-radius: var(--n-radius);
+  background: var(--n-fill);
+}
+:host(.answer) {
+  width: 100%;
+}
+
+.meta {
+  display: flex;
+  gap: var(--n-chat-meta-gap);
+  margin-bottom: 6px;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+/* In the owner's box the meta stands on fill, where faint falls short of AA: it is keyed in muted. */
+:host(.own) .meta {
+  color: var(--n-text-muted);
+}
+/* A context the message carried for the model: a quiet chip above the words, never the words. */
+.about-row {
+  display: flex;
+  margin-bottom: var(--n-space-2);
+}
+/* It stands on the owner's box (fill), so its outline is a control's (rule-strong) and, pressed, it
+   answers in ink, as a quiet key on a fill does: the words go to text, the outline to text-muted. */
+.about {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: var(--n-space-1) var(--n-space-2);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .about:hover {
+    border-color: var(--n-text-muted);
+    color: var(--n-text);
+  }
+}
+.about:active {
+  border-color: var(--n-text-muted);
+  color: var(--n-text);
+}
+/* The chip is drawn 28px tall; its target reaches 44px. */
+.about::before {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+.about .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.about:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+/* The context itself, in the sheet: as the model read it. */
+.context {
+  margin: 0;
+  padding-bottom: var(--n-space-3);
+  font: var(--n-type-log);
+  color: var(--n-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.plain {
+  margin: 0;
+  font: var(--n-type-body);
+  font-weight: 500;
+  white-space: pre-wrap;
+}
+
+/* The answer's pieces follow one another with the thread's gap; log lines that follow one another
+   share their hairline (n-log-line drops the second top rule itself). */
+.seg + .seg {
+  margin-top: var(--n-chat-seg-gap);
+}
+.meta.seg + .seg,
+n-log-line.seg + n-log-line.seg {
+  margin-top: 0;
+}
+app-markdown {
+  display: block;
+}
+
+n-log-line:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+
+/* What it is thinking, while it has said nothing yet: one dim line. */
+.thinking {
+  margin: 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.working {
+  margin: 0;
+  height: 22px;
+}
+.caret {
+  display: inline-block;
+  width: 8px;
+  height: 18px;
+  margin-top: 2px;
+  background: var(--n-text-faint);
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    animation: none;
+  }
+}
+
+/* A turn that ended early: a grey line in the log's shape, saying so. Not a control. */
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--n-space-2) 0;
+  border-block: var(--n-line) solid var(--n-rule);
+  font: var(--n-type-log);
+  color: var(--n-text-faint);
+}
+/* The log line's key column: an off LED and the word in ink. */
+.mark .key {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 44px;
+  overflow: hidden;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--n-text-muted);
+}
+.mark .text {
+  flex: 1;
+  min-width: 0;
+}

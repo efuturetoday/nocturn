@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/efuturetoday/nocturn/internal/envvar"
 )
 
 // APNSConfig configures the Apple Push adapter. Key is the token-signing key (a PKCS#8 EC private
@@ -65,19 +67,24 @@ const (
 )
 
 // APNSFromEnv builds the adapter from NOCTURN_APNS_KEY / _KEY_ID / _TEAM_ID / _BUNDLE_ID (and the
-// optional NOCTURN_APNS_PRODUCTION). It returns (nil, nil) when NOCTURN_APNS_KEY is unset — push is
-// simply off — so the caller falls back to a no-op.
-func APNSFromEnv() (*APNS, error) {
+// optional NOCTURN_APNS_PRODUCTION), reporting permanently invalid tokens to onBadToken. It returns
+// (nil, nil) when NOCTURN_APNS_KEY is unset — push is simply off — so the caller falls back to a no-op.
+func APNSFromEnv(onBadToken func(token string)) (*APNS, error) {
 	key := os.Getenv("NOCTURN_APNS_KEY")
 	if key == "" {
 		return nil, nil
+	}
+	production, err := envvar.Bool("NOCTURN_APNS_PRODUCTION", os.Getenv("NOCTURN_APNS_PRODUCTION"))
+	if err != nil {
+		return nil, fmt.Errorf("apns: %w", err)
 	}
 	return NewAPNS(APNSConfig{
 		Key:        key,
 		KeyID:      os.Getenv("NOCTURN_APNS_KEY_ID"),
 		TeamID:     os.Getenv("NOCTURN_APNS_TEAM_ID"),
 		BundleID:   os.Getenv("NOCTURN_APNS_BUNDLE_ID"),
-		Production: os.Getenv("NOCTURN_APNS_PRODUCTION") == "true",
+		Production: production,
+		OnBadToken: onBadToken,
 	})
 }
 

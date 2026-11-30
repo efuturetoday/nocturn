@@ -1,0 +1,9 @@
+:host {
+  display: block;
+}
+/* A kind of block this build has no component for: said quietly, in development only. */
+.unknown {
+  margin: var(--n-space-3) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}

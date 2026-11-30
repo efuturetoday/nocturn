@@ -1,6 +1,7 @@
 package tools_test
 
 import (
+	"slices"
 	"sort"
 	"testing"
 
@@ -29,12 +30,7 @@ func setNames(ts agentkit.ToolSet) []string {
 }
 
 func has(names []string, want string) bool {
-	for _, n := range names {
-		if n == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(names, want)
 }
 
 // TestBase_TogglesByConfig proves each Config field toggles exactly its tools: the always-present net
@@ -51,23 +47,18 @@ func TestBase_TogglesByConfig(t *testing.T) {
 	}{
 		{
 			name: "minimal (nil everything)",
-			cfg:  tools.Config{},
+			cfg:  tools.Config{Scanner: testScanner()},
 			want: always,
 		},
 		{
 			name: "with root adds file tools",
-			cfg:  tools.Config{Root: t.TempDir()},
+			cfg:  tools.Config{Scanner: testScanner(), Root: t.TempDir()},
 			want: append(append([]string{}, always...), fileTools...),
 		},
 		{
 			name: "with notifier adds notify",
-			cfg:  tools.Config{Notifier: &fakeNotifier{}},
+			cfg:  tools.Config{Scanner: testScanner(), Notifier: &fakeNotifier{}},
 			want: append(append([]string{}, always...), "notify"),
-		},
-		{
-			name: "with waker adds wake",
-			cfg:  tools.Config{Waker: tools.NewWaker()},
-			want: append(append([]string{}, always...), "wake"),
 		},
 	}
 	for _, tc := range cases {
@@ -93,7 +84,7 @@ func TestBase_TogglesByConfig(t *testing.T) {
 // TestBase_AlwaysIncludesNetAndTime proves the network tools and time_now are present under any config,
 // even the empty one (they carry no per-workspace dependency).
 func TestBase_AlwaysIncludesNetAndTime(t *testing.T) {
-	ts, err := tools.Base(tools.Config{})
+	ts, err := tools.Base(tools.Config{Scanner: testScanner()})
 	if err != nil {
 		t.Fatalf("Base: %v", err)
 	}
@@ -108,7 +99,7 @@ func TestBase_AlwaysIncludesNetAndTime(t *testing.T) {
 // TestCompose_NoCodeRun_ReturnsCageUnchanged proves that without code_run Compose returns the cage
 // verbatim — no interpreter is woven in.
 func TestCompose_NoCodeRun_ReturnsCageUnchanged(t *testing.T) {
-	base, err := tools.Base(tools.Config{})
+	base, err := tools.Base(tools.Config{Scanner: testScanner()})
 	if err != nil {
 		t.Fatalf("Base: %v", err)
 	}
@@ -132,7 +123,7 @@ func TestCompose_NoCodeRun_ReturnsCageUnchanged(t *testing.T) {
 // nothing else — the dispatch set the interpreter can reach IS the cage, so a script can never widen
 // authority beyond it.
 func TestCompose_CodeRun_AddsBoundedInterpreter(t *testing.T) {
-	base, err := tools.Base(tools.Config{})
+	base, err := tools.Base(tools.Config{Scanner: testScanner()})
 	if err != nil {
 		t.Fatalf("Base: %v", err)
 	}

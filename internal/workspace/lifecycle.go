@@ -2,7 +2,9 @@ package workspace
 
 import (
 	"context"
+	"time"
 
+	"github.com/efuturetoday/nocturn/agentkit"
 	"github.com/efuturetoday/nocturn/internal/agent"
 	"github.com/efuturetoday/nocturn/internal/knowledge"
 )
@@ -16,8 +18,10 @@ import (
 // could be removed while the process ran on.
 
 // Close stops everything this workspace runs in the background: the work StartAgents owns (the cron
-// scheduler and the document reconcile), the reminder and wake timers, both chat managers (their
-// reapers and every live session), and any spoken session.
+// scheduler, the document reconcile and the widgets' loop, waited for until its last refresh has left
+// its tool), the reminder and wake timers, both chat managers (their reapers and every live
+// session), and any spoken session. The widget engine is closed after its loop, so nothing it holds
+// is written over a store that a workspace opened again on the same folder owns now.
 //
 // It must stop ALL of them, and that is worth saying because it used to stop only the last two.
 // Closing a workspace was a shutdown-only concern then, so the daemon exiting hid what was left
@@ -27,18 +31,24 @@ import (
 // trash. Idempotent — every step below tolerates being called twice.
 func (w *Workspace) Close() {
 	w.stopBackground()
-	w.reminders.Cancel()
+	w.widgets.Close()
+	w.named.lock()
+	w.work.Stop()
 	w.waker.Cancel()
-	w.chats.CloseAll()
-	w.agentChats.CloseAll()
+	w.chats.user.CloseAll()
+	w.chats.agent.CloseAll()
 	w.closePlugins()
-	if w.mailbox != nil {
+	if a := w.snapshot(); a != nil && a.mailbox != nil {
 		// After the chat managers, like the plugins and for the same reason: nothing can still be in
 		// a turn that would open a fresh session on a workspace on its way out.
-		w.mailbox.Close()
+		a.mailbox.Close()
 	}
 	if w.voice != nil {
 		w.voice.CloseAll()
+	}
+	if w.attachments != nil {
+		// A second Close reports the handle already closed, which is no news.
+		_ = w.attachments.Close()
 	}
 }
 
@@ -64,21 +74,27 @@ func (w *Workspace) closePlugins() {
 // that has not reached its registration yet finds the door shut rather than starting work nobody can
 // stop. The latch is the whole point: the daemon starts the schedulers in goroutines, so "closed
 // before started" is an ordinary interleaving, not a corner case.
+//
+// It then waits for the widgets' loop: a refresh may be inside a plugin's wasm guest, and
+// closePlugins must not release the guest under it.
 func (w *Workspace) stopBackground() {
 	w.bgMu.Lock()
 	w.bgClosed = true
-	stop := w.stopBg
-	w.stopBg = nil
+	stop, widgetsDone := w.stopBg, w.widgetsDone
+	w.stopBg, w.widgetsDone = nil, nil
 	w.bgMu.Unlock()
 	if stop != nil {
 		stop()
+	}
+	if widgetsDone != nil {
+		<-widgetsDone
 	}
 }
 
 // StartAgents runs the cron scheduler until ctx is cancelled or the workspace is closed — call it in
 // a goroutine.
 //
-// The document reconcile rides along, because both are the same kind of thing: background work a
+// The document reconcile and the sweep of unheld images ride along, because they are the same kind of thing: background work a
 // workspace does while nobody is asking it anything. Starting it here means one call site keeps
 // both, rather than a second one somebody adds to the daemon and forgets in the terminal.
 //
@@ -88,10 +104,11 @@ func (w *Workspace) stopBackground() {
 func (w *Workspace) StartAgents(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	widgetsDone := make(chan struct{})
 	w.bgMu.Lock()
 	closed := w.bgClosed
 	if !closed {
-		w.stopBg = cancel
+		w.stopBg, w.widgetsDone = cancel, widgetsDone
 	}
 	w.bgMu.Unlock()
 	if closed {
@@ -103,6 +120,16 @@ func (w *Workspace) StartAgents(ctx context.Context) {
 		// scheduled agent, and vice versa.
 		go w.knowledge.Watch(ctx, knowledge.DefaultInterval)
 	}
+	// The secret sources: unlocked now, synced periodically, locked when this stops.
+	go w.named.run(ctx)
+	if w.attachments != nil {
+		go w.sweepLoop(ctx)
+	}
+	// Widgets and watches: their own loop, sleeping until the next is due; Close waits for it.
+	go func() {
+		defer close(widgetsDone)
+		w.widgets.Run(ctx)
+	}()
 	w.runScheduler(ctx)
 }
 
@@ -133,7 +160,11 @@ func (w *Workspace) runScheduler(ctx context.Context) {
 			// A scheduled firing is fire-and-forget; the run streams + persists like any chat. Surface
 			// only a start-time rejection (unknown agent / shutting down) — the run's own errors land in
 			// its transcript.
-			if _, err := w.FireAgent(ctx, a.Name, "Run your scheduled task now."); err != nil {
+			start := agentkit.Input{
+				Context:      "Run your scheduled task now.",
+				ContextLabel: agent.StartedBy("schedule " + time.Now().Format("15:04")),
+			}
+			if _, err := w.FireAgent(ctx, a.Name, start); err != nil {
 				w.log.With("component", "scheduler").Error("scheduled agent failed", "agent", a.Name, "err", err)
 			}
 		})

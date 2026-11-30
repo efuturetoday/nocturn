@@ -1,0 +1,10 @@
+:host {
+  display: block;
+}
+/* Under the drawing, the controls in a row that wraps: words and small selectors, not boxes. */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--n-space-2);
+  margin-top: var(--n-space-3);
+}

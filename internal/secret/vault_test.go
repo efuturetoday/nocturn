@@ -211,9 +211,9 @@ func TestVault_Persist_AtomicAndPerms(t *testing.T) {
 		t.Fatalf("Set: %v", err)
 	}
 
-	// No .tmp left behind (atomic rename).
-	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
-		t.Fatalf("a .tmp file survived: err=%v", err)
+	// No temp file left behind (atomic rename).
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*.tmp-*")); len(left) > 0 {
+		t.Fatalf("temp files survived: %v", left)
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -249,4 +249,31 @@ func TestVault_ConcurrentSet_NoRace(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// Reload sees what another handle on the same file wrote, and a store handed out before it is the
+// one that changes.
+func TestVault_ReloadSeesAnotherWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.enc")
+	daemon, err := secret.OpenVault(path, key32(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := daemon.Store()
+	cli, err := secret.OpenVault(path, key32(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.Set("api", []byte("value-from-cli")); err != nil {
+		t.Fatal(err)
+	}
+	if store.Exists("api") {
+		t.Fatal("seen before the reload")
+	}
+	if err := daemon.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := daemon.Get("api"); !ok || string(v) != "value-from-cli" || !store.Exists("api") {
+		t.Fatalf("after reload: %q %v", v, ok)
+	}
 }

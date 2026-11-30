@@ -45,7 +45,6 @@ updates:
       - /agentkit/gemini
       - /agentkit/openai
       - /agentkit/runtime
-      - /agentkit/tools
       - /agentkit/example
     schedule:
       interval: weekly

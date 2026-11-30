@@ -5,5 +5,9 @@
     "web",
     "routine"
   ],
-  "serial": 1
+  "category": "reading",
+  "publisher": "nocturn",
+  "pitch": "Tells you what actually changed on a page since last time.",
+  "example": "Watch the kindergarten's news page.",
+  "serial": 2
 }

@@ -13,14 +13,12 @@ func TestDiagnostics_ConcurrentFeeders(t *testing.T) {
 	const feeders, each = 8, 50
 	var wg sync.WaitGroup
 	for i := range feeders {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range each {
 				d.Warn("subject", "msg")
 				_ = i
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if got := d.Len(); got != feeders*each {

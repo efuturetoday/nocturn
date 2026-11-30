@@ -2,6 +2,8 @@ package agentkit_test
 
 import (
 	"encoding/json"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/efuturetoday/nocturn/agentkit"
@@ -14,7 +16,9 @@ func TestParseSchema_RoundTripSupportedSubset(t *testing.T) {
 		"minProperties": 2,
 		"properties": {
 			"name": {"type": "string", "enum": ["a", "b"]},
-			"tags": {"type": "array", "items": {"type": "string"}}
+			"tags": {"type": "array", "items": {"type": "string"}},
+			"to": {"type": "array", "items": {"type": "string", "format": "email"}},
+			"body": {"type": "string", "format": "markdown"}
 		},
 		"required": ["name"]
 	}`)
@@ -35,6 +39,12 @@ func TestParseSchema_RoundTripSupportedSubset(t *testing.T) {
 	tags := s.Properties["tags"]
 	if tags == nil || tags.Type != agentkit.TypeArray || tags.Items == nil || tags.Items.Type != agentkit.TypeString {
 		t.Fatalf("tags property = %+v", tags)
+	}
+	if to := s.Properties["to"]; to == nil || to.Items == nil || to.Items.Format != agentkit.FormatEmail {
+		t.Fatalf("to property = %+v, want items of format email", to)
+	}
+	if body := s.Properties["body"]; body == nil || body.Format != agentkit.FormatMarkdown {
+		t.Fatalf("body property = %+v, want format markdown", body)
 	}
 	// Unsupported keyword (minProperties) is simply not represented — allowlist by construction.
 }
@@ -72,5 +82,46 @@ func TestString_WithEnum(t *testing.T) {
 	s := agentkit.String("choose").WithEnum("x", "y", "z")
 	if s.Type != agentkit.TypeString || len(s.Enum) != 3 || s.Enum[0] != "x" {
 		t.Fatalf("enum schema = %+v", s)
+	}
+}
+
+// Render keeps the portable subset and writes every type name, nested ones included, through the
+// provider's casing.
+func TestSchemaRender(t *testing.T) {
+	s := agentkit.Object(
+		agentkit.Prop("q", agentkit.String("query").WithEnum("a", "b")),
+		agentkit.Prop("tags", agentkit.Array(agentkit.String("tag"), "tags")),
+		agentkit.Prop("to", agentkit.Array(agentkit.String("address").WithFormat(agentkit.FormatEmail), "to")),
+		agentkit.Prop("body", agentkit.String("text").WithFormat(agentkit.FormatMarkdown)),
+	).Require("q")
+	upper := func(t agentkit.SchemaType) string { return strings.ToUpper(string(t)) }
+
+	got := s.Render(upper)
+	if got["type"] != "OBJECT" || !reflect.DeepEqual(got["required"], []string{"q"}) {
+		t.Fatalf("top = %#v", got)
+	}
+	props := got["properties"].(map[string]any)
+	q := props["q"].(map[string]any)
+	if q["type"] != "STRING" || q["description"] != "query" || !reflect.DeepEqual(q["enum"], []string{"a", "b"}) {
+		t.Errorf("q = %#v", q)
+	}
+	items := props["tags"].(map[string]any)["items"].(map[string]any)
+	if items["type"] != "STRING" {
+		t.Errorf("nested item type = %#v, want STRING", items["type"])
+	}
+	if _, ok := items["format"]; ok {
+		t.Errorf("a string without a format rendered one: %#v", items)
+	}
+	to := props["to"].(map[string]any)["items"].(map[string]any)
+	if to["format"] != "email" {
+		t.Errorf("to's items = %#v, want format email", to)
+	}
+	if body := props["body"].(map[string]any); body["format"] != "markdown" {
+		t.Errorf("body = %#v, want format markdown", body)
+	}
+
+	var none *agentkit.Schema
+	if got := none.Render(func(t agentkit.SchemaType) string { return string(t) }); got["type"] != "object" {
+		t.Errorf("nil schema = %#v, want a bare object", got)
 	}
 }

@@ -1,0 +1,30 @@
+:host {
+  display: block;
+}
+.files {
+  display: grid;
+  gap: var(--n-space-2);
+  margin-top: var(--n-space-3);
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-3);
+  min-height: var(--n-size-row);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+.file .kind {
+  width: 40px;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.file .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--n-type-id);
+}

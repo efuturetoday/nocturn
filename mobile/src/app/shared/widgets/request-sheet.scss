@@ -1,0 +1,86 @@
+:host {
+  display: block;
+}
+/* The question first, Later beside it, then who asks: the approval sheet's head. */
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--n-space-4);
+  padding-top: var(--n-space-5);
+}
+.question {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: var(--n-type-title);
+  letter-spacing: var(--n-track-title);
+}
+.later {
+  position: relative;
+  flex: none;
+  margin-top: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: var(--n-type-sub);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.later::before {
+  content: '';
+  position: absolute;
+  inset: -12px -12px;
+}
+.who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.holder {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lead {
+  margin: 0 0 var(--n-space-3);
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+code {
+  font: var(--n-type-log);
+  color: var(--n-text);
+}
+.tool {
+  display: block;
+}
+.reach {
+  display: block;
+  color: var(--n-text-muted);
+}
+.problem {
+  margin-top: var(--n-space-3);
+}
+.offline,
+.done {
+  margin: var(--n-space-3) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.answer {
+  margin-top: var(--n-space-5);
+}
+/* The word answers in ink under a resting pointer (a desktop), as a sheet's dismiss does. */
+@media (hover: hover) and (pointer: fine) {
+  .later:hover {
+    color: var(--n-text);
+  }
+}

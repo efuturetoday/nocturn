@@ -1,0 +1,58 @@
+:host {
+  display: block;
+}
+.cap {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.rev {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-3);
+}
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--n-space-3);
+  padding: var(--n-space-2) 0;
+}
+.who,
+.note {
+  margin: var(--n-space-2) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.note {
+  color: var(--n-text);
+}
+.changes {
+  margin: 0;
+}
+.change {
+  padding: var(--n-space-3) 0;
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+.change dd {
+  margin: var(--n-space-1) 0 0;
+  font: var(--n-type-value);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Before and after, read top to bottom: the old value struck through and quiet, the new one plain. */
+.old {
+  color: var(--n-text-faint);
+  text-decoration: line-through;
+}
+.new {
+  color: var(--n-text);
+}
+.title {
+  margin: var(--n-space-3) 0 0;
+  font: var(--n-type-title);
+}
+.restore {
+  margin-top: var(--n-space-6);
+}

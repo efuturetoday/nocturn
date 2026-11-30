@@ -11,6 +11,7 @@ import (
 	"github.com/efuturetoday/nocturn/internal/chat"
 	"github.com/efuturetoday/nocturn/internal/tools"
 	"github.com/efuturetoday/nocturn/internal/tui/transcript"
+	"github.com/efuturetoday/nocturn/internal/view"
 )
 
 // The root component's behaviour. Its struct, its constructor and its template are in app.gsx —
@@ -249,14 +250,14 @@ func (a *app) submit(line string) {
 		return
 	}
 	a.draft.Set("")
-	a.view.Set(transcript.PushUser(a.view.Get(), line))
+	a.view.Set(transcript.PushUser(a.view.Get(), line, ""))
 
 	id := a.activeID.Get()
 	if id == "" {
 		id = chat.NewID()
 		a.activeID.Set(id)
 	}
-	a.ws.Chats().Submit(id, line)
+	a.ws.Chats().Manager("user").Submit(id, agentkit.Input{Text: line})
 
 	v := a.view.Get()
 	v.Running = true
@@ -281,7 +282,7 @@ func (a *app) openIn(kind, id string) {
 	// Read before anything moves: whether the keyboard is about to lose the station it is standing on
 	// can only be answered against the layout that is still on screen.
 	was := a.region()
-	mgr := a.ws.ChatManager(kind)
+	mgr := a.ws.Chats().Manager(kind)
 	mgr.Open(id)
 	msgs, err := mgr.Transcript(id)
 	if err != nil {
@@ -301,7 +302,7 @@ func (a *app) openIn(kind, id string) {
 	// nothing rather than a number counting from the wrong moment.
 	a.turnStart = time.Time{}
 	a.forgetTools()
-	a.ws.MarkRead(kind, id)
+	a.ws.Chats().MarkRead(kind, id)
 	a.cursorOnto(id)
 	a.refreshLists()
 	// Nothing is said here on purpose. Where you are and whether it is read-only are on the context
@@ -348,7 +349,7 @@ func (a *app) cancel() {
 		a.say("nothing running — Ctrl+Q quits")
 		return
 	}
-	a.ws.ChatManager(a.activeKind.Get()).Cancel(a.activeID.Get())
+	a.ws.Chats().Manager(a.activeKind.Get()).Cancel(a.activeID.Get())
 	a.say("cancelling…")
 }
 
@@ -588,7 +589,7 @@ func (a *app) where() string {
 	if id == "" {
 		return "new chat"
 	}
-	if m, ok := a.metaFor(id); ok && m.Source == chat.SourceAgent {
+	if m, ok := a.metaFor(id); ok && m.Source == view.SourceAgent {
 		return "run " + short(id) + " · " + m.Agent
 	}
 	return "chat " + short(id) + " · you"
@@ -609,15 +610,15 @@ func (a *app) activity() string {
 
 // metaFor finds a conversation in either list. Both are searched because an id is an id: which
 // manager owns it is exactly what the caller is trying to find out.
-func (a *app) metaFor(id string) (chat.Meta, bool) {
-	for _, list := range [][]chat.Meta{a.chats.Get(), a.runs.Get()} {
+func (a *app) metaFor(id string) (view.Chat, bool) {
+	for _, list := range [][]view.Chat{a.chats.Get(), a.runs.Get()} {
 		for _, m := range list {
 			if m.ID == id {
 				return m, true
 			}
 		}
 	}
-	return chat.Meta{}, false
+	return view.Chat{}, false
 }
 
 // bodyTitle names the transcript pane after the conversation in it. A pane with a title is also a

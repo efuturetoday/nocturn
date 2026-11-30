@@ -2,7 +2,6 @@ package voice
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sync"
 
@@ -36,80 +35,6 @@ type Manager struct {
 	closed bool
 }
 
-// Sink is the writing half of a device: where a session's speech and its one control signal go.
-//
-// A caller supplies only this, never a whole Device, because only the writing half is something it
-// owns. The reading half belongs to the session — a standing connection outlives many conversations,
-// so "the next chunk of microphone audio" means nothing without knowing which conversation is
-// asking. The Manager therefore holds the microphone side itself and hands the driver a Device that
-// joins the two.
-type Sink interface {
-	// Play queues one chunk of speech for the device.
-	Play(pcm []byte) error
-	// Interrupt tells the device to drop whatever it has buffered but not yet played.
-	Interrupt() error
-	// Waiting reports that the conversation is blocked on a human decision somewhere else — or that
-	// it no longer is.
-	//
-	// The device cannot work this out: an approval is happening on a phone it knows nothing about,
-	// and from here the conversation merely goes quiet. Everything else a satellite shows it derives
-	// from what it observed itself; this is the one state only the daemon can see.
-	Waiting(on bool) error
-}
-
-// errSessionOver ends a session's Recv without implying the device went away. The driver treats a
-// Recv error as the end of the conversation, which is exactly right here — and the connection
-// underneath is untouched, ready for the next wake word.
-var errSessionOver = errors.New("voice: session ended")
-
-// errHungUp unwinds Run when the model calls hang_up. It is a normal ending, not a failure, and Run
-// converts it back to a nil error — a caller that logged this as a fault would be reporting good
-// manners as a bug.
-var errHungUp = errors.New("voice: the model hung up")
-
-// session is one running conversation: the handle that stops it, and the microphone queue the
-// connection feeds.
-type session struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-	mic    chan []byte
-	// The device's own detector reporting a voice. Depth one and never blocking: what matters is
-	// THAT someone spoke, not how many times, and the only consumer resets a timer on it.
-	heard chan struct{}
-}
-
-// deviceView is the Device the driver sees: a caller's Sink for writing, this session's queue for
-// reading. It exists for exactly one conversation, while the connection behind the Sink stands for
-// as long as the device is switched on.
-type deviceView struct {
-	Sink
-	mic   chan []byte
-	heard chan struct{}
-	done  chan struct{}
-}
-
-// Heard is the device's own voice detector, not the model's transcript.
-//
-// It arrives from the board within about 200 ms of someone starting to speak, against the model's
-// transcript which only appears once something has been UNDERSTOOD. For deciding whether anyone is
-// still there, the difference is the whole point.
-func (d *deviceView) Heard() <-chan struct{} { return d.heard }
-
-// Recv returns the next microphone chunk, or ends the session.
-//
-// A closed session reports errSessionOver rather than blocking: the driver's pump would otherwise
-// sit on a queue nobody fills, and Run would only unwind when its budget expired.
-func (d *deviceView) Recv(ctx context.Context) ([]byte, error) {
-	select {
-	case pcm := <-d.mic:
-		return pcm, nil
-	case <-d.done:
-		return nil, errSessionOver
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
 // Ended is called when a session finishes, with whatever was said. The Manager does not persist the
 // transcript itself: where a spoken conversation belongs — a chat store, a log, nowhere — is the
 // consumer's decision, the same way agentkit leaves persistence to its consumer.
@@ -121,14 +46,15 @@ func NewManager(d *Driver, log *slog.Logger) *Manager {
 }
 
 // Start opens a conversation for deviceID over dev, seeded with conv, and returns once it is
-// running. Starting one for a device that already has one replaces it: a wake word during a
+// running. The session's calls run under ctx's values (turnctx.WithDevice, say, so an approval names
+// the room) but not under its cancellation: see below. Starting one for a device that already has one replaces it: a wake word during a
 // conversation means the person is addressing the assistant again, not that they want two.
 //
 // ended is called from the session's own goroutine when it finishes, however it finishes.
 // who reports the current speaker, and is consulted rather than captured: recognition keeps running
 // while the conversation does. Nil means no microphone identifies anybody, which is every caller
 // without speaker profiles behind it.
-func (m *Manager) Start(deviceID string, out Sink, conv []agentkit.Message, who func() speaker.Identity, ended Ended) {
+func (m *Manager) Start(ctx context.Context, deviceID string, out Sink, conv []agentkit.Message, who func() speaker.Identity, ended Ended) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -145,21 +71,15 @@ func (m *Manager) Start(deviceID string, out Sink, conv []agentkit.Message, who 
 		}
 	}
 
-	// Background, not the context of the connection that asked. A device holds two connections while a
+	// ctx's values, never its cancellation: the caller's is the context of the connection that asked,
+	// and the session must not end with it. A device holds two connections while a
 	// dropped one times out, and it says the wake word again on the new one during exactly that window
 	// — so a session parented on a connection would be cancelled by the OTHER connection's teardown,
 	// moments after it started and often while the provider was still setting it up. The lifetime here
 	// is the Manager's to end, and Stop/CloseAll are the only two things that may end it.
-	ctx, cancel := context.WithCancel(context.Background())
-	s := &session{
-		cancel: cancel,
-		done:   make(chan struct{}),
-		// A second or so of speech. Deeper only hides a link that cannot keep up, and stale
-		// microphone audio is worth less than knowing the link is congested.
-		mic:   make(chan []byte, 48),
-		heard: make(chan struct{}, 1),
-	}
-	dev := &deviceView{Sink: out, mic: s.mic, heard: s.heard, done: s.done}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	s := newSession(cancel)
+	dev := s.device(out)
 	m.active[deviceID] = s
 	m.wg.Add(1)
 	m.mu.Unlock()
@@ -212,15 +132,11 @@ func (m *Manager) stop(deviceID string) {
 // a connection's read loop, and a read loop that waits stops serving everything else the device
 // sends. A dropped frame costs a click; a stalled read loop costs the connection.
 func (m *Manager) Feed(deviceID string, pcm []byte) {
-	m.mu.Lock()
-	s := m.active[deviceID]
-	m.mu.Unlock()
+	s := m.session(deviceID)
 	if s == nil {
 		return // no conversation is listening; the device is streaming into nothing
 	}
-	select {
-	case s.mic <- pcm:
-	default:
+	if !s.feed(pcm) {
 		m.log.Debug("microphone frame dropped", "device", deviceID)
 	}
 }
@@ -228,23 +144,27 @@ func (m *Manager) Feed(deviceID string, pcm []byte) {
 // Heard reports that the device's detector picked up a voice. Dropped if one is already pending:
 // the consumer only ever resets a timer, and two resets are the same as one.
 func (m *Manager) Heard(deviceID string) {
-	m.mu.Lock()
-	s := m.active[deviceID]
-	m.mu.Unlock()
-	if s == nil {
-		return
+	if s := m.session(deviceID); s != nil {
+		s.hear()
 	}
-	select {
-	case s.heard <- struct{}{}:
-	default:
+}
+
+// Barge reports that the device stopped its speaker because somebody talked over the reply. Dropped
+// if one is already pending: two reports cut the same reply.
+func (m *Manager) Barge(deviceID string) {
+	if s := m.session(deviceID); s != nil {
+		s.barge()
 	}
 }
 
 // Active reports whether the device has a conversation running.
-func (m *Manager) Active(deviceID string) bool {
+func (m *Manager) Active(deviceID string) bool { return m.session(deviceID) != nil }
+
+// session is the device's running conversation, or nil.
+func (m *Manager) session(deviceID string) *session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.active[deviceID] != nil
+	return m.active[deviceID]
 }
 
 // CloseAll ends every session and waits. After it, Start is a no-op — a manager that accepted a new

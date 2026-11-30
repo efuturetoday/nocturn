@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/efuturetoday/nocturn/internal/auth"
+	"github.com/efuturetoday/nocturn/internal/view"
 )
 
 // Seeing and revoking the household's devices.
@@ -19,42 +19,37 @@ import (
 // enrolled has no socket of its own yet. A second surface for a job the existing one does would be
 // two things to keep in step.
 
-// DeviceList requests the household's devices (client → server).
+// DeviceListCmd requests the household's devices (client → server).
 //
 // Gated on the same capability as enrolling. Adding a device and removing one are the same authority
 // pointed in opposite directions, so a holder that may not do the first has no business doing the
 // second — and the list is also the household's shape, which is not a stranger's to read.
-type DeviceList struct {
-	Cmd string `json:"cmd"`
+type DeviceListCmd struct {
+	Cmd string `json:"cmd" tstype:"'device.list'"`
 }
 
-// DeviceForget removes one device by id (client → server).
-type DeviceForget struct {
-	Cmd string `json:"cmd"`
+// DeviceForgetCmd removes one device by id (client → server).
+type DeviceForgetCmd struct {
+	Cmd string `json:"cmd" tstype:"'device.forget'"`
 	ID  string `json:"id"`
 }
 
-// DeviceListResult carries the household's devices (server → client). Bearer hashes never appear —
-// auth.Store.List blanks them at the source.
-type DeviceListResult struct {
-	Type    string        `json:"type"`
-	Devices []auth.Device `json:"devices"`
+// DeviceList carries the household's devices (server → client).
+type DeviceList struct {
+	Type    string        `json:"type" tstype:"'device.list'"`
+	Devices []view.Device `json:"devices"`
 	// Self is the id of the device this connection belongs to, so a client can mark "this device" and
 	// warn before signing itself out. Cheaper and more honest than making the client guess by name.
 	Self string `json:"self"`
 }
 
-// device dispatches a device.* action.
+// device dispatches a device.* action, which only a class that may enrol reaches (domains).
 func (c *conn) deviceCmd(ctx context.Context, cmd string, data []byte) {
-	if !c.can.enrol {
-		c.badRequest(ctx, "this device may not manage the household's devices")
-		return
-	}
 	switch cmd {
 	case "device.list":
 		c.sendDevices(ctx)
 	case "device.forget":
-		var m DeviceForget
+		var m DeviceForgetCmd
 		if err := json.Unmarshal(data, &m); err != nil || m.ID == "" {
 			c.badRequest(ctx, "bad device.forget")
 			return
@@ -82,9 +77,7 @@ func (c *conn) deviceCmd(ctx context.Context, cmd string, data []byte) {
 		c.hub.notifyDevicesChanged()
 		// To every device that may see the roster, not just the one that asked: a household with two
 		// admin screens open should not show two different answers.
-		c.hub.broadcastTo(func(o *conn) bool { return o.can.enrol }, DeviceListResult{
-			Type: "device.list", Devices: c.devices.List(),
-		})
+		c.hub.broadcastTo(func(o *conn) bool { return o.can.enrol }, deviceList(view.Devices(c.devices), ""))
 	default:
 		c.badRequest(ctx, "unknown action: "+cmd)
 	}
@@ -92,5 +85,11 @@ func (c *conn) deviceCmd(ctx context.Context, cmd string, data []byte) {
 
 // sendDevices answers this connection with the roster, tagged with which entry is itself.
 func (c *conn) sendDevices(ctx context.Context) {
-	c.send(ctx, DeviceListResult{Type: "device.list", Devices: c.devices.List(), Self: c.device})
+	c.send(ctx, deviceList(view.Devices(c.devices), c.device))
+}
+
+// deviceList renders the roster for the wire. Self is empty on a broadcast, which has no one reader
+// to name.
+func deviceList(devices []view.Device, self string) DeviceList {
+	return DeviceList{Type: "device.list", Devices: devices, Self: self}
 }

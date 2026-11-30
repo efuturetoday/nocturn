@@ -1,0 +1,101 @@
+:host {
+  display: block;
+}
+n-note {
+  margin-top: var(--n-space-4);
+}
+n-note:first-child {
+  margin-top: 0;
+  margin-bottom: var(--n-space-4);
+}
+.lead {
+  margin: 0 0 var(--n-space-4);
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.hint,
+.why {
+  display: block;
+  margin: var(--n-space-2) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}
+.hint {
+  margin-bottom: var(--n-space-4);
+}
+.why {
+  margin: 0 0 var(--n-space-3);
+}
+.facts {
+  margin-bottom: var(--n-space-4);
+}
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--n-space-2);
+}
+.answer {
+  margin-top: var(--n-space-5);
+}
+.add {
+  margin-top: var(--n-space-4);
+}
+/* A multi-line secret (an SSH private key): the form's field, taller, its text masked until shown. */
+.field {
+  display: block;
+  padding-bottom: var(--n-space-4);
+}
+.label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: var(--n-space-2);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 120px;
+  padding: var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-value);
+  resize: vertical;
+}
+textarea.masked {
+  -webkit-text-security: disc;
+}
+textarea::placeholder {
+  color: var(--n-text-faint);
+}
+textarea:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 1px;
+}
+/* Show / Hide beside the key's label: a quiet word, answering in ink. */
+.reveal {
+  min-height: var(--n-size-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: var(--n-type-sub);
+  letter-spacing: normal;
+  text-transform: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .reveal:hover {
+    color: var(--n-text);
+  }
+}
+.reveal:active {
+  color: var(--n-text);
+}

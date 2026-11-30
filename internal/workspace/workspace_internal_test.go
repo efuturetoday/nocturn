@@ -2,23 +2,22 @@ package workspace
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/efuturetoday/nocturn/agentkit"
-	"github.com/efuturetoday/nocturn/agentkit/gate"
-	"github.com/efuturetoday/nocturn/internal/agent"
 	"github.com/efuturetoday/nocturn/internal/extension"
+	"github.com/efuturetoday/nocturn/internal/kinds"
 	"github.com/efuturetoday/nocturn/internal/knowledge/embed"
-	"github.com/efuturetoday/nocturn/internal/mail"
 	"github.com/efuturetoday/nocturn/internal/memory"
 	"github.com/efuturetoday/nocturn/internal/secret"
 	"github.com/efuturetoday/nocturn/internal/speaker"
-	"github.com/efuturetoday/nocturn/internal/tools"
 )
 
 // llmStub satisfies agentkit.LLM for AgentTool construction; it is never actually called here.
@@ -64,41 +63,6 @@ func mustTool(t *testing.T, name string) agentkit.Tool {
 	return tool
 }
 
-// TestBuildTools_IncludesAgentToolPerDeclaredAgent: buildTools composes the root cage (base tools +
-// code_run) and layers one AgentTool per declared agent on top.
-func TestBuildTools_IncludesAgentToolPerDeclaredAgent(t *testing.T) {
-	base, err := agentkit.NewToolSet(mustTool(t, "alpha"), mustTool(t, "beta"))
-	if err != nil {
-		t.Fatalf("base toolset: %v", err)
-	}
-	agents := agent.Set{
-		"scout":   {Name: "scout", Tools: []string{"alpha"}},
-		"planner": {Name: "planner"}, // pure reasoner
-	}
-
-	set, err := buildTools(base, llmStub{}, agents, nil)
-	if err != nil {
-		t.Fatalf("buildTools: %v", err)
-	}
-
-	// Root cage: the base tools plus code_run woven in by Compose.
-	for _, want := range []string{"alpha", "beta", tools.CodeRunTool} {
-		if _, ok := set[want]; !ok {
-			t.Errorf("root cage missing %q", want)
-		}
-	}
-	// One AgentTool per declared agent, named after the agent.
-	for _, want := range []string{"scout", "planner"} {
-		if _, ok := set[want]; !ok {
-			t.Errorf("missing AgentTool for declared agent %q", want)
-		}
-	}
-	// base(2) + code_run(1) + agents(2) = 5, and no stray tools.
-	if len(set) != 5 {
-		t.Errorf("toolset size = %d, want 5 (2 base + code_run + 2 agents)", len(set))
-	}
-}
-
 // TestResolvePersona_PersonaMdOverride_ElseDefault: a non-empty PERSONA.md becomes the system prompt;
 // its absence or emptiness falls back to the built-in default.
 //
@@ -109,7 +73,7 @@ func TestResolvePersona_PersonaMdOverride_ElseDefault(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 
 	t.Run("no PERSONA.md uses default", func(t *testing.T) {
-		if got := resolvePersona(t.TempDir(), log); got != defaultPersona {
+		if got := resolvePersona(t.TempDir(), log); !reflect.DeepEqual(got, defaultPersona) {
 			t.Errorf("resolvePersona = %q, want default", got)
 		}
 	})
@@ -120,7 +84,7 @@ func TestResolvePersona_PersonaMdOverride_ElseDefault(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "PERSONA.md"), []byte("  "+persona+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := resolvePersona(dir, log); got != persona {
+		if got := resolvePersona(dir, log); !reflect.DeepEqual(got, persona) {
 			t.Errorf("resolvePersona = %q, want the (trimmed) override %q", got, persona)
 		}
 	})
@@ -130,7 +94,7 @@ func TestResolvePersona_PersonaMdOverride_ElseDefault(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "PERSONA.md"), []byte("   \n\t"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := resolvePersona(dir, log); got != defaultPersona {
+		if got := resolvePersona(dir, log); !reflect.DeepEqual(got, defaultPersona) {
 			t.Errorf("resolvePersona = %q, want default for an empty override", got)
 		}
 	})
@@ -154,57 +118,14 @@ func TestResolvePersona_ReadError_WarnsAndDefaults(t *testing.T) {
 	}
 }
 
-// TestPolicy_NetAndFileAsk_ElseAllowed: the workspace policy asks on the net and file kinds and
-// allows everything else freely.
-//
-// The recall is a CEILING, not a decision — gate.Check takes min(ceiling, the human's choice). It is
-// RecallAlways because both approvers offer an "always" button, and a lower ceiling would resolve
-// that button to a session grant without saying so.
-func TestPolicy_NetAndFileAsk_ElseAllowed(t *testing.T) {
-	p := policy()
-	ask := gate.AskWith(gate.RecallAlways)
-	allow := gate.Allowed()
-
-	tests := []struct {
-		name string
-		kind string
-		want gate.Ruling
-	}{
-		{"net asks", tools.NetKind, ask},
-		{"file asks", tools.FileKind, ask},
-		// Sending mail asks even in a watched chat, unlike memory: the transcript shows it, but a
-		// message that has reached a third party cannot be taken back afterwards.
-		{"sending mail asks", mail.SendKind, ask},
-		{"time allowed", "time_now", allow},
-		{"notify allowed", tools.NotifyKind, allow},
-		{"unknown allowed", "whatever", allow},
-		// A watched chat writes memory without a prompt: the call is already visible in the transcript
-		// as it happens, so asking would buy "before" instead of "after" and nothing else.
-		{"memory allowed in a watched chat", memory.Kind, allow},
+// workspaceKinds is the register Open builds, for tests of the policies without a workspace.
+func workspaceKinds(t *testing.T) *kinds.Registry {
+	t.Helper()
+	r, err := kinds.New(gateKindSpecs()...)
+	if err != nil {
+		t.Fatalf("the workspace's own Kinds do not register: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := p.Decide(gate.Action{Kind: tt.kind}); got != tt.want {
-				t.Errorf("Decide(%q) ruling mismatch", tt.kind)
-			}
-		})
-	}
-}
-
-// TestAgentPolicy_AsksOnMemory: an unattended run writes into the store folded into EVERY future
-// prompt with nobody reading its transcript, so memory — and only memory — is tightened for agents.
-// Everything else must stay exactly as the root policy rules it, or the two would drift.
-func TestAgentPolicy_AsksOnMemory(t *testing.T) {
-	agentP, rootP := agentPolicy(), policy()
-
-	if got, want := agentP.Decide(gate.Action{Kind: memory.Kind}), gate.AskWith(gate.RecallAlways); got != want {
-		t.Errorf("agent policy on memory = %+v, want ask", got)
-	}
-	for _, kind := range []string{tools.NetKind, tools.FileKind, tools.NotifyKind, tools.RemindKind, "time_now", "whatever"} {
-		if got, want := agentP.Decide(gate.Action{Kind: kind}), rootP.Decide(gate.Action{Kind: kind}); got != want {
-			t.Errorf("agent policy diverges from the root policy on %q", kind)
-		}
-	}
+	return r
 }
 
 // writePlugin lays down a valid JS plugin (plugin.json + plugin.js) under root/extensions/<name>.
@@ -215,15 +136,15 @@ func writePlugin(t *testing.T, root, name, tool string, creds []secret.Binding) 
 		t.Fatal(err)
 	}
 	var b strings.Builder
-	b.WriteString(`{"name":"` + name + `","version":"1.0.0",`)
-	b.WriteString(`"tools":[{"name":"` + tool + `","description":"x","parameters":{"type":"object"}}]`)
+	fmt.Fprintf(&b, `{"name":"%s","version":"1.0.0",`, name)
+	fmt.Fprintf(&b, `"tools":[{"name":"%s","description":"x","parameters":{"type":"object"}}]`, tool)
 	if len(creds) > 0 {
 		b.WriteString(`,"credentials":[`)
 		for i, c := range creds {
 			if i > 0 {
 				b.WriteString(",")
 			}
-			b.WriteString(`{"name":"` + c.Secret + `","host":"` + c.Host + `","header":"` + c.Header + `","prefix":"` + c.Prefix + `"}`)
+			fmt.Fprintf(&b, `{"name":"%s","host":"%s","header":"%s","prefix":"%s"}`, c.Secret, c.Host, c.Header, c.Prefix)
 		}
 		b.WriteString(`]`)
 	}
@@ -252,7 +173,7 @@ func TestInstallPlugins_NameCollision_Refused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := (pass{dir: dir}).installPlugins(base, toolset); err == nil {
+	if _, err := (pass{dir: dir}).installPlugins(base, toolset, agentkit.ToolSet{}, newLayerBuilder(workspaceKinds(t)), map[string][]TargetProposal{}); err == nil {
 		t.Fatal("installPlugins must refuse a plugin tool that collides with an existing tool")
 	}
 }
@@ -280,7 +201,7 @@ func TestBindExtensions_BindsPluginCredentialsUnderOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := pass{dir: dir, injector: inj}
-	plugins, err := p.installPlugins(base, toolset)
+	plugins, err := p.installPlugins(base, toolset, agentkit.ToolSet{}, newLayerBuilder(workspaceKinds(t)), map[string][]TargetProposal{})
 	if err != nil || len(plugins) != 1 {
 		t.Fatalf("installPlugins = %v, %v; want one plugin, nil", plugins, err)
 	}
@@ -294,7 +215,7 @@ func TestBindExtensions_BindsPluginCredentialsUnderOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InjectMatching (owner): %v", err)
 	}
-	if got := owned.Headers["Authorization"]; got != "Bearer s3cr3t" {
+	if got := owned.Headers["Authorization"]; !reflect.DeepEqual(got, "Bearer s3cr3t") {
 		t.Errorf("owner request Authorization = %q, want %q; injected=%v", got, "Bearer s3cr3t", names)
 	}
 
@@ -321,12 +242,18 @@ func memoryWith(t *testing.T, note, summary string) *memory.Store {
 	return memory.New(dir, nil)
 }
 
-func hasAll(names ...string) func(string) bool {
-	set := make(map[string]struct{}, len(names))
+// offering is a cage of stub tools by these names, for composePrompt.
+func offering(t *testing.T, names ...string) agentkit.ToolSet {
+	t.Helper()
+	tools := make([]agentkit.Tool, 0, len(names))
 	for _, n := range names {
-		set[n] = struct{}{}
+		tools = append(tools, stubTool(t, n))
 	}
-	return func(n string) bool { _, ok := set[n]; return ok }
+	set, err := agentkit.NewToolSet(tools...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
 }
 
 // TestComposePrompt_FoldsMemoryIntoTheBase: the live index rides along with the persona, so the
@@ -334,7 +261,7 @@ func hasAll(names ...string) func(string) bool {
 func TestComposePrompt_FoldsMemoryIntoTheBase(t *testing.T) {
 	mem := memoryWith(t, "lina.md", "daughter, 7 years old")
 
-	got := composePrompt("PERSONA", mem, hasAll("memory_read", "memory_write"))
+	got := composePrompt("PERSONA", mem, offering(t, "memory_read", "memory_write"))
 	if !strings.HasPrefix(got, "PERSONA") {
 		t.Fatalf("prompt does not start with the base identity: %q", got)
 	}
@@ -351,14 +278,14 @@ func TestComposePrompt_OmittedWhenNothingToSay(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		mem  *memory.Store
-		has  func(string) bool
+		has  agentkit.ToolSet
 	}{
-		{"empty memory", memoryWith(t, "lina.md", ""), hasAll("memory_read", "memory_write")},
-		{"no memory tool in the cage", filled, hasAll("file_read")},
-		{"no store at all", nil, hasAll("memory_read")},
+		{"empty memory", memoryWith(t, "lina.md", ""), offering(t, "memory_read", "memory_write")},
+		{"no memory tool in the cage", filled, offering(t, "file_read")},
+		{"no store at all", nil, offering(t, "memory_read")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := composePrompt("PERSONA", tc.mem, tc.has); got != "PERSONA" {
+			if got := composePrompt("PERSONA", tc.mem, tc.has); !reflect.DeepEqual(got, "PERSONA") {
 				t.Fatalf("prompt = %q, want the bare base", got)
 			}
 		})
@@ -369,7 +296,7 @@ func TestComposePrompt_OmittedWhenNothingToSay(t *testing.T) {
 // notes — an agent that may consult but not amend them is a legitimate configuration.
 func TestComposePrompt_ReadOnlyCageStillSeesTheIndex(t *testing.T) {
 	mem := memoryWith(t, "coding.md", "Go, no comments")
-	if got := composePrompt("A", mem, hasAll("memory_read")); !strings.Contains(got, "coding.md — Go, no comments") {
+	if got := composePrompt("A", mem, offering(t, "memory_read")); !strings.Contains(got, "coding.md — Go, no comments") {
 		t.Fatalf("read-only cage got no memory block: %q", got)
 	}
 }
@@ -449,123 +376,6 @@ func TestOpen_KnowledgeCorpusIsInTheMountAndTheIndexIsNot(t *testing.T) {
 	// Stated as a property rather than as two paths: no file tool may reach the index.
 	if strings.HasPrefix(k.IndexPath(), filepath.Join(dir, "mnt")+string(filepath.Separator)) {
 		t.Error("the index is inside the mount, where a file tool could rewrite it")
-	}
-}
-
-// The button has to mean what it says. A human answering "always" must produce a grant that survives
-// a restart — which means the policy's ceiling has to allow it, the store has to write it, and a
-// fresh workspace has to read it back and stop asking.
-//
-// This is end-to-end on purpose: the ceiling was RecallSession for a long time, and every layer
-// below it worked, so nothing failed. The button simply resolved to a session grant and the person
-// was asked again the next day.
-func TestPolicy_AlwaysSurvivesARestart(t *testing.T) {
-	dir := t.TempDir()
-	act := gate.Action{Kind: tools.NetKind, Target: "api.example.com"}
-
-	// First run: a human answers "always".
-	approver := &alwaysApprover{}
-	grants, err := newGrantStore(filepath.Join(dir, "grants.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := gate.With(context.Background(), policy(), grants, approver)
-	if err := gate.Check(ctx, act, tools.HostMatch); err != nil {
-		t.Fatalf("first check: %v", err)
-	}
-	if approver.asked != 1 {
-		t.Fatalf("asked %d times on the first call, want 1", approver.asked)
-	}
-
-	// It reached the disk, not just memory.
-	raw, err := os.ReadFile(filepath.Join(dir, "grants.json"))
-	if err != nil {
-		t.Fatalf("grants.json was never written: %v", err)
-	}
-	if !strings.Contains(string(raw), "api.example.com") {
-		t.Errorf("grants.json does not hold the grant: %s", raw)
-	}
-
-	// A fresh store over the same file — a restart — must not ask again.
-	reopened, err := newGrantStore(filepath.Join(dir, "grants.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	approver.asked = 0
-	ctx2 := gate.With(context.Background(), policy(), reopened, approver)
-	if err := gate.Check(ctx2, act, tools.HostMatch); err != nil {
-		t.Fatalf("after restart: %v", err)
-	}
-	if approver.asked != 0 {
-		t.Error("the human was asked again after answering always — the grant did not survive")
-	}
-}
-
-// alwaysApprover is a human who says yes and picks "always", and counts how often it was asked.
-type alwaysApprover struct{ asked int }
-
-var _ gate.Approver = (*alwaysApprover)(nil)
-
-func (a *alwaysApprover) Ask(_ context.Context, act gate.Action, _ gate.Recall, _ []gate.Grant) (bool, gate.Grant, gate.Recall, error) {
-	a.asked++
-	return true, gate.Grant{Kind: act.Kind, Target: act.Target}, gate.RecallAlways, nil
-}
-
-// A room may not grant anything durable: whoever is audible can speak, so a spoken "always" would be
-// a standing permission granted by an unauthenticated channel.
-func TestVoicePolicy_NeverRemembers(t *testing.T) {
-	if got := voicePolicy(map[string]bool{tools.NetKind: true}).Decide(gate.Action{Kind: tools.NetKind}); got != gate.AskWith(gate.RecallNever) {
-		t.Errorf("voice policy on net = %+v, want ask with no recall", got)
-	}
-}
-
-// An agent's cage must not leak a code_run that dispatches over the full base set.
-//
-// This was a real escape, and an invisible one. The fired-agent runtime SELECTED the agent's tools
-// by name out of the already-composed workspace toolset, which holds the root code_run — whose
-// dispatch set is the whole base, captured when it was built. An agent declaring
-// [file_read, code_run] listed exactly those two and had a script that could call file_write.
-func TestAgentCage_CodeRunDispatchesOverTheCageOnly(t *testing.T) {
-	base, err := agentkit.NewToolSet(
-		stubTool(t, "file_read"), stubTool(t, "file_write"),
-		stubTool(t, "http_write"), stubTool(t, "memory_write"),
-	)
-	if err != nil {
-		t.Fatalf("base: %v", err)
-	}
-	// What the root chat gets: every base tool, plus a code_run over all of them.
-	root, err := tools.Compose(base, true)
-	if err != nil {
-		t.Fatalf("root: %v", err)
-	}
-
-	narrow := agent.Agent{Name: "narrow", Tools: []string{"file_read", "code_run"}}
-	cage, err := agentCage(base, narrow)
-	if err != nil {
-		t.Fatalf("agentCage: %v", err)
-	}
-
-	for _, name := range []string{"file_read", "code_run"} {
-		if _, ok := cage[name]; !ok {
-			t.Errorf("%s was declared and is missing from the cage", name)
-		}
-	}
-	for _, name := range []string{"file_write", "http_write", "memory_write"} {
-		if _, ok := cage[name]; ok {
-			t.Errorf("%s is in the cage of an agent that did not declare it", name)
-		}
-	}
-
-	// The reach that matters is the SCRIPT's, not the model's: both sets list a code_run, and the
-	// escape was that they were the same one. Asked for a tool it may not have, the caged script must
-	// come back empty-handed while the root script gets through.
-	const script = `{"source":"console.log(nocturn.call('file_write', {}))"}`
-	if out, err := root["code_run"].Call(t.Context(), script); err != nil || !strings.Contains(out, "ok") {
-		t.Fatalf("the root script cannot reach file_write, so this proves nothing: %q, %v", out, err)
-	}
-	out, err := cage["code_run"].Call(t.Context(), script)
-	if err == nil && strings.Contains(out, "ok") {
-		t.Errorf("a script in a read-only agent reached file_write: %q", out)
 	}
 }
 

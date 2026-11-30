@@ -5,7 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/efuturetoday/nocturn/internal/inbox"
 	"github.com/efuturetoday/nocturn/internal/tools"
+	"github.com/efuturetoday/nocturn/internal/work"
 )
 
 // recordingNotifier stands in for the out-of-band sender (a push, or the terminal).
@@ -32,7 +34,7 @@ func TestNotifier_DeviceActive_RoutesInAppNotPush(t *testing.T) {
 	n.observe(func(msg tools.Notification) { seen = append(seen, msg) })
 
 	if err := n.Notify(context.Background(), tools.Notification{
-		Kind: tools.RemindKind, ChatID: "chat-1", Title: "Timer", Message: "stand up",
+		Kind: work.RemindKind, ChatID: "chat-1", Title: "Timer", Message: "stand up",
 	}); err != nil {
 		t.Fatalf("Notify: %v", err)
 	}
@@ -43,7 +45,7 @@ func TestNotifier_DeviceActive_RoutesInAppNotPush(t *testing.T) {
 	if seen[0].Ws != "home" {
 		t.Errorf("observer saw ws %q, want %q — it must be stamped before routing", seen[0].Ws, "home")
 	}
-	if seen[0].ChatID != "chat-1" || seen[0].Kind != tools.RemindKind {
+	if seen[0].ChatID != "chat-1" || seen[0].Kind != work.RemindKind {
 		t.Errorf("observer saw %+v, want the chat id and kind carried through", seen[0])
 	}
 	if next.n != 0 {
@@ -60,7 +62,7 @@ func TestNotifier_NoDeviceActive_RoutesPushNotInApp(t *testing.T) {
 	var seen int
 	n.observe(func(tools.Notification) { seen++ })
 
-	if err := n.Notify(context.Background(), tools.Notification{Kind: tools.RemindKind, Message: "hi"}); err != nil {
+	if err := n.Notify(context.Background(), tools.Notification{Kind: work.RemindKind, Message: "hi"}); err != nil {
 		t.Fatalf("Notify: %v", err)
 	}
 	if seen != 0 {
@@ -123,5 +125,30 @@ func TestNotifier_NoSenderNoActive_Succeeds(t *testing.T) {
 
 	if err := n.Notify(context.Background(), tools.Notification{Message: "hi"}); err != nil {
 		t.Fatalf("Notify with nothing wired = %v, want nil", err)
+	}
+}
+
+// A notice is kept in the inbox however it is delivered, so one that landed on a sleeping phone or was
+// missed on a busy one can be found again; a work item's notice is not (the item is in the inbox as
+// long as it matters), and anything else is not a notice.
+func TestNotifier_RecordsWhatItSends(t *testing.T) {
+	box := inbox.New()
+	for _, active := range []bool{true, false} {
+		n := &notifier{ws: "home", next: &recordingNotifier{}, active: func() bool { return active }, log: box}
+		n.observe(func(tools.Notification) {})
+		if err := n.Notify(context.Background(), tools.Notification{Kind: tools.NotifyKind, ChatID: "c1", Title: "Timer", Message: "stand up"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := &notifier{ws: "home", log: box}
+	_ = n.Notify(context.Background(), tools.Notification{Kind: "other", Message: "not a notice"})
+	_ = n.Notify(context.Background(), tools.Notification{Kind: work.RemindKind, ItemID: "w-1", Title: "Dentist"})
+
+	got := box.List(tools.NotifyKind)
+	if len(got) != 2 || len(box.List("other")) != 0 || len(box.List(work.RemindKind)) != 0 {
+		t.Fatalf("inbox holds %d notices, want the two and nothing else", len(got))
+	}
+	if e := got[0]; e.Kind != tools.NotifyKind || e.ChatID != "c1" || e.Title != "Timer" || e.Message != "stand up" || e.Read {
+		t.Errorf("entry = %+v", e)
 	}
 }

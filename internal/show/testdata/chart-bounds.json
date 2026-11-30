@@ -1,0 +1,108 @@
+{
+  "_": "What a chart spec may make: refused with the reason named, or taken. Read by internal/show/show_test.go and mobile/src/app/shared/blocks/chart-spec.spec.ts, so the daemon and the app check alike. <<NxROW>> is a JSON array of N copies of ROW.",
+  "refused": [
+    {
+      "name": "sequence",
+      "spec": "{\"mark\":\"point\",\"data\":{\"sequence\":{\"start\":0,\"stop\":1e9}}}",
+      "want": "data.sequence: generated data"
+    },
+    {
+      "name": "sphere",
+      "spec": "{\"mark\":\"geoshape\",\"data\":{\"sphere\":true}}",
+      "want": "generated data"
+    },
+    {
+      "name": "graticule",
+      "spec": "{\"layer\":[{\"mark\":\"geoshape\",\"data\":{\"graticule\":{\"step\":[0.001,0.001]}}}]}",
+      "want": "layer[0].data.graticule"
+    },
+    {
+      "name": "lookup from",
+      "spec": "{\"mark\":\"point\",\"transform\":[{\"lookup\":\"a\",\"from\":{\"data\":{\"sequence\":{\"stop\":1e9}},\"key\":\"a\"}}]}",
+      "want": "generated data"
+    },
+    {
+      "name": "two flattens",
+      "spec": "{\"mark\":\"point\",\"data\":{\"values\":[{\"a\":<<1000x0>>,\"b\":<<1000x0>>}]},\"transform\":[{\"flatten\":[\"a\"]},{\"flatten\":[\"b\"]}]}",
+      "want": "transform[1]: may make 1000000 rows"
+    },
+    {
+      "name": "wide fold",
+      "spec": "{\"mark\":\"point\",\"data\":{\"values\":<<20000x{}>>},\"transform\":[{\"fold\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]}]}",
+      "want": "may make 120000 rows"
+    },
+    {
+      "name": "density",
+      "spec": "{\"mark\":\"area\",\"transform\":[{\"density\":\"v\",\"steps\":1e9}]}",
+      "want": "steps: 1000000000, at most 1000"
+    },
+    {
+      "name": "quantile",
+      "spec": "{\"mark\":\"point\",\"transform\":[{\"quantile\":\"v\",\"step\":1e-9}]}",
+      "want": "quantiles, at most 1000"
+    },
+    {
+      "name": "impute seq",
+      "spec": "{\"mark\":\"line\",\"transform\":[{\"impute\":\"v\",\"key\":\"k\",\"keyvals\":{\"start\":0,\"stop\":1e9}}]}",
+      "want": "keyvals: a list of keys"
+    },
+    {
+      "name": "impute groups",
+      "spec": "{\"mark\":\"line\",\"data\":{\"values\":<<1000x{}>>},\"encoding\":{\"y\":{\"field\":\"v\",\"impute\":{\"value\":0}}}}",
+      "want": "impute: may make"
+    },
+    {
+      "name": "maxbins",
+      "spec": "{\"mark\":\"bar\",\"encoding\":{\"x\":{\"field\":\"v\",\"bin\":{\"maxbins\":1e9}}}}",
+      "want": "maxbins: 1000000000"
+    },
+    {
+      "name": "bin step",
+      "spec": "{\"mark\":\"bar\",\"encoding\":{\"x\":{\"field\":\"v\",\"bin\":{\"step\":1e-9}}}}",
+      "want": "the extent it divides"
+    },
+    {
+      "name": "bin steps",
+      "spec": "{\"mark\":\"bar\",\"encoding\":{\"x\":{\"field\":\"v\",\"bin\":{\"steps\":[1e-9]}}}}",
+      "want": "steps: not taken"
+    },
+    {
+      "name": "bin extent",
+      "spec": "{\"mark\":\"bar\",\"transform\":[{\"bin\":{\"step\":0.001,\"extent\":[0,100]},\"field\":\"v\",\"as\":\"b\"}]}",
+      "want": "100000 bins"
+    },
+    {
+      "name": "ticks",
+      "spec": "{\"mark\":\"point\",\"encoding\":{\"x\":{\"field\":\"v\",\"type\":\"quantitative\",\"axis\":{\"tickCount\":1e9}}}}",
+      "want": "tickCount: 1000000000"
+    },
+    {
+      "name": "time ticks",
+      "spec": "{\"mark\":\"point\",\"encoding\":{\"x\":{\"field\":\"t\",\"type\":\"temporal\",\"axis\":{\"tickCount\":{\"interval\":\"millisecond\"}}}}}",
+      "want": "a number of ticks"
+    },
+    {
+      "name": "sequence()",
+      "spec": "{\"mark\":\"point\",\"transform\":[{\"calculate\":\"sequence(0, 1e9)\",\"as\":\"s\"}]}",
+      "want": "sequence() makes as much"
+    },
+    {
+      "name": "pad()",
+      "spec": "{\"mark\":\"point\",\"transform\":[{\"filter\":{\"and\":[\"length(pad('', 1e9)) > 0\"]}}]}",
+      "want": "pad() makes as much"
+    },
+    {
+      "name": "param expr",
+      "spec": "{\"mark\":\"point\",\"params\":[{\"name\":\"n\",\"expr\":\"sequence (1e9)\"}]}",
+      "want": "sequence()"
+    }
+  ],
+  "taken": [
+    "{\"mark\":\"area\",\"data\":{\"values\":[{\"v\":1},{\"v\":2}]},\"transform\":[{\"density\":\"v\",\"groupby\":[\"g\"]}],\"encoding\":{\"x\":{\"field\":\"value\",\"type\":\"quantitative\"}}}",
+    "{\"mark\":\"line\",\"data\":{\"values\":[{\"a\":1,\"b\":2,\"t\":1}]},\"transform\":[{\"fold\":[\"a\",\"b\"]}],\"encoding\":{\"x\":{\"field\":\"t\",\"type\":\"quantitative\"}}}",
+    "{\"mark\":\"bar\",\"data\":{\"values\":[{\"v\":1}]},\"encoding\":{\"x\":{\"field\":\"v\",\"bin\":{\"maxbins\":30}},\"y\":{\"aggregate\":\"count\"}}}",
+    "{\"mark\":\"bar\",\"data\":{\"values\":[{\"v\":1}]},\"encoding\":{\"x\":{\"field\":\"v\",\"bin\":{\"step\":5,\"extent\":[0,100]}}}}",
+    "{\"mark\":\"point\",\"title\":\"Gene sequence (2024)\",\"data\":{\"values\":[{\"sequence\":\"ACGT\",\"n\":1}]},\"encoding\":{\"x\":{\"field\":\"n\",\"type\":\"quantitative\",\"axis\":{\"tickCount\":5}}}}",
+    "{\"mark\":\"line\",\"data\":{\"values\":[{\"k\":1,\"v\":2}]},\"transform\":[{\"impute\":\"v\",\"key\":\"k\",\"keyvals\":[1,2,3]}],\"encoding\":{\"x\":{\"field\":\"k\",\"type\":\"quantitative\"}}}"
+  ]
+}

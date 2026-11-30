@@ -1,0 +1,83 @@
+.cap,
+.label {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--n-space-3);
+  margin: var(--n-space-4) 0 0;
+}
+.source,
+.inline {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--n-text-muted);
+  font: var(--n-type-sub);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/* The word is drawn small; its target reaches 44px round it (as a sheet's Later). Pressed, it
+   answers in ink at once. */
+.source::before,
+.inline::before {
+  content: '';
+  position: absolute;
+  inset: 50% -8px auto;
+  height: 44px;
+  transform: translateY(-50%);
+}
+.source {
+  display: block;
+  margin-top: var(--n-space-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .source:hover {
+    color: var(--n-text);
+  }
+  .inline:hover {
+    color: var(--n-text-muted);
+  }
+}
+.source:active {
+  color: var(--n-text);
+}
+.inline {
+  color: var(--n-text);
+}
+.inline:active {
+  color: var(--n-text-muted);
+}
+/* The keys are outlined themselves; a rule above them would double the one the last block ends on
+   (a-spec "One line, never two"). Space alone sets them apart. */
+.answer {
+  margin-top: var(--n-space-5);
+}
+.why {
+  margin: 0 0 var(--n-space-3);
+}
+.outcome {
+  margin-top: var(--n-space-4);
+  padding: var(--n-space-3) 0;
+  border-top: var(--n-line) solid var(--n-rule);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+.outcome p {
+  margin: var(--n-space-2) 0 0;
+  font: var(--n-type-value);
+  color: var(--n-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.outcome.failed .cap {
+  color: var(--n-danger);
+}
+.who {
+  color: var(--n-text-faint);
+}

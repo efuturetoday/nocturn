@@ -123,6 +123,16 @@ type Report struct {
 	Removed   int      // files gone from disk, dropped from the index
 	Chunks    int      // passages in the index afterwards
 	Skipped   []string // files no reader handles, named rather than silently ignored
+	// Failed is the files this run could not index (unreadable, refused by their reader, past the
+	// ceiling, or not embedded), each with why. A failed file keeps what the index held for it before,
+	// if anything, and the next run tries it again.
+	Failed []Failure
+}
+
+// Failure is a file a run could not index, and why.
+type Failure struct {
+	Path   string
+	Reason string
 }
 
 // Index brings the index in line with the folder.
@@ -139,7 +149,9 @@ type Report struct {
 // already has, because re-embedding it would spend the operator's money to arrive at what is
 // already on disk. A file that is gone is dropped; a file no reader handles is SKIPPED AND NAMED —
 // silently ignoring it is how somebody drops a PDF in the folder and never learns it is not
-// searchable.
+// searchable. A file that fails is logged, named in Report.Failed and left out, and the run goes on:
+// one broken document must not keep the rest of the corpus out of the index. Only the context ending,
+// or the index itself failing to load or save, ends a run with an error.
 func (s *Store) Index(ctx context.Context) (Report, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -189,9 +201,17 @@ func (s *Store) Index(ctx context.Context) (Report, error) {
 			continue
 		}
 
+		if err := ctx.Err(); err != nil {
+			return rep, err
+		}
+		fail := func(err error) {
+			s.log.Warn("knowledge: skipping a file it could not index", "path", p, "err", err)
+			rep.Failed = append(rep.Failed, Failure{Path: p, Reason: err.Error()})
+		}
+
 		doc, err := s.read(p, cand)
 		if err != nil {
-			s.log.Warn("knowledge: skipping a file it could not read", "path", p, "err", err)
+			fail(err)
 			continue
 		}
 		// Touched but not changed: record the new timestamp so the next tick takes the cheap path
@@ -205,21 +225,27 @@ func (s *Store) Index(ctx context.Context) (Report, error) {
 
 		chunks, err := s.split(p, doc)
 		if err != nil {
-			return rep, err
+			fail(err)
+			continue
 		}
 		// Checked BEFORE embedding, not after. The ceiling exists to stop somebody pointing this at a
 		// whole source tree, and a limit reported once the provider has already been paid stops
 		// nothing — it only says so afterwards.
 		replacing := len(previousChunks(ix, p))
 		if held-replacing+len(chunks) > maxChunks {
-			return rep, fmt.Errorf(
+			fail(fmt.Errorf(
 				"knowledge: %s would take the index past %d passages — point the folder at documents rather than at a whole tree",
-				p, maxChunks)
+				p, maxChunks))
+			continue
 		}
 
 		stored, err := s.embed(ctx, p, chunks)
 		if err != nil {
-			return rep, err
+			if ctx.Err() != nil {
+				return rep, ctx.Err()
+			}
+			fail(err)
+			continue
 		}
 		s.dirty = true
 		held += len(stored) - replacing

@@ -1,0 +1,126 @@
+/* The host takes no box: the ion-header it renders is the page's own first child in the flow, above
+   ion-content, with the status strip inside it (4-ionic-parts.css, "Layering"). */
+:host {
+  display: contents;
+}
+ion-toolbar {
+  --padding-start: var(--n-space-1);
+  --padding-end: 6px;
+}
+ion-toolbar.no-rule {
+  --border-width: 0;
+}
+ion-menu-button {
+  --color: var(--n-text);
+  --padding-start: 0;
+  --padding-end: 0;
+  --border-radius: 0;
+  --ripple-color: transparent;
+  --background-hover: transparent;
+  --background-focused: transparent;
+  width: 44px;
+  height: 44px;
+  transition: background-color var(--n-dur-fast) linear;
+}
+/* The menu key answers as every bare key: the hover fill under a mouse, the fill while pressed. */
+@media (hover: hover) and (pointer: fine) {
+  ion-menu-button:hover {
+    background-color: var(--n-hover);
+  }
+}
+ion-menu-button:active {
+  background-color: var(--n-fill);
+  transition: none;
+}
+.title {
+  min-width: 0;
+  padding: 0 var(--n-space-1);
+}
+.name {
+  margin: 0;
+  font: var(--n-type-head);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.name.mono {
+  font: var(--n-type-head-id);
+}
+/* The sub-line: the sub (workspace, model or kind), then an optional readout behind its LED. The
+   readout gives way first; the sub keeps its width. */
+.subline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+/* Its parts wrap onto a second line that is never shown, so a part that does not fit drops out
+   whole instead of ending in an ellipsis. */
+.readout {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  min-width: 0;
+  height: 14px;
+  overflow: hidden;
+}
+.part {
+  white-space: nowrap;
+}
+.sep,
+.subline n-led,
+.subline.read .sub {
+  flex: none;
+}
+.sub {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A tappable sub-line: the same line, a ▾ after it, and a target that reaches 44px. */
+.sub.action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--n-space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.sub.action::before {
+  content: '';
+  position: absolute;
+  inset: -15px -6px -15px -6px;
+}
+.sub.action:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+.sub.action svg {
+  flex: none;
+}
+.sub.action .text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The sub-line that is a control answers in ink under a resting pointer (a desktop). */
+@media (hover: hover) and (pointer: fine) {
+  .sub.action:hover {
+    color: var(--n-text-muted);
+  }
+}

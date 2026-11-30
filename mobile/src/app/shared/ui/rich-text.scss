@@ -1,0 +1,156 @@
+/* Unencapsulated (the text's elements come through innerHTML and the browser's commands), so every
+   rule is scoped under n-rich-text by hand. One outlined group: the keys over a hairline, the text. */
+n-rich-text {
+  display: block;
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+}
+n-rich-text.off {
+  border-color: var(--n-rule);
+}
+/* The group's outline is the text's focus, as the search field shows it. */
+n-rich-text:focus-within:not(.off) {
+  border-color: var(--n-text-muted);
+}
+n-rich-text .bar,
+n-rich-text .linkrow {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: var(--n-line) solid var(--n-rule);
+  scrollbar-width: none;
+}
+/* A key: a Mono cap word in a 44px cell, a hairline after it; lit (fill) while the caret stands in
+   what it makes. The row fits a 375px screen; narrower, it scrolls sideways as the tabs do. */
+n-rich-text .k {
+  flex: none;
+  min-width: var(--n-size-target);
+  height: var(--n-size-target);
+  padding: 0 6px;
+  border: 0;
+  border-right: var(--n-line) solid var(--n-rule);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+n-rich-text .k.bold {
+  font-weight: 700;
+}
+n-rich-text .k.italic {
+  font-style: italic;
+}
+n-rich-text .k.quote,
+n-rich-text .linkrow .k:last-child {
+  border-right: 0;
+}
+n-rich-text .k.end {
+  margin-left: auto;
+  border-right: 0;
+  border-left: var(--n-line) solid var(--n-rule);
+}
+n-rich-text .k[aria-pressed='true'] {
+  background: var(--n-fill);
+}
+@media (hover: hover) and (pointer: fine) {
+  /* A mouse needs no finger's 44px: the keys are a slim line over the text. */
+  n-rich-text .k {
+    height: var(--n-size-key);
+  }
+  n-rich-text .k:hover:not(:disabled, [aria-pressed='true']) {
+    background: var(--n-hover);
+  }
+}
+n-rich-text .k:active:not(:disabled) {
+  background: var(--n-fill);
+  transition: none;
+}
+n-rich-text .k:disabled {
+  color: var(--n-text-faint);
+  cursor: default;
+}
+n-rich-text .k:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: -2px;
+}
+n-rich-text .linkrow input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--n-space-3);
+  border: 0;
+  border-right: var(--n-line) solid var(--n-rule);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-value);
+}
+n-rich-text .linkrow input:focus-visible {
+  outline: none;
+}
+n-rich-text .why {
+  margin: 0;
+  padding: var(--n-space-2) var(--n-space-3);
+  border-bottom: var(--n-line) solid var(--n-rule);
+  font: var(--n-type-sub);
+}
+/* The text, as .markdown draws an answer (shared/markdown.scss), so the page reads as it is sent. */
+n-rich-text .area,
+n-rich-text .shown {
+  display: block;
+  min-height: 132px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: var(--n-space-3);
+  color: var(--n-text);
+  font: var(--n-type-body);
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+n-rich-text.off .shown {
+  min-height: 0;
+  max-height: none;
+}
+n-rich-text .area:focus {
+  outline: none;
+}
+/* Kept while the preview shows, so the caret and the undo history come back with it. */
+n-rich-text .area[hidden] {
+  display: none;
+}
+n-rich-text .area.empty::before {
+  content: attr(data-placeholder);
+  color: var(--n-text-faint);
+  pointer-events: none;
+}
+n-rich-text .area > :first-child {
+  margin-top: 0;
+}
+n-rich-text .area p,
+n-rich-text .area ul,
+n-rich-text .area ol,
+n-rich-text .area blockquote {
+  margin: 0 0 var(--n-space-2);
+}
+n-rich-text .area ul,
+n-rich-text .area ol {
+  padding-left: 22px;
+}
+n-rich-text .area li::marker {
+  color: var(--n-text-faint);
+}
+n-rich-text .area blockquote {
+  padding-left: var(--n-space-3);
+  border-left: var(--n-line-mark) solid var(--n-rule-strong);
+  color: var(--n-text-muted);
+}
+n-rich-text .area a {
+  color: var(--n-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+n-rich-text .area strong,
+n-rich-text .area b {
+  font-weight: 600;
+}

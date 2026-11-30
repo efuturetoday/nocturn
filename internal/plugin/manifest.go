@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/efuturetoday/nocturn/internal/extension"
+	"github.com/efuturetoday/nocturn/internal/widget"
 )
 
 // Manifest is a plugin's static declaration (sidecar plugin.json).
@@ -37,6 +38,14 @@ type Manifest struct {
 	Tools   []ToolDecl  `json:"tools"`
 	Uses    []string    `json:"uses"`  // base tool names the guest may call ("*" = all); its cage
 	OAuth   []OAuthDecl `json:"oauth"` // OAuth2 providers the host runs on its behalf
+
+	// The extension points beside the tools (ADR-37, extend.go): the exact hosts its code reaches, the
+	// widget templates it offers, the settings a person fills in (a form schema; values in the
+	// extension's config.json), and the fields of the household profile its code reads.
+	Hosts    []string          `json:"hosts,omitempty"`
+	Widgets  []widget.Template `json:"widgets,omitempty"`
+	Settings json.RawMessage   `json:"settings,omitempty"`
+	Profile  []string          `json:"profile,omitempty"`
 
 	extension.Decl
 }
@@ -56,10 +65,20 @@ type OAuthDecl struct {
 }
 
 // ToolDecl declares a tool the plugin exposes to the model.
+//
+// Target says which arguments name what the tool acts on (extension.Target). With one, the tool's node
+// in the permission tree has a target type and its patterns beneath it, and every call's targets are
+// read host-side and decided before the guest runs. Without one the tool is decided whole.
+//
+// ReadOnly declares that a call only reads: it changes nothing anywhere, so a widget may repeat it on
+// its own (a template's source must be one). It is the publisher's claim, reviewed with the manifest;
+// absent is false, so a tool nobody declared is never a source.
 type ToolDecl struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Parameters  json.RawMessage `json:"parameters"` // JSON-schema object
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	Parameters  json.RawMessage  `json:"parameters"` // JSON-schema object
+	Target      extension.Target `json:"target,omitzero"`
+	ReadOnly    bool             `json:"readOnly,omitempty"`
 }
 
 // CredentialDecl declares a credential the host injects for the plugin (never seen by the plugin).
@@ -97,18 +116,31 @@ func (m Manifest) Validate() error {
 		if json.Unmarshal(t.Parameters, &obj) != nil || obj["type"] != "object" {
 			return fmt.Errorf("plugin: tool %q parameters must be a JSON object schema", t.Name)
 		}
+		if t.Target.Mapped() || len(t.Target.Args) > 0 {
+			if err := t.Target.Validate(); err != nil {
+				return fmt.Errorf("plugin: tool %q: %w", t.Name, err)
+			}
+		}
+	}
+	// A plugin's tool declares its own target, beside its schema; the map by tool name is how an MCP
+	// server's publisher maps tools nocturn only learns of when it connects.
+	if len(m.Targets) > 0 {
+		return errors.New("plugin: targets belong on each tool (\"target\"), not beside the tools")
 	}
 	// The shared half — config types, credential names, config references — is validated once, by the
 	// package that defines it. What follows is the part that is a PLUGIN's own: a plugin's guest only
 	// ever reaches a credential through an HTTP request the host makes for it, so a credential without
-	// a host and a header could never be injected anywhere.
+	// a host and a header or a query parameter could never be injected anywhere.
 	if err := m.Decl.Validate(); err != nil {
 		return fmt.Errorf("plugin: %w", err)
 	}
+	if err := m.validateExtensionPoints(); err != nil {
+		return err
+	}
 	credentialNames := map[string]bool{}
 	for _, c := range m.Credentials {
-		if c.Host == "" || c.Header == "" {
-			return fmt.Errorf("plugin: credential %q needs a host and a header", c.Name)
+		if c.Host == "" || !c.Injected() {
+			return fmt.Errorf("plugin: credential %q needs a host and a header or a query parameter", c.Name)
 		}
 		// A plugin EXECUTES: its guest carries the plugin's owner on the context, so its credential
 		// can be confined to its own calls. AudienceModel exists for the opposite case — a skill,
@@ -183,6 +215,26 @@ type Loaded struct {
 	Skill    string // the bundled SKILL.md, verbatim; empty when there is none
 }
 
+// ParseManifest reads and validates a plugin.json, every extension point included (widget templates,
+// settings, profile fields), without anything else of the plugin. fallbackName is the plugin's name
+// when the manifest gives none (its folder). Load and the catalog's build both run it, so a manifest
+// that would not load never ships.
+func ParseManifest(data []byte, fallbackName string) (Manifest, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var m Manifest
+	if err := dec.Decode(&m); err != nil {
+		return Manifest{}, fmt.Errorf("plugin: parse manifest: %w", err)
+	}
+	if m.Name == "" {
+		m.Name = fallbackName
+	}
+	if err := m.Validate(); err != nil {
+		return Manifest{}, err
+	}
+	return m, nil
+}
+
 // Load reads dir/plugin.json (validated) and the artifact (plugin.wasm XOR plugin.js) WITHOUT
 // executing anything.
 func Load(dir string) (Loaded, error) {
@@ -190,18 +242,10 @@ func Load(dir string) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, fmt.Errorf("plugin: read manifest: %w", err)
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var m Manifest
-	if err := dec.Decode(&m); err != nil {
-		return Loaded{}, fmt.Errorf("plugin: parse manifest: %w", err)
-	}
 	// The name defaults to the plugin's folder; a manifest name may override it (the shared
 	// discovery rule — Discover warns on a mismatch). Identity is the folder either way.
-	if m.Name == "" {
-		m.Name = filepath.Base(dir)
-	}
-	if err := m.Validate(); err != nil {
+	m, err := ParseManifest(data, filepath.Base(dir))
+	if err != nil {
 		return Loaded{}, err
 	}
 

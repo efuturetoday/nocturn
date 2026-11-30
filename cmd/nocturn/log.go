@@ -11,7 +11,7 @@ import (
 
 	"github.com/lmittmann/tint"
 
-	"github.com/efuturetoday/nocturn/internal/tools"
+	"github.com/efuturetoday/nocturn/internal/turnctx"
 )
 
 // newLogger builds the DIAGNOSTIC logger — human-readable operator output answering "what is it
@@ -145,7 +145,7 @@ type ctxHandler struct {
 }
 
 func (h ctxHandler) Handle(ctx context.Context, r slog.Record) error {
-	id := tools.ChatID(ctx)
+	id := turnctx.ChatID(ctx)
 	prefix := h.badge && h.component != ""
 	if id != "" || prefix {
 		r = r.Clone()

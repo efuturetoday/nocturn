@@ -6,12 +6,14 @@
 //   - Apply — one live event folded onto the state.
 //
 // It is the Go sibling of the mobile client's chat-model.ts and follows it deliberately, down to the
-// merge rules; the convergence test (a live sequence against the snapshot of its end state) pins the
-// two paths together the same way. Keeping it free of go-tui is what makes the terminal UI testable
+// merge rules. Two tests pin it: one within each language (a live sequence against the snapshot of
+// its end state), and one across them — internal/serve writes a stream as the daemon sends it plus
+// this fold's view after every step, and the app's convergence.spec.ts must arrive at the same views. Keeping it free of go-tui is what makes the terminal UI testable
 // without a PTY, and what lets the renderer change without touching the fold.
 package transcript
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -57,13 +59,18 @@ type Tool struct {
 	// client drops nested tokens; a terminal has the room to show them, so they land here instead
 	// of in the top-level answer.
 	Stream string
+	// Blocks is what the call showed the person (a chart, a table, a page): the app draws them, a
+	// terminal names them.
+	Blocks []agentkit.Block
 }
 
 // Block is one bubble: a user message, an assistant turn (its text, reasoning and whole tool
-// forest), or a notice.
+// forest), or a notice. About is the one line a user message's context stands as (AboutOf), never
+// the context itself: Text is the person's words alone.
 type Block struct {
 	Role      Role
 	Text      string
+	About     string
 	Think     string
 	Tools     []Tool
 	Err       string
@@ -89,8 +96,8 @@ func Seed(msgs []agentkit.Message, forest [][]chat.ToolNode, inf chat.InflightTu
 	if !inf.Running {
 		return v
 	}
-	if inf.Input != "" {
-		v = PushUser(v, inf.Input)
+	if inf.Input != "" || inf.Context != "" {
+		v = PushUser(v, inf.Input, AboutOf(inf.Context, inf.ContextLabel))
 	}
 	for _, ev := range inf.Events {
 		v = Apply(v, ev, now)
@@ -147,6 +154,7 @@ func Apply(v View, ev agentkit.Event, now time.Time) View {
 			Result:   e.Result,
 			Err:      errText(e.Err),
 			Duration: e.Duration,
+			Blocks:   e.Blocks,
 		})
 
 	case agentkit.TurnEnd:
@@ -166,10 +174,21 @@ func Apply(v View, ev agentkit.Event, now time.Time) View {
 	return v
 }
 
-// PushUser echoes the user's message as its own block. Running is the caller's to set — a submit
-// and a replayed in-flight input push the same block for different reasons.
-func PushUser(v View, text string) View {
-	return View{Blocks: append(slices.Clone(v.Blocks), Block{Role: User, Text: text}), Running: v.Running}
+// PushUser echoes the user's message as its own block, about the line its context stands as ("" for
+// none). Running is the caller's to set — a submit and a replayed in-flight input push the same block
+// for different reasons.
+func PushUser(v View, text, about string) View {
+	return View{Blocks: append(slices.Clone(v.Blocks), Block{Role: User, Text: text, About: about}), Running: v.Running}
+}
+
+// AboutOf is the line a user message's context stands as: its label, "With context" when it has
+// none, and "" when the message carries no context. The app's chip says the same (chat-model.ts,
+// aboutOf).
+func AboutOf(context, label string) string {
+	if context == "" {
+		return ""
+	}
+	return cmp.Or(label, "With context")
 }
 
 // PushNotice appends the UI's own line: a notification, a slash command's answer, an error.
@@ -269,7 +288,7 @@ func snapshotBlocks(msgs []agentkit.Message, forest [][]chat.ToolNode) []Block {
 		case agentkit.RoleUser:
 			turn++
 			current = -1
-			out = append(out, Block{Role: User, Text: m.Content})
+			out = append(out, Block{Role: User, Text: m.Said(), About: AboutOf(m.Context, m.ContextLabel)})
 			continue
 		}
 		// A later assistant message of the same turn: merge its text. Its tools were already
@@ -329,6 +348,7 @@ func forestTools(nodes []chat.ToolNode) []Tool {
 			Result:   n.Result,
 			Err:      n.Err,
 			Duration: time.Duration(n.DurationMs) * time.Millisecond,
+			Blocks:   n.Blocks,
 		})
 	}
 	return tools

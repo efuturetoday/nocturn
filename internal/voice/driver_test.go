@@ -3,9 +3,7 @@ package voice_test
 import (
 	"context"
 	"errors"
-	"io"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -14,170 +12,36 @@ import (
 	"github.com/efuturetoday/nocturn/internal/voice"
 )
 
-// --- fakes -----------------------------------------------------------------
-
-// fakeLive hands out one scripted session. The test pushes events onto it and reads back what the
-// driver sent, so a whole conversation runs with no provider and no network.
-type fakeLive struct {
-	sess *fakeSession
-	conv []agentkit.Message
-	spec []agentkit.ToolSpec
-}
-
-func (f *fakeLive) Open(_ context.Context, conv []agentkit.Message, tools []agentkit.ToolSpec) (agentkit.LiveSession, error) {
-	f.conv, f.spec = conv, tools
-	return f.sess, nil
-}
-
-type fakeSession struct {
-	events  chan agentkit.LiveEvent
-	audio   chan []byte
-	results chan agentkit.ToolResult
-	notes   chan string
-	once    sync.Once
-}
-
-func newSession() *fakeSession {
-	return &fakeSession{
-		events:  make(chan agentkit.LiveEvent, 16),
-		audio:   make(chan []byte, 16),
-		results: make(chan agentkit.ToolResult, 16),
-		notes:   make(chan string, 16),
-	}
-}
-
-func (s *fakeSession) SendAudio(_ context.Context, pcm []byte) error { s.audio <- pcm; return nil }
-
-// An interim result is an announcement, not the answer: it goes to notes so a test can assert on
-// each independently.
-func (s *fakeSession) SendResult(_ context.Context, r agentkit.ToolResult) error {
-	if r.Pending {
-		s.notes <- r.Result
-		return nil
-	}
-	s.results <- r
-	return nil
-}
-func (s *fakeSession) Events() <-chan agentkit.LiveEvent { return s.events }
-func (s *fakeSession) Close() error                      { s.once.Do(func() { close(s.events) }); return nil }
-func (s *fakeSession) push(ev agentkit.LiveEvent)        { s.events <- ev }
-
-// fakeDevice is a satellite that never speaks unless the test tells it to.
-type fakeDevice struct {
-	heard chan struct{}
-
-	mic        chan []byte
-	played     chan []byte
-	interrupts chan struct{}
-	waiting    chan bool
-}
-
-func newDevice() *fakeDevice {
-	return &fakeDevice{
-		waiting:    make(chan bool, 4),
-		mic:        make(chan []byte),
-		played:     make(chan []byte, 16),
-		interrupts: make(chan struct{}, 4),
-	}
-}
-
-func (d *fakeDevice) Recv(ctx context.Context) ([]byte, error) {
-	select {
-	case pcm, ok := <-d.mic:
-		if !ok {
-			return nil, io.EOF
-		}
-		return pcm, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (d *fakeDevice) Play(pcm []byte) error { d.played <- pcm; return nil }
-
-// Heard: silent by default, so a test that does not care about the idle window never trips it. A
-// test that does sends on heard itself.
-func (d *fakeDevice) Heard() <-chan struct{} { return d.heard }
-func (d *fakeDevice) Interrupt() error       { d.interrupts <- struct{}{}; return nil }
-
-// Waiting records that the conversation was blocked on a human, so a test can assert the device was
-// told — and told again when the wait ended.
-func (d *fakeDevice) Waiting(on bool) error {
-	select {
-	case d.waiting <- on:
-	default: // a test that does not care about this must not deadlock the approval it triggered
-	}
-	return nil
-}
-
-// fakeObserver reports what the session committed, which is also how a test observes that the
-// event loop has processed a turn — no sleeps.
-type fakeObserver struct{ said chan agentkit.Message }
-
-func newObserver() *fakeObserver { return &fakeObserver{said: make(chan agentkit.Message, 16)} }
-
-func (o *fakeObserver) Said(role agentkit.Role, text string) {
-	o.said <- agentkit.Message{Role: role, Content: text}
-}
-func (o *fakeObserver) ToolRan(string, string, string, error) {}
-
-// tool builds a named tool whose Call runs fn.
-func tool(name string, fn func(ctx context.Context, args string) (string, error)) agentkit.Tool {
-	t, err := agentkit.NewTool(name, "test tool", fn)
-	if err != nil {
-		panic(err)
-	}
-	return t
-}
-
-func toolset(t *testing.T, tools ...agentkit.Tool) agentkit.ToolSet {
-	t.Helper()
-	ts, err := agentkit.NewToolSet(tools...)
-	if err != nil {
-		t.Fatalf("NewToolSet: %v", err)
-	}
-	return ts
-}
-
-func allow() gate.Policy {
-	return gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.Allowed() })
-}
-
-// run starts a driver in the background and returns a func that waits for its transcript.
-func run(t *testing.T, d *voice.Driver, dev voice.Device, conv []agentkit.Message) func() []agentkit.Message {
-	t.Helper()
-	var (
-		msgs []agentkit.Message
-		err  error
-		done = make(chan struct{})
-	)
-	go func() {
-		defer close(done)
-		msgs, err = d.Run(t.Context(), dev, conv, nil)
-	}()
-	return func() []agentkit.Message {
-		t.Helper()
-		<-done
-		if err != nil && !errors.Is(err, context.Canceled) {
-			t.Fatalf("Run: %v", err)
-		}
-		return msgs
-	}
-}
-
-// --- tests -----------------------------------------------------------------
-
 // The whole point of the driver: tools reach the SAME ToolSet with no turn loop involved.
 func TestToolCall_RunsTheToolAndAnswersTheModel(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, tool("time_now", func(context.Context, string) (string, error) { return "12:00", nil }))
-	d := voice.New(&fakeLive{sess: sess}, ts, allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), allow(), gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "time_now", Args: "{}"})
 	got := <-sess.results
 	if got.ID != "c1" || got.Result != "12:00" || got.Err != nil {
 		t.Errorf("result = %+v, want c1/12:00/nil", got)
+	}
+	sess.Close()
+	wait()
+}
+
+// A result filter applies to what the model hears: the driver calls tools directly, so it applies
+// the filter itself (WithResultFilter), as a typed session's ToolSet.Call does.
+func TestResultFilter_AppliesToWhatTheModelHears(t *testing.T) {
+	sess, dev := newSession(), newDevice()
+	ts := toolset(t, tool("file_read", func(context.Context, string) (string, error) { return "key=S3CR3T", nil }))
+	redact := func(_ context.Context, _ string, out string, err error) (string, error) {
+		return strings.ReplaceAll(out, "S3CR3T", "[REDACTED]"), err
+	}
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), allow(), gate.NewMemGrants(), nil, voice.WithResultFilter(redact))
+	wait := run(t, d, dev, nil)
+
+	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "file_read", Args: "{}"})
+	if got := <-sess.results; got.Err != nil || got.Result != "key=[REDACTED]" {
+		t.Errorf("result = %q, %v; want it filtered", got.Result, got.Err)
 	}
 	sess.Close()
 	wait()
@@ -192,8 +56,8 @@ func TestGateDenial_ReachesTheModelAsAResult(t *testing.T) {
 		ran = true
 		return "leaked", nil
 	})))
-	deny := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.Denied() })
-	d := voice.New(&fakeLive{sess: sess}, ts, deny, gate.NewMemGrants(), nil)
+	deny := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.Denied() })
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), deny, gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "http_read", Args: "{}"})
@@ -213,8 +77,8 @@ func TestGateDenial_ReachesTheModelAsAResult(t *testing.T) {
 func TestAskWithoutApprover_FailsClosed(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, gate.Wrap(tool("file_read", func(context.Context, string) (string, error) { return "secret", nil })))
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallSession) })
-	d := voice.New(&fakeLive{sess: sess}, ts, ask, gate.NewMemGrants(), nil) // nil approver
+	ask := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallSession) })
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), ask, gate.NewMemGrants(), nil) // nil approver
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "file_read", Args: "{}"})
@@ -238,7 +102,7 @@ func TestPendingToolCall_DoesNotStallAudio(t *testing.T) {
 			return "", ctx.Err()
 		}
 	}))
-	d := voice.New(&fakeLive{sess: sess}, ts, allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), allow(), gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "slow", Args: "{}"})
@@ -264,7 +128,7 @@ func TestPendingToolCall_DoesNotStallAudio(t *testing.T) {
 
 func TestUnknownTool_IsAnsweredNotFatal(t *testing.T) {
 	sess, dev := newSession(), newDevice()
-	d := voice.New(&fakeLive{sess: sess}, toolset(t), allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "nope", Args: "{}"})
@@ -287,7 +151,7 @@ func TestOnlyCagedToolsAreDeclared(t *testing.T) {
 		tool("file_read", func(context.Context, string) (string, error) { return "", nil }),
 		tool("time_now", func(context.Context, string) (string, error) { return "", nil }),
 	)
-	d := voice.New(live, ts, allow(), gate.NewMemGrants(), nil)
+	d := voice.New(live, cage(ts), allow(), gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 	sess.Close()
 	wait() // live.spec is written by the driver's goroutine; read it only once Run has returned
@@ -310,7 +174,7 @@ func TestOnlyCagedToolsAreDeclared(t *testing.T) {
 
 func TestBargeIn_FlushesTheDeviceAndDropsTheHalfSpokenReply(t *testing.T) {
 	sess, dev := newSession(), newDevice()
-	d := voice.New(&fakeLive{sess: sess}, toolset(t), allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveUserText{Text: "what is the "})
@@ -335,7 +199,7 @@ func TestBargeIn_FlushesTheDeviceAndDropsTheHalfSpokenReply(t *testing.T) {
 
 func TestTranscript_KeepsSpokenOrderAndSeed(t *testing.T) {
 	sess, dev := newSession(), newDevice()
-	d := voice.New(&fakeLive{sess: sess}, toolset(t), allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil)
 	seed := []agentkit.Message{{Role: agentkit.RoleUser, Content: "earlier"}}
 	wait := run(t, d, dev, seed)
 
@@ -358,7 +222,7 @@ func TestTranscript_KeepsSpokenOrderAndSeed(t *testing.T) {
 func TestSystemPersona_IsSeededAheadOfHistory(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	live := &fakeLive{sess: sess}
-	d := voice.New(live, toolset(t), allow(), gate.NewMemGrants(), nil, voice.WithSystemFunc(func(string) string { return "be brief" }))
+	d := voice.New(live, cage(toolset(t)), allow(), gate.NewMemGrants(), nil, voice.WithSystemFunc(func(string, agentkit.ToolSet) string { return "be brief" }))
 	wait := run(t, d, dev, []agentkit.Message{{Role: agentkit.RoleUser, Content: "hi"}})
 
 	sess.Close()
@@ -371,7 +235,7 @@ func TestSystemPersona_IsSeededAheadOfHistory(t *testing.T) {
 // Microphone audio must reach the model unchanged — the satellite already produced the right rate.
 func TestMicrophoneAudio_GoesUpstreamVerbatim(t *testing.T) {
 	sess, dev := newSession(), newDevice()
-	d := voice.New(&fakeLive{sess: sess}, toolset(t), allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	dev.mic <- []byte{0x11, 0x22}
@@ -384,7 +248,7 @@ func TestMicrophoneAudio_GoesUpstreamVerbatim(t *testing.T) {
 
 func TestDeviceDisconnect_EndsTheSession(t *testing.T) {
 	sess, dev := newSession(), newDevice()
-	d := voice.New(&fakeLive{sess: sess}, toolset(t), allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil)
 
 	done := make(chan error, 1)
 	go func() {
@@ -401,7 +265,7 @@ func TestDeviceDisconnect_EndsTheSession(t *testing.T) {
 // The budget is a cost guard, not an error: a session nobody hung up must end on its own, quietly.
 func TestBudget_EndsTheSessionWithoutAnError(t *testing.T) {
 	sess, dev := newSession(), newDevice()
-	d := voice.New(&fakeLive{sess: sess}, toolset(t), allow(), gate.NewMemGrants(), nil,
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil,
 		voice.WithBudget(20*time.Millisecond))
 
 	done := make(chan error, 1)
@@ -419,7 +283,7 @@ func TestBudget_EndsTheSessionWithoutAnError(t *testing.T) {
 func TestToolResult_NotLateWhileTheCallerStillWaits(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, tool("time_now", func(context.Context, string) (string, error) { return "12:00", nil }))
-	d := voice.New(&fakeLive{sess: sess}, ts, allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), allow(), gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "time_now", Args: "{}"})
@@ -445,7 +309,7 @@ func TestToolResult_LateWhenTheConversationMovedOn(t *testing.T) {
 		}
 	}))
 	obs := newObserver()
-	d := voice.New(&fakeLive{sess: sess}, ts, allow(), gate.NewMemGrants(), nil, voice.WithObserver(obs))
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), allow(), gate.NewMemGrants(), nil, voice.WithObserver(obs))
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "slow", Args: "{}"})
@@ -468,30 +332,15 @@ func TestToolResult_LateWhenTheConversationMovedOn(t *testing.T) {
 	wait()
 }
 
-// blockingApprover stands in for a human still making up their mind: it does not answer until the
-// test says so.
-type blockingApprover struct{ release chan struct{} }
-
-var _ gate.Approver = blockingApprover{}
-
-func (b blockingApprover) Ask(ctx context.Context, a gate.Action, _ gate.Recall, _ []gate.Grant) (bool, gate.Grant, gate.Recall, error) {
-	select {
-	case <-b.release:
-		return true, gate.Grant{Kind: a.Kind, Target: a.Target}, gate.RecallNever, nil
-	case <-ctx.Done():
-		return false, gate.Grant{}, gate.RecallNever, ctx.Err()
-	}
-}
-
 // A pending call is opaque from the model's side — it cannot tell a slow server from a human
 // holding a phone. The note is the only way it learns which, so it must go out BEFORE the approver
 // blocks, not after.
 func TestPendingApproval_IsAnnouncedBeforeItBlocks(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, gate.Wrap(tool("file_read", func(context.Context, string) (string, error) { return "ok", nil })))
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
+	ask := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
 	appr := blockingApprover{release: make(chan struct{})}
-	d := voice.New(&fakeLive{sess: sess}, ts, ask, gate.NewMemGrants(), appr)
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), ask, gate.NewMemGrants(), appr)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "file_read", Args: "{}"})
@@ -513,8 +362,8 @@ func TestPendingApproval_IsAnnouncedBeforeItBlocks(t *testing.T) {
 func TestNoApprover_AnnouncesNothing(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, gate.Wrap(tool("file_read", func(context.Context, string) (string, error) { return "ok", nil })))
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
-	d := voice.New(&fakeLive{sess: sess}, ts, ask, gate.NewMemGrants(), nil)
+	ask := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), ask, gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "file_read", Args: "{}"})
@@ -534,9 +383,9 @@ func TestNoApprover_AnnouncesNothing(t *testing.T) {
 func TestCallsCancelled_UnwindsAPendingApproval(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, gate.Wrap(tool("file_read", func(context.Context, string) (string, error) { return "secret", nil })))
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
+	ask := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
 	appr := blockingApprover{release: make(chan struct{})} // never released: only the cancel frees it
-	d := voice.New(&fakeLive{sess: sess}, ts, ask, gate.NewMemGrants(), appr)
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), ask, gate.NewMemGrants(), appr)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "file_read", Args: "{}"})
@@ -561,7 +410,7 @@ func TestCallsCancelled_UnwindsAPendingApproval(t *testing.T) {
 func TestCallsCancelled_UnknownIDsAreHarmless(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, tool("time_now", func(context.Context, string) (string, error) { return "12:00", nil }))
-	d := voice.New(&fakeLive{sess: sess}, ts, allow(), gate.NewMemGrants(), nil)
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), allow(), gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveCallsCancelled{IDs: []string{"never-existed"}})
@@ -581,9 +430,9 @@ func TestCallsCancelled_UnknownIDsAreHarmless(t *testing.T) {
 func TestPendingApproval_IsShownOnTheDevice(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, gate.Wrap(tool("file_read", func(context.Context, string) (string, error) { return "ok", nil })))
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
+	ask := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
 	appr := blockingApprover{release: make(chan struct{})}
-	d := voice.New(&fakeLive{sess: sess}, ts, ask, gate.NewMemGrants(), appr)
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), ask, gate.NewMemGrants(), appr)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "file_read", Args: "{}"})
@@ -606,8 +455,8 @@ func TestPendingApproval_IsShownOnTheDevice(t *testing.T) {
 func TestNoApprover_ShowsNoWait(t *testing.T) {
 	sess, dev := newSession(), newDevice()
 	ts := toolset(t, gate.Wrap(tool("file_read", func(context.Context, string) (string, error) { return "ok", nil })))
-	ask := gate.PolicyFunc(func(gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
-	d := voice.New(&fakeLive{sess: sess}, ts, ask, gate.NewMemGrants(), nil)
+	ask := gate.PolicyFunc(func(context.Context, gate.Action) gate.Ruling { return gate.AskWith(gate.RecallNever) })
+	d := voice.New(&fakeLive{sess: sess}, cage(ts), ask, gate.NewMemGrants(), nil)
 	wait := run(t, d, dev, nil)
 
 	sess.push(agentkit.LiveToolCall{ID: "c1", Tool: "file_read", Args: "{}"})
@@ -616,6 +465,38 @@ func TestNoApprover_ShowsNoWait(t *testing.T) {
 	case on := <-dev.waiting:
 		t.Fatalf("showed a wait (%v) with no approver", on)
 	default:
+	}
+	sess.Close()
+	wait()
+}
+
+// A device that is an Observer too is told what the session said, beside the driver's own observer:
+// it is how a phone shows its user the transcript.
+type watchingDevice struct {
+	*fakeDevice
+	said chan agentkit.Message
+}
+
+func (w watchingDevice) Said(role agentkit.Role, text string) {
+	w.said <- agentkit.Message{Role: role, Content: text}
+}
+func (w watchingDevice) ToolRan(string, string, string, error) {}
+
+func TestDeviceObserver_HearsTheTranscript(t *testing.T) {
+	sess := newSession()
+	dev := watchingDevice{fakeDevice: newDevice(), said: make(chan agentkit.Message, 4)}
+	drv := newObserver()
+	d := voice.New(&fakeLive{sess: sess}, cage(toolset(t)), allow(), gate.NewMemGrants(), nil, voice.WithObserver(drv))
+	wait := run(t, d, dev, nil)
+
+	sess.push(agentkit.LiveUserText{Text: "hi"})
+	sess.push(agentkit.LiveTurnDone{})
+
+	if got := <-dev.said; got.Role != agentkit.RoleUser || got.Content != "hi" {
+		t.Errorf("device heard %+v", got)
+	}
+	if got := <-drv.said; got.Content != "hi" {
+		t.Errorf("driver observer heard %+v", got)
 	}
 	sess.Close()
 	wait()

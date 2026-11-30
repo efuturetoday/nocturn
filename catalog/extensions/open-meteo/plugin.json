@@ -1,0 +1,91 @@
+{
+  "name": "open-meteo",
+  "version": "1",
+  "tools": [
+    {
+      "name": "forecast",
+      "description": "The temperature now and its forecast at one of the household's places, from Open-Meteo: hourly for the next 24 hours (span hours) or the daily highs and lows for 7 days (span days). The place is a name from the household profile, such as home.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "place": { "type": "string", "description": "A place of the household profile, e.g. home" },
+          "span": { "type": "string", "enum": ["hours", "days"], "description": "hours: the next 24 hours; days: the next 7 days (default hours)" }
+        },
+        "required": ["place"]
+      },
+      "target": { "type": "glob", "args": ["/place"] },
+      "readOnly": true
+    }
+  ],
+  "uses": ["http_read"],
+  "hosts": ["api.open-meteo.com"],
+  "profile": ["places"],
+  "widgets": [
+    {
+      "id": "now",
+      "title": "Temperature now",
+      "description": "The temperature at a place now, and what the sky is doing.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "place": { "type": "string", "title": "Place", "default": "home", "maxLength": 64 }
+        }
+      },
+      "source": { "tool": "forecast", "args": { "place": "{{param.place}}", "span": "hours" } },
+      "refresh": { "interval": { "every": "30m" } },
+      "runs": "background",
+      "places": ["chat", "pinned"],
+      "map": {
+        "temp": "$.now.temp | number:1",
+        "text": "$.now.text",
+        "sky": { "lookup": ["$.now.code", "$.now.day"], "table": { "0/0, 1/0": "clear-night", "2/0": "partly-cloudy-night", "0, 1": "clear", "2": "partly-cloudy", "3": "cloudy", "45, 48": "fog", "51, 53, 55, 56, 57": "drizzle", "61, 63, 65, 66, 67, 80, 81, 82": "rain", "71, 73, 75, 77, 85, 86": "snow", "95, 96, 99": "thunderstorm" } },
+        "air": { "lookup": ["$.now.code", "$.now.day"], "table": { "0/1, 1/1": "sun", "45, 48": "fog", "51, 53, 55, 56, 57": "drizzle", "61, 63, 65, 66, 67, 80, 81, 82": "rain", "71, 73, 75, 77, 85, 86": "snow", "95, 96, 99": "storm" } }
+      },
+      "demo": {"place": "home", "now": {"temp": 7.4, "code": 61, "day": 1, "text": "Light rain"}, "series": []},
+      "view": { "stat": { "value": "temp", "unit": "°C", "caption": "text", "glyph": { "from": "sky" }, "ambient": { "from": "air" } } },
+      "controls": [ { "picker": { "param": "place", "places": true } } ]
+    },
+    {
+      "id": "curve",
+      "title": "Temperature",
+      "description": "The temperature over the next day or the next week at a place.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "place": { "type": "string", "title": "Place", "default": "home", "maxLength": 64 },
+          "span": { "type": "string", "title": "Span", "enum": ["hours", "days"], "default": "hours" }
+        }
+      },
+      "source": { "tool": "forecast", "args": { "place": "{{param.place}}", "span": "{{param.span}}" } },
+      "refresh": { "interval": { "every": "30m" } },
+      "runs": "background",
+      "places": ["chat", "pinned"],
+      "map": {
+        "series": { "each": "$.series", "fields": { "time": "@.time", "temp": "@.temp", "kind": "@.kind" } },
+        "temp": "$.now.temp | number:1",
+        "text": "$.now.text",
+        "sky": { "lookup": ["$.now.code", "$.now.day"], "table": { "0/0, 1/0": "clear-night", "2/0": "partly-cloudy-night", "0, 1": "clear", "2": "partly-cloudy", "3": "cloudy", "45, 48": "fog", "51, 53, 55, 56, 57": "drizzle", "61, 63, 65, 66, 67, 80, 81, 82": "rain", "71, 73, 75, 77, 85, 86": "snow", "95, 96, 99": "thunderstorm" } },
+        "air": { "lookup": ["$.now.code", "$.now.day"], "table": { "0/1, 1/1": "sun", "45, 48": "fog", "51, 53, 55, 56, 57": "drizzle", "61, 63, 65, 66, 67, 80, 81, 82": "rain", "71, 73, 75, 77, 85, 86": "snow", "95, 96, 99": "storm" } }
+      },
+      "demo": {"place": "home", "now": {"temp": 7.4, "code": 61, "day": 1, "text": "Light rain"}, "series": [{"time": "2026-11-30T06:00", "temp": 4.1, "kind": "temp"}, {"time": "2026-11-30T07:00", "temp": 3.8, "kind": "temp"}, {"time": "2026-11-30T08:00", "temp": 4.2, "kind": "temp"}, {"time": "2026-11-30T09:00", "temp": 5.0, "kind": "temp"}, {"time": "2026-11-30T10:00", "temp": 6.3, "kind": "temp"}, {"time": "2026-11-30T11:00", "temp": 7.5, "kind": "temp"}, {"time": "2026-11-30T12:00", "temp": 8.6, "kind": "temp"}, {"time": "2026-11-30T13:00", "temp": 9.4, "kind": "temp"}, {"time": "2026-11-30T14:00", "temp": 9.8, "kind": "temp"}, {"time": "2026-11-30T15:00", "temp": 9.6, "kind": "temp"}, {"time": "2026-11-30T16:00", "temp": 8.9, "kind": "temp"}, {"time": "2026-11-30T17:00", "temp": 7.9, "kind": "temp"}, {"time": "2026-11-30T18:00", "temp": 7.0, "kind": "temp"}, {"time": "2026-11-30T19:00", "temp": 6.4, "kind": "temp"}, {"time": "2026-11-30T20:00", "temp": 5.9, "kind": "temp"}, {"time": "2026-11-30T21:00", "temp": 5.5, "kind": "temp"}, {"time": "2026-11-30T22:00", "temp": 5.2, "kind": "temp"}, {"time": "2026-11-30T23:00", "temp": 4.9, "kind": "temp"}, {"time": "2026-12-01T00:00", "temp": 4.7, "kind": "temp"}, {"time": "2026-12-01T01:00", "temp": 4.5, "kind": "temp"}, {"time": "2026-12-01T02:00", "temp": 4.3, "kind": "temp"}, {"time": "2026-12-01T03:00", "temp": 4.2, "kind": "temp"}, {"time": "2026-12-01T04:00", "temp": 4.0, "kind": "temp"}, {"time": "2026-12-01T05:00", "temp": 3.9, "kind": "temp"}]},
+      "view": {
+        "chart": {
+          "data": "series",
+          "spec": {
+            "mark": { "type": "line", "interpolate": "monotone", "point": false },
+            "encoding": {
+              "x": { "field": "time", "type": "temporal", "title": null },
+              "y": { "field": "temp", "type": "quantitative", "title": "°C" },
+              "color": { "field": "kind", "type": "nominal", "title": null }
+            }
+          }
+        }
+      },
+      "controls": [
+        { "segment": { "param": "span", "options": [ { "label": "Hours", "value": "hours" }, { "label": "Days", "value": "days" } ] } },
+        { "picker": { "param": "place", "places": true } },
+        { "drill": { "label": "Now", "view": { "stat": { "value": "temp", "unit": "°C", "caption": "text", "glyph": { "from": "sky" }, "ambient": { "from": "air" } } } } }
+      ]
+    }
+  ]
+}

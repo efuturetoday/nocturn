@@ -1,0 +1,25 @@
+:host {
+  --n-meter-cell: var(--n-rule);
+  --n-meter-lit: var(--n-text);
+
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+i {
+  flex: 1;
+  height: 8px;
+  background: var(--n-meter-cell);
+}
+i.on {
+  background: var(--n-meter-lit);
+}
+.readout {
+  flex: none;
+  width: 46px;
+  text-align: right;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}

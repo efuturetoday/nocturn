@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/efuturetoday/nocturn/internal/fsutil"
 )
 
 // indexVersion is the on-disk format. A file written by a newer nocturn is refused rather than
@@ -19,7 +21,7 @@ const indexVersion = 1
 // Index is everything known about a workspace's documents: which files were seen, what they hashed
 // to, and the passages and vectors they produced.
 //
-// It lives OUTSIDE the mount, beside grants.json. The corpus is data the model may read and write;
+// It lives OUTSIDE the mount, beside permissions.json. The corpus is data the model may read and write;
 // the index is host state — hashes, offsets, vectors — and a model that could edit it could point a
 // search result at text that is not in the file.
 //
@@ -134,11 +136,7 @@ func (ix *Index) save(path string) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsutil.WriteFileAtomic(path, data, 0o600)
 }
 
 // encodeVector packs a vector as base64 of little-endian float32.

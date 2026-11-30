@@ -105,10 +105,10 @@ func TestJoinList_AllowedWithEnrol(t *testing.T) {
 // A device that may not approve is handed no broker at all — absence of authority rather than a
 // check. presence.set then has nothing to record, and must say nothing rather than dereference it:
 // SetActive locks through a pointer receiver, so the nil would panic the read loop and take the
-// connection with it. The symptom is a satellite that silently drops the moment it reports
-// foreground, which reads as a network fault.
+// connection with it. The symptom is a device that silently drops the moment it reports foreground,
+// which reads as a network fault. (An appliance is refused presence.set before it gets that far.)
 func TestPresenceSet_SurvivesWithoutABroker(t *testing.T) {
-	for _, class := range []auth.Class{auth.ClassAppliance, auth.ClassTool} {
+	for _, class := range []auth.Class{auth.ClassTool} {
 		t.Run(string(class), func(t *testing.T) {
 			conn, ctx := gateDaemon(t, class)
 
@@ -167,12 +167,13 @@ func TestServeOn_ArmsTheBootstrapUnlessSomethingCanEnrol(t *testing.T) {
 	}
 }
 
-// Changing the household's set of workspaces takes `manage`. Listing does not — which workspaces
-// exist is context, and every paired device already names one on every chat command.
-func TestWorkspaceCommands_RefusedWithoutManage(t *testing.T) {
-	conn, ctx := gateDaemon(t, auth.ClassAppliance)
+// Changing the household's set of workspaces takes `manage`, and an appliance does not even list
+// them: its bearer opens a spoken session in its room and nothing a surface does.
+func TestWorkspaceCommands_RefusedToAnAppliance(t *testing.T) {
+	conn, ctx, _, spaces := gateDaemonAll(t, auth.ClassAppliance)
 
 	for _, cmd := range []map[string]any{
+		{"cmd": "workspace.list"},
 		{"cmd": "workspace.create", "name": "work"},
 		{"cmd": "workspace.rename", "name": workspace.DefaultWorkspace, "title": "Zuhause"},
 		{"cmd": "workspace.delete", "name": "work"},
@@ -183,13 +184,8 @@ func TestWorkspaceCommands_RefusedWithoutManage(t *testing.T) {
 			t.Fatalf("%v was refused with no reason: %v", cmd["cmd"], got)
 		}
 	}
-
-	// Listing still works, and the refusals changed nothing.
-	send(t, conn, ctx, map[string]any{"cmd": "workspace.list"})
-	got := awaitType(t, conn, ctx, "workspace.list")
-	items, _ := got["items"].([]any)
-	if len(items) != 1 {
-		t.Fatalf("a refused create still changed the set: %v", got)
+	if names := spaces.Names(); len(names) != 1 {
+		t.Fatalf("a refused create still changed the set: %v", names)
 	}
 }
 

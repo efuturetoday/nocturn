@@ -1,0 +1,135 @@
+@use 'sass:math';
+
+/* The welcome mark and the slogan under it. The motion is a-spec's: it starts by itself only on the
+   app's first showing and is over within 5 s (the name typed in, then one breath of the caret);
+   reduced motion shows the still mark. */
+:host {
+  /* The name's letters: NAME in greeting.ts. */
+  --n-greet-letters: 7;
+  --n-greet-gap: 10px;
+  /* One letter's advance in the Mono mark, which is what the caret steps back per letter not typed. */
+  --n-greet-advance: calc(1ch + var(--n-track-title));
+  --n-greet-typed: calc(var(--n-greet-letters) * var(--n-dur-type));
+  /* The low of a breath: dim, not out, as a sleeping machine's light. */
+  --n-greet-dim: 0.15;
+  --n-greet-blinks: 3;
+  --n-greet-blink: calc(2 * var(--n-dur-fast));
+
+  display: block;
+}
+
+/* The mark: lowercase Mono and a block caret. Every letter is laid out from the start, so the line
+   never changes its width; typing shows their ink one after another, and the caret steps along by
+   transform. */
+h1 {
+  margin: 0;
+  font: var(--n-type-big);
+  letter-spacing: var(--n-track-title);
+  color: var(--n-text);
+}
+.mark {
+  display: flex;
+  align-items: center;
+  gap: var(--n-greet-gap);
+}
+.caret {
+  position: relative;
+  width: 0.5em;
+  height: 1em;
+  background: var(--n-text);
+}
+/* The caret is drawn small; a finger finds it at the target size. Nothing else stands there. */
+.caret::before {
+  position: absolute;
+  inset: calc((1em - var(--n-size-target)) / 2) calc((0.5em - var(--n-size-target)) / 2);
+  content: '';
+}
+
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.words {
+  margin-top: var(--n-space-2);
+}
+p {
+  margin: 0;
+}
+.lead {
+  text-wrap: balance;
+  font: var(--n-type-body);
+  color: var(--n-text-muted);
+}
+
+/* Motion only where it is allowed; under reduced motion, or with it reduced at the start (still),
+   the mark stands as it is laid out. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Typing: letter n is unseen for n beats, the caret stands after the letters seen so far (before
+     the first, one beat), then breathes for as long as it shows; the words come in when the name is
+     complete. */
+  @for $i from 1 through 7 {
+    :host(.typing) .letter:nth-child(#{$i}) {
+      animation: n-greet-unseen calc(#{$i} * var(--n-dur-type)) step-end;
+    }
+  }
+  :host(.typing) .caret {
+    animation:
+      n-greet-follow var(--n-greet-typed) step-end,
+      n-greet-breathe var(--n-dur-breathe) ease-in-out var(--n-greet-typed) infinite;
+  }
+  :host(.typing) .words {
+    animation: n-greet-appear var(--n-dur-decay) ease-out var(--n-greet-typed) backwards;
+  }
+  /* Back on the page later: the name stands typed, and the caret breathes. */
+  :host(:not(.typing, .still)) .caret:not(.wake) {
+    animation: n-greet-breathe var(--n-dur-breathe) ease-in-out infinite;
+  }
+  /* Woken by a tap: a quick blink, then it breathes on. */
+  .caret.wake {
+    animation:
+      n-greet-blink var(--n-greet-blink) step-end var(--n-greet-blinks),
+      n-greet-breathe var(--n-dur-breathe) ease-in-out calc(var(--n-greet-blinks) * var(--n-greet-blink)) infinite;
+  }
+}
+
+@keyframes n-greet-unseen {
+  from,
+  to {
+    opacity: 0;
+  }
+}
+/* Beat k (of seven) stands the caret after k letters; before the first it stands where the first
+   will be. step-end holds each until the next. */
+@keyframes n-greet-follow {
+  0% {
+    transform: translateX(calc(-1 * var(--n-greet-letters) * var(--n-greet-advance) - var(--n-greet-gap)));
+  }
+  @for $k from 1 through 6 {
+    #{math.percentage(math.div($k, 7))} {
+      transform: translateX(calc(#{$k - 7} * var(--n-greet-advance)));
+    }
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes n-greet-breathe {
+  50% {
+    opacity: var(--n-greet-dim);
+  }
+}
+@keyframes n-greet-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes n-greet-appear {
+  from {
+    opacity: 0;
+  }
+}

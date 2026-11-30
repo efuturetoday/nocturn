@@ -11,7 +11,7 @@ import (
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
-// WorkspaceReload re-runs a workspace's discovery (client → server).
+// WorkspaceReloadCmd re-runs a workspace's discovery (client → server).
 //
 // It is the answer for everything that changed on disk without going through a command: a skill
 // folder copied in, an agent edited, a PERSONA.md rewritten, an MCP server that was down when the
@@ -19,8 +19,8 @@ import (
 // MCP handshake on a timer against other people's servers, and a filesystem watcher would mean a
 // dependency, recursive watch management and events that get dropped under load (see
 // internal/knowledge/watch.go, which made the same call for the same reasons). So it is asked for.
-type WorkspaceReload struct {
-	Cmd string `json:"cmd"`
+type WorkspaceReloadCmd struct {
+	Cmd string `json:"cmd" tstype:"'workspace.reload'"`
 	Ws  string `json:"ws"`
 }
 
@@ -30,7 +30,7 @@ type WorkspaceReload struct {
 // apiece, on a connection whose read loop would otherwise be unable to carry a chat message. Both
 // lists go out when it lands, because discovery decides both — this is exactly the command that
 // exists for the case where the caller does not know which of them changed.
-func (c *conn) reload(ws *workspace.Workspace) {
+func (c *conn) reload(ws extensions) {
 	log := c.log.With("ws", ws.Name())
 	log.Info("reloading the workspace")
 	go func() {
@@ -82,7 +82,7 @@ func handleReload(w http.ResponseWriter, r *http.Request, spaces *workspace.Regi
 	if body.Ws == "" {
 		body.Ws = workspace.DefaultWorkspace
 	}
-	ws, ok := spaces.Get(body.Ws)
+	ws, ok := lookup(spaces, body.Ws)
 	if !ok {
 		http.Error(w, "unknown workspace", http.StatusNotFound)
 		return

@@ -1,0 +1,23 @@
+:host {
+  display: block;
+}
+/* A picture's preview under its sub-line: small, cropped to a 4:3 tile. */
+.preview {
+  width: 96px;
+  height: 72px;
+  margin-top: var(--n-space-2);
+}
+/* A file that cannot go says why, in the danger colour, under its name. */
+.problem {
+  display: block;
+  font: var(--n-type-sub);
+  color: var(--n-danger);
+}
+.why {
+  margin-top: var(--n-space-2);
+}
+.limits {
+  margin: var(--n-space-3) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}

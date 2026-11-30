@@ -94,7 +94,7 @@ func TestConfirmJoin_WrongCodeIncrementsAndCaps(t *testing.T) {
 	wrong := mutateDigit(code)
 
 	// joinMaxTries (5) wrong attempts drop the join entirely.
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if _, err := s.ConfirmJoin(id, wrong, auth.ClassApp); !errors.Is(err, auth.ErrPairing) {
 			t.Fatalf("wrong attempt %d: got %v, want ErrPairing", i, err)
 		}

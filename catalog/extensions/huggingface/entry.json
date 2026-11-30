@@ -6,5 +6,9 @@
     "dev",
     "research"
   ],
-  "serial": 1
+  "category": "developer",
+  "publisher": "Hugging Face",
+  "pitch": "Find models, datasets and papers on the Hub.",
+  "example": "Which small models are good at German speech?",
+  "serial": 2
 }

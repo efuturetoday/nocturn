@@ -1,0 +1,52 @@
+/* The page is drawn edge to edge in the box: it has its own margins. Until it runs, a line under it
+   says so and carries Run. */
+:host {
+  display: block;
+}
+.run {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  min-height: 44px;
+  margin-top: var(--n-space-2);
+  border-top: var(--n-line) solid var(--n-rule);
+}
+.note {
+  flex: 1;
+  min-width: 0;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.key {
+  position: relative;
+  height: 26px;
+  padding: 0 var(--n-space-3);
+  border: var(--n-line) solid var(--n-text);
+  border-radius: var(--n-radius);
+  background: transparent;
+  color: var(--n-text);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+/* Drawn 26px; the target reaches 44px. */
+.key::before {
+  content: '';
+  position: absolute;
+  inset: -9px -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .key:hover:not(:disabled) {
+    background: var(--n-hover);
+  }
+}
+.key:active:not(:disabled) {
+  background: var(--n-fill);
+}
+.key:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}

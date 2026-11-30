@@ -1,0 +1,28 @@
+.sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--n-space-4) var(--n-space-3);
+  padding: var(--n-space-3) 0 var(--n-space-4);
+}
+.glyph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-2);
+}
+.sizes {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--n-space-3);
+}
+.name {
+  font: var(--n-type-log);
+  color: var(--n-text-muted);
+}
+.cells {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--n-space-4);
+}
+.cells app-block {
+  border-bottom: var(--n-line) solid var(--n-rule);
+}

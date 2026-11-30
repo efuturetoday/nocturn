@@ -1,0 +1,11 @@
+:host {
+  display: block;
+  padding-top: var(--n-space-2);
+}
+.more {
+  margin: 0 0 var(--n-space-3);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}

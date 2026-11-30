@@ -4,39 +4,47 @@ import {
   inject,
   input,
   effect,
-  signal,
   untracked,
   viewChild,
   computed,
+  forwardRef,
 } from '@angular/core';
 import {
-  IonHeader,
-  IonToolbar,
-  IonTitle,
   IonContent,
-  IonButtons,
-  IonButton,
-  IonMenuButton,
   IonFooter,
-  IonFab,
-  IonFabButton,
+  ActionSheetController,
   NavController,
   type ViewWillEnter,
   type ViewDidEnter,
   type ViewDidLeave,
 } from '@ionic/angular/standalone';
-import { LucideMenu, LucidePlus, LucideChevronDown } from '@lucide/angular';
+import { LucideAudioLines } from '@lucide/angular';
+import { ScrollEnd } from '../../shared/conversation/scroll-end';
+import { VoiceService } from '../voice/voice.service';
 import { chatToHero } from '../../shared/hero-transition';
 import { ActivatedRoute } from '@angular/router';
 import { ChatService } from '../../core/services/chat.service';
 import { AgentRunService } from '../../core/services/agent-run.service';
 import { ConversationService } from '../../core/services/conversation.service';
 import { ChatListService } from '../../core/services/chat-list.service';
-import type { Source } from '../../core/protocol/nocturn-protocol';
+import { WorkspaceService } from '../../core/services/workspace.service';
+import type { Image, Source } from '../../core/protocol/nocturn-protocol';
 import { ConnectionService } from '../../core/services/connection.service';
 import { KeyboardService } from '../../core/services/keyboard.service';
-import { MessageBubbleComponent } from './components/message-bubble';
-import { ComposerComponent } from '../../shared/composer';
+import { ApprovalService } from '../../core/services/approval.service';
+import { NKey, NPageBody, NPageHeader, NPlus, NState } from '../../shared/ui';
+import { ThreadComponent } from '../../shared/conversation/thread';
+import { GrantStripComponent } from './components/grant-strip';
+import { FailedTurnComponent } from './components/failed-turn';
+import { failedTurn, type Failure } from './transcript/failure';
+import { TranscriptMemory } from '../../shared/conversation/transcript-memory';
+import { BLOCK_ASK, type BlockAsk } from '../../shared/blocks/ask';
+import { ComposerComponent } from '../../shared/composer/composer';
+import type { Recording } from '../../shared/composer/recorder';
+import { VoiceNoteDraft, VoiceNoteSettings, type SentVoiceNote } from '../../shared/composer/voice-note';
+import { PendingAttachments } from '../../shared/media/pending-attachments';
+import { ComposerDraft } from '../../shared/media/composer-draft';
+import { ModelService } from '../../shared/model/model.service';
 
 @Component({
   selector: 'app-chat',
@@ -51,148 +59,221 @@ import { ComposerComponent } from '../../shared/composer';
         route.snapshot.data['kind'] === 'agent' ? agent : user,
       deps: [ActivatedRoute, ChatService, AgentRunService],
     },
+    TranscriptMemory,
+    PendingAttachments,
+    ComposerDraft,
+    VoiceNoteDraft,
+    // A block's "Ask to change…" writes into this page's composer.
+    { provide: BLOCK_ASK, useExisting: forwardRef(() => ChatPage) },
   ],
   imports: [
-    IonHeader,
-    IonToolbar,
-    IonTitle,
+    FailedTurnComponent,
     IonContent,
-    IonButtons,
-    IonButton,
-    IonMenuButton,
     IonFooter,
-    IonFab,
-    IonFabButton,
-    MessageBubbleComponent,
+    NPageHeader,
+    NPageBody,
+    NKey,
+    NState,
+    ThreadComponent,
+    GrantStripComponent,
     ComposerComponent,
-    LucideMenu,
-    LucidePlus,
-    LucideChevronDown,
+    NPlus,
+    ScrollEnd,
+    LucideAudioLines,
   ],
   template: `
-    <!-- No back button: there is no list page behind this one any more. The drawer holds the
-         history, so the menu button IS the way back — and the plus starts a fresh chat without
-         going through it. -->
-    <ion-header>
-      <ion-toolbar>
-        <ion-buttons slot="start">
-          <ion-menu-button menu="main"><svg lucideMenu [size]="24" /></ion-menu-button>
-        </ion-buttons>
-        <ion-title>{{ title() }}</ion-title>
-        <ion-buttons slot="end">
-          <ion-button (click)="newChat()" aria-label="New chat">
-            <svg lucidePlus [size]="24" />
-          </ion-button>
-        </ion-buttons>
-      </ion-toolbar>
-    </ion-header>
-
-    <ion-content
-      #content
-      class="chat-content"
-      [scrollEvents]="true"
-      (ionScroll)="onScroll()"
+    <!-- No back button: there is no list page behind this one. The drawer holds the history, so the
+         menu button IS the way back — and the plus starts a fresh chat without going through it. -->
+    <n-page-header
+      [heading]="title()"
+      [mono]="readOnly()"
+      [sub]="subtitle()"
+      [subAction]="readOnly() ? undefined : 'Change the model'"
+      [back]="readOnly() ? '/app/automations' : undefined"
+      (subTap)="draft.chooseModel()"
     >
-      <!-- The transcript keeps a reading measure of its own. Full-bleed bubbles on a tablet or a
-           pinned-sidebar desktop stretch a one-line answer across the whole pane, and the eye loses
-           the left edge on the way back. -->
-      <div class="thread">
-        @for (m of convo.messages(); track $index) {
-          <app-message-bubble [message]="m" />
-        }
-      </div>
+      @if (!readOnly()) {
+        <ng-container end>
+          <button
+            n-key
+            tone="bare"
+            type="button"
+            aria-label="Talk live"
+            [disabled]="!connection.connected()"
+            (click)="goLive()"
+          >
+            <svg lucideAudioLines [size]="20" />
+          </button>
+          <button n-key tone="bare" type="button" aria-label="New chat" (click)="newChat()">
+            <n-plus />
+          </button>
+        </ng-container>
+      }
 
-      <!-- Always in the DOM; only toggle visibility (opacity/pointer-events). Mounting it with @if
-           mid-scroll — exactly when atBottom flips crossing the threshold — inserts a slotted fixed
-           element into ion-content and reflows, which stutters the scroll right as it appears. -->
-      <ion-fab class="scroll-fab" [class.hidden]="atBottom()" slot="fixed" vertical="bottom" horizontal="end">
-        <ion-fab-button size="small" aria-label="Scroll to latest" (click)="jumpToBottom()">
-          <svg lucideChevronDown [size]="20" />
-        </ion-fab-button>
-      </ion-fab>
+      <app-grant-strip [chatId]="id()" />
+    </n-page-header>
+
+    <ion-content #content class="chat-content" [scrollEvents]="true" (ionScroll)="onScroll()">
+      <n-page-body end="none">
+        <div class="thread" #thread>
+          @if (convo.messages().length) {
+            <app-thread
+              [messages]="convo.messages()"
+              [chatId]="id() ?? ''"
+              [kind]="kind()"
+              [ws]="workspaces.active() ?? ''"
+              [editable]="canEdit()"
+              (menu)="messageMenu($event)"
+              (review)="review($event)"
+              (edit)="editImage($event.images, $event.ref)"
+            >
+            @if (failure(); as f) {
+              <app-failed-turn
+                class="failed-turn"
+                [reason]="f.reason"
+                [canRetry]="!!f.retry"
+                [model]="f.model"
+                (retry)="retryFailed(f)"
+                (chooseModel)="draft.chooseModel()"
+              />
+            }
+            </app-thread>
+          } @else if (memory.failed()) {
+            <n-state
+              kind="error"
+              title="Could not load this chat."
+              [text]="'No answer from ' + workspaceName() + '.'"
+              (retry)="reload()"
+            />
+          } @else if (loading()) {
+            <n-state kind="loading" [rows]="3" />
+          } @else {
+            <n-state
+              kind="empty"
+              [title]="kind() === 'agent' ? 'Nothing yet' : 'No messages yet'"
+              [text]="
+                kind() === 'agent'
+                  ? 'What this run says and does appears here as it happens.'
+                  : 'Write below. The answer appears here, with every step it takes.'
+              "
+            />
+          }
+        </div>
+      </n-page-body>
+
+      <app-scroll-end slot="fixed" [content]="content" [track]="thread" [live]="convo.running()" />
     </ion-content>
 
-    <ion-footer class="composer-bar ion-no-border">
-      <app-composer
-        [running]="convo.running()"
-        [disabled]="!connection.connected()"
-        (send)="convo.submit($event)"
-        (cancel)="convo.cancel()"
-      />
-    </ion-footer>
-  `,
-  styles: `
-    /* The bottom padding tracks the lift below, so the last message clears the composer wherever
-       the composer currently is. Same expression as the transform in styles.scss. */
-    .chat-content {
-      --padding-start: 16px;
-      --padding-end: 16px;
-      --padding-top: 12px;
-      --padding-bottom: calc(12px + max(0px, var(--kb-height, 0px) - var(--ion-safe-area-bottom, 0px)));
-    }
-    /* The shared reading measure — the composer below lands on the same column. */
-    .thread { max-width: var(--nocturn-measure); margin-inline: auto; }
-
-    /* The composer bar: the toolbar surface carries the pill, as in the design. Opaque, so the
-       transcript ends AT it rather than sliding under it — which is also why the content below
-       reserves its height instead of a gradient having to hide the overlap. */
-    ion-footer.composer-bar {
-      --background: var(--ion-toolbar-background);
-      background: var(--ion-toolbar-background);
-      /* Clearance for the home indicator, held CONSTANT — see styles.scss for how the keyboard
-         parks it behind the keys rather than removing it. */
-      padding-bottom: var(--ion-safe-area-bottom, 0px);
-    }
-
-    /* Jump-to-latest FAB: always mounted, shown/hidden via a class so it never mounts mid-scroll
-       (which reflows and stutters the scroll). */
-    .scroll-fab { transition: opacity 0.15s ease, transform 0.15s ease; }
-    .scroll-fab.hidden { opacity: 0; pointer-events: none; transform: translateY(0.5rem); }
-    /* Themed via ion-fab-button's own CSS variables (never reach into its shadow DOM) — a dark
-       lifted surface with a hairline, primary-tinted chevron. */
-    .scroll-fab ion-fab-button {
-      --background: var(--ion-background-color-step-150);
-      --background-activated: var(--ion-background-color-step-250);
-      --background-hover: var(--ion-background-color-step-200);
-      --color: var(--ion-color-primary);
-      --border-color: var(--ion-background-color-step-200);
-      --border-style: solid;
-      --border-width: 1px;
-      --box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.4);
+    @if (!readOnly()) {
+      <ion-footer class="composer-bar ion-no-border">
+        <app-composer
+          [running]="convo.running()"
+          [disabled]="!connection.connected()"
+          [attachments]="draft.pending.items()"
+          [ready]="draft.ready()"
+          [note]="draft.note()"
+          [attachBlocked]="!!draft.imagesRefused()"
+          [voiceNotes]="draft.voiceNotes()"
+          [voiceState]="voiceNote.state()"
+          [maxRecordMs]="voiceSettings.maxMs()"
+          (send)="send($event)"
+          (cancel)="convo.cancel()"
+          (attach)="draft.attach()"
+          (remove)="draft.pending.remove($event)"
+          (retry)="draft.pending.retry($event)"
+          (open)="draft.view($event)"
+          (voiceNote)="sendVoice($event)"
+          (voiceRetry)="retryVoice()"
+          (voiceDiscard)="voiceNote.discard()"
+        />
+      </ion-footer>
     }
   `,
+  styleUrl: './chat.page.scss',
 })
-export class ChatPage implements ViewWillEnter, ViewDidEnter, ViewDidLeave {
+export class ChatPage implements ViewWillEnter, ViewDidEnter, ViewDidLeave, BlockAsk {
   /** The chat id, bound from the `:id` route param via withComponentInputBinding(). Client-minted, so
       it is set for a fresh chat too (navigated to straight from the ask box). */
   readonly id = input<string>();
   /** The conversation kind, bound from the route's `data.kind` via withComponentInputBinding(). */
   readonly kind = input<Source>('user');
+  /** An agent run is read-only: a back button, no composer, no new chat. It follows the kind (the run
+      route's `data.kind`), because a run is made by the server and nobody writes into it. */
+  protected readonly readOnly = computed(() => this.kind() === 'agent');
+
+  /** The chat's blocks grouped into versions, so each message draws a replaced block as a line. */
+
+  /** A block's "Ask to change…" is offered where the chat is written to. */
+  readonly canAsk = computed(() => !this.readOnly());
+
+  /** Start a message in the composer for the person to finish (a block's "Ask to change…"). */
+  ask(text: string): void {
+    void this.composer()?.insert(text);
+  }
+
+  /** A picture of this chat can be changed: the daemon's image model edits, and this chat is written. */
+  protected readonly canEdit = computed(() => !this.readOnly() && !!this.models.imageModel()?.edits);
 
   /** The route-selected active conversation (user chats or agent runs) — the page binds to this. */
   protected readonly convo = inject(ConversationService);
+  protected readonly memory = inject(TranscriptMemory);
   // The user-chat service specifically, only for the fresh-chat first-message queue (a user concept;
   // agent runs are server-created and never carry a queued first message).
   private readonly userChat = inject(ChatService);
   private readonly chatList = inject(ChatListService);
+  protected readonly workspaces = inject(WorkspaceService);
+  protected readonly draft = inject(ComposerDraft);
+  protected readonly models = inject(ModelService);
+  protected readonly voiceNote = inject(VoiceNoteDraft);
+  protected readonly voiceSettings = inject(VoiceNoteSettings);
   protected readonly connection = inject(ConnectionService);
   protected readonly kb = inject(KeyboardService);
   private readonly nav = inject(NavController);
+  private readonly live = inject(VoiceService);
+  private readonly sheets = inject(ActionSheetController);
+  private readonly approvals = inject(ApprovalService);
 
   /** The toolbar names the conversation, since the drawer no longer does it for us. Falls back
       while the list is still loading (a freshly minted chat has no meta yet). */
+  /** The failed last turn, if any: from its own error, a refusal, or the chat's stored `err` (which a
+      reload keeps). An agent run is read-only: it shows how it failed, with nothing to retry here. */
+  protected readonly failure = computed<Failure | null>(() => {
+    const id = this.id();
+    const stored = this.chatList.chats().find((c) => c.id === id)?.err;
+    if (this.readOnly()) return stored && !this.convo.running() ? { reason: stored, model: false, retry: null } : null;
+    const refused = this.convo.refusal();
+    const local = refused ? { text: refused, retry: this.convo.refusedRetry() } : undefined;
+    return failedTurn(this.convo.messages(), this.convo.running(), local, stored);
+  });
+
   protected readonly title = computed(
     () =>
       this.chatList.chats().find((c) => c.id === this.id())?.name ||
       (this.kind() === 'agent' ? 'Agent run' : 'New chat'),
   );
 
+  protected readonly workspaceName = computed(() => this.workspaces.activeTitle() || 'the server');
+
+  /** "HOMELAB · STANDARD / MEDIUM": where this chat runs and on what. */
+  protected readonly subtitle = computed(() =>
+    this.readOnly()
+      ? [this.workspaces.activeTitle(), 'Agent run'].filter(Boolean).join(' · ')
+      : [this.workspaces.activeTitle(), this.models.label(this.models.choiceOf(this.id()), ' / ')]
+          .filter(Boolean)
+          .join(' · '),
+  );
+
+  /** Waiting for a chat that has something in it. A fresh chat has nothing to wait for. */
+  protected readonly loading = computed(() => {
+    const id = this.id();
+    return !!id && this.memory.awaiting() === id && this.convo.activeChatId() === id;
+  });
+
   private readonly content = viewChild.required<IonContent>('content');
+  private readonly composer = viewChild(ComposerComponent);
+  /** Follows the newest message while the reader is at it, and offers the way back when not. */
+  private readonly scrollEnd = viewChild.required(ScrollEnd);
   private lastScrollTop = 0;
-  // Whether the scroll is parked at (or near) the newest message. Drives auto-scroll: we only
-  // follow the stream while the user is already at the bottom. If they scrolled up to read, a live
-  // update must NOT yank them down — the jump-to-latest button appears instead.
-  protected readonly atBottom = signal(true);
 
   constructor() {
     // Open the chat when the route param resolves/changes (ws = the active workspace). Viewing
@@ -207,36 +288,22 @@ export class ChatPage implements ViewWillEnter, ViewDidEnter, ViewDidLeave {
       // queued first message — send it (an unknown id creates the chat on the daemon). Otherwise this
       // is an existing chat: open it for its snapshot, unless it's already the active one (don't
       // re-open — openChat resets local state and would wipe the live view).
-      // A queued first message applies only to a freshly minted USER chat (agent runs are
-      // server-created); otherwise open the conversation for its snapshot unless it is already active.
+      // The composer writes to this chat: its pictures and its model chip are this chat's.
+      untracked(() => this.draft.chatId.set(this.kind() === 'user' ? i : null));
       const first = this.kind() === 'user' ? untracked(() => this.userChat.takePendingFirst()) : null;
       if (first) {
-        this.convo.submit(first);
+        this.convo.submit(first.text, first.extra);
       } else if (i !== untracked(() => this.convo.activeChatId())) {
-        this.convo.openChat(i);
+        untracked(() => this.open(i));
       }
     });
+  }
 
-    // Pin to the newest content while the user is at the bottom — instantly, no animation (both on
-    // load and as the stream grows, like a messaging app). `atBottom` is read untracked so this
-    // reacts to new messages, not to the user's own scrolling flipping the flag.
-    effect(() => {
-      this.convo.messages();
-      if (!untracked(this.atBottom)) return;
-      // Defer past this render: scrollToBottom reads scrollHeight, which is still stale if we call
-      // it before the @for lays out the just-appended token — so the view lags one frame behind the
-      // stream and never truly sticks to the bottom. rAF runs after layout, so we reach the real end.
-      requestAnimationFrame(() => void this.content().scrollToBottom(0));
-    });
-
-    // The keyboard opening lifts the footer + grows the content's bottom padding, pushing the newest
-    // message up out of view even though nothing new arrived. Re-pin to the bottom when the height
-    // changes, but only if we were already following — so opening it while scrolled up doesn't yank.
-    effect(() => {
-      this.kb.height();
-      if (!untracked(this.atBottom)) return;
-      requestAnimationFrame(() => void this.content().scrollToBottom(0));
-    });
+  /** Ask for a chat's snapshot, and say we are waiting for it — unless the list knows it is empty. */
+  private open(id: string): void {
+    const meta = this.chatList.chats().find((c) => c.id === id);
+    if (!meta || meta.turns > 0) this.memory.expect(id);
+    this.convo.openChat(id);
   }
 
   // Read-marking is bound to actual on-screen presence, not component lifetime: ionViewWillEnter
@@ -246,7 +313,7 @@ export class ChatPage implements ViewWillEnter, ViewDidEnter, ViewDidLeave {
   ionViewWillEnter(): void {
     const i = this.id();
     if (i) this.chatList.startViewing(i);
-    this.atBottom.set(true); // a freshly opened / returned chat starts pinned to the newest message
+    this.scrollEnd().pin(); // a freshly opened / returned chat starts at its newest message
   }
 
   // After the page-transition animation completes and layout is final, land on the newest message
@@ -254,7 +321,7 @@ export class ChatPage implements ViewWillEnter, ViewDidEnter, ViewDidLeave {
   // is actually in place, so the jump can't race an unpainted DOM. Covers a cached chat that
   // produced no new message emission on re-enter.
   ionViewDidEnter(): void {
-    void this.content().scrollToBottom(0);
+    this.scrollEnd().pin();
   }
 
   ionViewDidLeave(): void {
@@ -262,13 +329,60 @@ export class ChatPage implements ViewWillEnter, ViewDidEnter, ViewDidLeave {
     if (i) this.chatList.stopViewing(i);
   }
 
-  /** Track how close the scroll is to the bottom, so live updates only follow when already there.
-   * A swipe DOWN on the messages (scrollTop drops) dismisses an open keyboard, like iOS Messages. */
+  /** A swipe DOWN on the messages (scrollTop drops) dismisses an open keyboard, like iOS Messages.
+      Following the newest message is the scroll end's (shared/conversation/scroll-end.ts). */
   protected async onScroll(): Promise<void> {
     const el = await this.content().getScrollElement();
     if (this.kb.open() && el.scrollTop < this.lastScrollTop - 4) this.kb.dismiss();
     this.lastScrollTop = el.scrollTop;
-    this.atBottom.set(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+  }
+
+  /** Edit this, from the viewer: the picture goes into the message being written, and the composer
+      takes the words of what to change. */
+  protected async editImage(images: readonly Image[], ref: string): Promise<void> {
+    const ws = this.workspaces.active();
+    const image = images.find((i) => i.ref === ref);
+    if (!ws || !image) return;
+    await this.draft.quote(ws, image);
+    await this.composer()?.focus();
+  }
+
+  /** Send what the composer holds: the text, and the pictures uploaded for it. */
+  protected send(text: string): void {
+    const { images } = this.draft.take();
+    this.scrollEnd().pin(); // the owner's own message: the chat goes to it and follows the answer
+    this.convo.submit(text, { images });
+  }
+
+  /** Send a recorded voice note: up to be written down, then as the message, with the pictures in
+      the tray. */
+  protected async sendVoice(rec: Recording): Promise<void> {
+    this.deliverVoice(await this.voiceNote.send(rec, this.draft.transcribe()));
+  }
+
+  protected async retryVoice(): Promise<void> {
+    this.deliverVoice(await this.voiceNote.retry());
+  }
+
+  private deliverVoice(sent: SentVoiceNote | null): void {
+    if (!sent) return;
+    const { images } = this.draft.take();
+    this.scrollEnd().pin();
+    this.convo.submit(sent.transcript, { audio: sent.audio, images });
+  }
+
+  /** RETRY: the failed turn runs again on the owner's message the chat keeps, without a second bubble
+      of it; a message refused before it reached the chat is sent again as it was. */
+  protected retryFailed(f: Failure): void {
+    if (!f.retry) return;
+    if (f.retry.resend) this.convo.resend(f.retry.text, { images: f.retry.images, audio: f.retry.audio });
+    else this.convo.retry();
+  }
+
+  /** The error state's Try again: ask for the snapshot once more. */
+  protected reload(): void {
+    const i = this.id();
+    if (i) this.open(i);
   }
 
   /** Start over: the hero mints the id, so this only has to get us there.
@@ -277,12 +391,65 @@ export class ChatPage implements ViewWillEnter, ViewDidEnter, ViewDidLeave {
    * gesture that opened it rather than play some unrelated animation that lands in the same place. */
   protected newChat(): void {
     (document.activeElement as HTMLElement | null)?.blur();
-    void this.nav.navigateBack(['/app/home'], { animation: chatToHero });
+    void this.nav.navigateBack(['/app/chat'], { animation: chatToHero });
   }
 
-  /** Explicit user action (jump-to-latest button): smooth-scroll down and re-arm following. */
-  protected jumpToBottom(): void {
-    this.atBottom.set(true);
-    void this.content().scrollToBottom(300);
+  /** Start a live voice conversation for the active workspace. Called straight from the tap: iOS
+      lets audio start only from a user gesture. */
+  protected goLive(): void {
+    (document.activeElement as HTMLElement | null)?.blur();
+    void this.live.start();
+  }
+
+  /**
+   * A WAIT line, tapped or its Review: bring the approval sheet back at that call's question (by its
+   * frame), else at this chat's, also when it was put aside with Later (features/approvals). The
+   * keyboard goes, so it does not sit over the sheet.
+   */
+  protected review(frame?: number): void {
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.kb.dismiss();
+    const ask = frame == null ? undefined : this.approvals.pending().find((p) => p.frame === frame);
+    if (ask && this.approvals.review(ask.id)) return;
+    const id = this.id();
+    if (!id || !this.approvals.reviewChat(id)) this.approvals.review();
+  }
+
+  /** A long press on a message: Copy, and Retry on the last answer when nothing is running. */
+  protected async messageMenu(index: number): Promise<void> {
+    const messages = this.convo.messages();
+    const m = messages[index];
+    if (!m) return;
+    const regenerate = canRegenerate(messages, index, this.convo.running());
+    const sheet = await this.sheets.create({
+      cssClass: 'n-overlay',
+      buttons: [
+        { text: 'Copy', handler: () => void copy(m.content) },
+        ...(regenerate ? [{ text: 'Retry', handler: () => this.convo.retry() }] : []),
+        { text: 'Cancel', role: 'cancel' },
+      ],
+    });
+    await sheet.present();
+  }
+}
+
+/** Whether Retry is offered on a message: only on the LAST answer, which has an owner's message before
+    it, and only when no turn is running. Retry is `chat.retry`, as on a failed turn: the daemon drops
+    the answer and runs the same message again. */
+export function canRegenerate(
+  messages: readonly { role: 'user' | 'assistant'; content: string }[],
+  index: number,
+  running: boolean,
+): boolean {
+  if (running || index !== messages.length - 1 || messages[index]?.role !== 'assistant') return false;
+  return messages.slice(0, index).some((m) => m.role === 'user');
+}
+
+async function copy(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // No clipboard (an insecure context, a refused permission): nothing to tell the owner that
+    // the missing paste does not.
   }
 }

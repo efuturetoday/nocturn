@@ -1,14 +1,17 @@
 package gate
 
-import "context"
+import (
+	"context"
+	"strconv"
+)
 
-// Approver presents an action — plus a set of SUGGESTED grants the calling tool proposes as sensible
+// Approver presents an action — plus a set of SUGGESTED grants the policy proposes as sensible
 // widenings (e.g. "*.github.com" for a host, or a parent directory for a path) — to a human
 // out-of-band. It returns whether the human approved, the Grant to remember if so (the exact action,
 // a suggestion, or whatever the human chose), and how long it holds. When approved is false the Grant
 // and Scope are ignored. A nil Approver means unattended: an action that would be asked is denied
-// (fail-closed). The suggestions are target-semantic and come from the tool, not from this library or
-// the approver. Implementations block until the human answers or ctx is cancelled; the caller pauses
+// (fail-closed). The suggestions are target-semantic and come from the policy (AskWith), not from
+// this library or the approver. Implementations block until the human answers or ctx is cancelled; the caller pauses
 // the turn's wall-clock around the wait.
 //
 // ceiling is the policy's cap on how long an approval may be remembered, and an implementation MUST
@@ -46,4 +49,38 @@ func Offerable(want, ceiling Recall, widens bool) (Recall, bool) {
 		return RecallNever, false
 	}
 	return min(want, ceiling), true
+}
+
+// Answer is one answer a human may give to an ask: the grant it remembers, for how long, and whether
+// it reaches further than the action asked. Name identifies it — "once", "session", "always" on the
+// action's exact target, "widen0", "widen1" … for the suggestions in order — so a surface can label
+// it and a remote client can echo it back.
+type Answer struct {
+	Name   string
+	Grant  Grant
+	Recall Recall
+	Widens bool
+}
+
+// Answers is every answer an Approver may offer for a, in presentation order: allow once (remembering
+// nothing), for this session, always — each on the action's exact target — then the suggested
+// widenings, each wanting "always". Every answer has passed Offerable, so none is shown that the gate
+// would narrow afterwards. A ceiling of RecallNever leaves exactly "once", the truth about a Kind that
+// is asked every time. Every surface (the phone's sheet, the terminal's modal, a command line) builds
+// its choices from this one list, so the same action reads the same way wherever it is answered.
+func Answers(a Action, ceiling Recall, suggest []Grant) []Answer {
+	exact := Grant{Kind: a.Kind, Target: a.Target}
+	var out []Answer
+	add := func(name string, want Recall, g Grant, widens bool) {
+		if recall, ok := Offerable(want, ceiling, widens); ok {
+			out = append(out, Answer{Name: name, Grant: g, Recall: recall, Widens: widens})
+		}
+	}
+	add("once", RecallNever, exact, false)
+	add("session", RecallSession, exact, false)
+	add("always", RecallAlways, exact, false)
+	for i, s := range suggest {
+		add("widen"+strconv.Itoa(i), RecallAlways, s, true)
+	}
+	return out
 }

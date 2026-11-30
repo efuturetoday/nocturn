@@ -6,9 +6,8 @@ import (
 
 // The brand's colours, in the one place that knows them.
 //
-// They are the same values the rest of the product is drawn from: docs/src/styles/brand.css defines
-// them, mobile/src/theme/variables.css is generated from it, and these three are that palette's
-// accent, its light tint and the text that sits on it. Written as hex rather than as one of the
+// These three are the brand's accent (the gopher purple), its light tint and the text that sits on
+// it; this file is the only place that holds them. Written as hex rather than as one of the
 // terminal's sixteen names on purpose — the sixteen are whatever the user's colour scheme says they
 // are, so cyan is a different colour on every machine, and a brand that changes per terminal is not
 // one.

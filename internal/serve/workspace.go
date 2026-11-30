@@ -3,50 +3,42 @@ package serve
 import (
 	"context"
 	"encoding/json"
-	"slices"
-	"strings"
 
+	"github.com/efuturetoday/nocturn/internal/view"
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
-// WorkspaceList requests the daemon's workspaces (client → server).
-type WorkspaceList struct {
-	Cmd string `json:"cmd"`
+// WorkspaceListCmd requests the daemon's workspaces (client → server).
+type WorkspaceListCmd struct {
+	Cmd string `json:"cmd" tstype:"'workspace.list'"`
 }
 
-// WorkspaceCreate adds a workspace (client → server). Name is its identity — a directory, the input
+// WorkspaceCreateCmd adds a workspace (client → server). Name is its identity — a directory, the input
 // to its vault key, the ws field on every later command — and Title is only what to show.
-type WorkspaceCreate struct {
-	Cmd   string `json:"cmd"`
+type WorkspaceCreateCmd struct {
+	Cmd   string `json:"cmd" tstype:"'workspace.create'"`
 	Name  string `json:"name"`
 	Title string `json:"title,omitempty"`
 }
 
-// WorkspaceRename changes a workspace's DISPLAY name. The identity is untouched: renaming the folder
+// WorkspaceRenameCmd changes a workspace's DISPLAY name. The identity is untouched: renaming the folder
 // would re-key its vault and every plugin/MCP shard into unreadability — see workspace.Workspace.SetTitle.
-type WorkspaceRename struct {
-	Cmd   string `json:"cmd"`
+type WorkspaceRenameCmd struct {
+	Cmd   string `json:"cmd" tstype:"'workspace.rename'"`
 	Name  string `json:"name"`
 	Title string `json:"title"`
 }
 
-// WorkspaceDelete closes a workspace and moves its directory to the trash (client → server).
-type WorkspaceDelete struct {
-	Cmd  string `json:"cmd"`
+// WorkspaceDeleteCmd closes a workspace and moves its directory to the trash (client → server).
+type WorkspaceDeleteCmd struct {
+	Cmd  string `json:"cmd" tstype:"'workspace.delete'"`
 	Name string `json:"name"`
 }
 
-// WorkspaceInfo is one workspace in the list.
-type WorkspaceInfo struct {
-	Name    string `json:"name"`
-	Title   string `json:"title"`
-	Default bool   `json:"default,omitempty"`
-}
-
-// WorkspaceListResult carries the daemon's workspaces (server → client).
-type WorkspaceListResult struct {
-	Type  string          `json:"type"`
-	Items []WorkspaceInfo `json:"items"`
+// WorkspaceList carries the daemon's workspaces (server → client).
+type WorkspaceList struct {
+	Type  string           `json:"type" tstype:"'workspace.list'"`
+	Items []view.Workspace `json:"items"`
 }
 
 // workspaceCmd dispatches a workspace.* action.
@@ -68,7 +60,7 @@ func (c *conn) workspaceCmd(ctx context.Context, cmd string, data []byte) {
 
 	switch cmd {
 	case "workspace.create":
-		var m WorkspaceCreate
+		var m WorkspaceCreateCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad workspace.create")
 			return
@@ -79,7 +71,7 @@ func (c *conn) workspaceCmd(ctx context.Context, cmd string, data []byte) {
 		}
 		c.log.Info("workspace created", "ws", m.Name)
 	case "workspace.rename":
-		var m WorkspaceRename
+		var m WorkspaceRenameCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad workspace.rename")
 			return
@@ -89,7 +81,7 @@ func (c *conn) workspaceCmd(ctx context.Context, cmd string, data []byte) {
 			return
 		}
 	case "workspace.reload":
-		var m WorkspaceReload
+		var m WorkspaceReloadCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad workspace.reload")
 			return
@@ -102,7 +94,7 @@ func (c *conn) workspaceCmd(ctx context.Context, cmd string, data []byte) {
 		return // the lists come from the reload; the workspace set did not change
 
 	case "workspace.delete":
-		var m WorkspaceDelete
+		var m WorkspaceDeleteCmd
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.badRequest(ctx, "bad workspace.delete")
 			return
@@ -128,18 +120,7 @@ func (c *conn) sendWorkspaces(ctx context.Context) {
 	c.send(ctx, workspaceList(c.spaces))
 }
 
-// workspaceList renders the registry for the wire, sorted by name — a set that reshuffles itself
-// between two looks is unreadable.
-func workspaceList(spaces *workspace.Registry) WorkspaceListResult {
-	open := spaces.Snapshot()
-	items := make([]WorkspaceInfo, 0, len(open))
-	for _, ws := range open {
-		items = append(items, WorkspaceInfo{
-			Name:    ws.Name(),
-			Title:   ws.Title(),
-			Default: ws.Name() == workspace.DefaultWorkspace,
-		})
-	}
-	slices.SortFunc(items, func(a, b WorkspaceInfo) int { return strings.Compare(a.Name, b.Name) })
-	return WorkspaceListResult{Type: "workspace.list", Items: items}
+// workspaceList renders the registry for the wire.
+func workspaceList(spaces *workspace.Registry) WorkspaceList {
+	return WorkspaceList{Type: "workspace.list", Items: view.Workspaces(spaces.Snapshot())}
 }

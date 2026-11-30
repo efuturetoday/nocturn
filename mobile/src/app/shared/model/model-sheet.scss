@@ -1,0 +1,34 @@
+/* An auto-height sheet: Ionic makes a modal's component an absolutely placed, size-contained page;
+   here it is as tall as what it holds, and the modal (--height: auto) follows. */
+:host(.ion-page) {
+  position: relative;
+  display: block;
+  contain: content;
+}
+
+.models {
+  margin-top: 0;
+  border-top: var(--n-line) solid var(--n-rule);
+}
+.models n-state {
+  display: block;
+  padding: var(--n-space-4) 0;
+}
+.models n-note {
+  margin: var(--n-space-4) 0;
+}
+
+n-section-head {
+  margin-top: var(--n-space-2);
+}
+.hint {
+  margin: 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+n-select {
+  margin-top: var(--n-space-2);
+}
+n-row {
+  margin-top: var(--n-space-2);
+}

@@ -1,0 +1,15 @@
+.appearance {
+  --n-select-height: 44px;
+
+  width: 200px;
+}
+.leave {
+  margin-top: var(--n-space-6);
+}
+.foot {
+  margin: var(--n-space-4) 0 0;
+  font: var(--n-type-value);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--n-text-faint);
+}

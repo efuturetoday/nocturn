@@ -5,5 +5,9 @@
     "routine",
     "work"
   ],
-  "serial": 1
+  "category": "work",
+  "publisher": "nocturn",
+  "pitch": "Your week as done, open and slipped, and the one next thing.",
+  "example": "How did my week go?",
+  "serial": 2
 }

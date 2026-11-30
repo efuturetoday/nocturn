@@ -4,12 +4,14 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/efuturetoday/nocturn/internal/auth"
+	"github.com/efuturetoday/nocturn/internal/view"
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
 
@@ -21,7 +23,7 @@ func writeSkillOn(t *testing.T, spaces *workspace.Registry, folder, name string)
 	if !ok {
 		t.Fatal("the registry has no default workspace")
 	}
-	dir := filepath.Join(ws.SkillsDir(), folder)
+	dir := filepath.Join(ws.Extensions().Dir(), folder)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -44,25 +46,39 @@ func skillEntries(msg map[string]any) map[string]bool {
 	return out
 }
 
-// Reading a skill is ungated, the same call ADR-10 makes about skill_read: a skill is context, never
-// authority. Changing the set is not — that takes `manage`, which an appliance does not have.
+// Reading a skill is open to whoever may chat, the same call ADR-10 makes about skill_read: a skill
+// is context, never authority. Changing the set is not — that takes `manage`.
 func TestSkill_ReadIsOpen_ChangesNeedManage(t *testing.T) {
+	c := owner(t)
+	c.can = needsChat
+	writeSkillOn(t, c.spaces, "deploy", "deploy")
+
+	c.run(t, map[string]any{"cmd": "skill.list", "ws": workspace.DefaultWorkspace})
+	if got := next[SkillList](t, c); !slices.ContainsFunc(got.Items, func(s view.Skill) bool { return s.Name == "deploy" }) {
+		t.Fatalf("a device that may chat could not list skills: %+v", got)
+	}
+	c.run(t, map[string]any{"cmd": "skill.read", "ws": workspace.DefaultWorkspace, "name": "deploy"})
+	if body := next[SkillBody](t, c); body.Body == "" {
+		t.Fatalf("a device that may chat could not read a skill: %+v", body)
+	}
+	for _, cmd := range []map[string]any{
+		{"cmd": "skill.enable", "ws": workspace.DefaultWorkspace, "name": "deploy", "on": false},
+		{"cmd": "skill.remove", "ws": workspace.DefaultWorkspace, "name": "deploy"},
+	} {
+		c.run(t, cmd)
+		recvError(t, c, "may not")
+	}
+}
+
+// An appliance reads none of it: a skill is context for the typed assistant, which its bearer does
+// not drive.
+func TestSkill_RefusedToAnAppliance(t *testing.T) {
 	conn, ctx, spaces := gateDaemonSpaces(t, auth.ClassAppliance)
 	writeSkillOn(t, spaces, "deploy", "deploy")
 
-	send(t, conn, ctx, map[string]any{"cmd": "skill.list", "ws": workspace.DefaultWorkspace})
-	got := awaitType(t, conn, ctx, "skill.list")
-	if entries := skillEntries(got); !entries["deploy"] {
-		t.Fatalf("an appliance could not list skills: %v", got)
-	}
-
-	send(t, conn, ctx, map[string]any{"cmd": "skill.read", "ws": workspace.DefaultWorkspace, "name": "deploy"})
-	if body := awaitType(t, conn, ctx, "skill.body"); body["body"] == "" {
-		t.Fatalf("an appliance could not read a skill: %v", body)
-	}
-
 	for _, cmd := range []map[string]any{
-		{"cmd": "skill.enable", "ws": workspace.DefaultWorkspace, "name": "deploy", "on": false},
+		{"cmd": "skill.list", "ws": workspace.DefaultWorkspace},
+		{"cmd": "skill.read", "ws": workspace.DefaultWorkspace, "name": "deploy"},
 		{"cmd": "skill.remove", "ws": workspace.DefaultWorkspace, "name": "deploy"},
 	} {
 		send(t, conn, ctx, cmd)
@@ -95,7 +111,7 @@ func TestSkill_EnableTogglesTheCatalog(t *testing.T) {
 
 	// The daemon reloads detached, so wait for the catalog rather than assuming an instant.
 	waitFor(t, func() bool { return len(ws.Inventory().Skills) == 0 })
-	if _, err := os.Stat(filepath.Join(ws.SkillsDir(), ".disabled", "deploy")); err != nil {
+	if _, err := os.Stat(filepath.Join(ws.Extensions().Dir(), ".disabled", "deploy")); err != nil {
 		t.Errorf("the disabled skill's folder is not where it should be: %v", err)
 	}
 
@@ -120,7 +136,7 @@ func TestSkill_RemoveDeletesTheFolder(t *testing.T) {
 	if len(skillEntries(got)) != 0 {
 		t.Fatalf("the removed skill is still listed: %v", got)
 	}
-	if _, err := os.Stat(filepath.Join(ws.SkillsDir(), "deploy")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(ws.Extensions().Dir(), "deploy")); !os.IsNotExist(err) {
 		t.Error("the folder is still there")
 	}
 }

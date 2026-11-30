@@ -107,6 +107,9 @@ func cmdKnowledgeIndex(args []string) int {
 	for _, p := range rep.Skipped {
 		fmt.Printf("  skipped %s — no reader handles this format\n", p)
 	}
+	for _, f := range rep.Failed {
+		fmt.Printf("  failed %s — %s\n", f.Path, f.Reason)
+	}
 	return 0
 }
 

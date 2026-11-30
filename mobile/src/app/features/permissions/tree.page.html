@@ -1,0 +1,239 @@
+<n-page-header heading="Permissions" [sub]="ws()" [rule]="false">
+  <button
+    n-key
+    tone="bare"
+    end
+    type="button"
+    aria-label="Search the tree"
+    [attr.aria-pressed]="searching()"
+    (click)="toggleSearch()"
+  >
+    <svg lucideSearch [size]="20" />
+  </button>
+  <n-tabs
+    class="ion-hide-md-up"
+    [items]="tabs()"
+    [value]="selected()"
+    (valueChange)="pick($event)"
+    (reselect)="again($event)"
+    [pager]="pager"
+    label="Holder"
+  />
+</n-page-header>
+
+<!-- What every view starts with: the search field and the note about the last change. -->
+<ng-template #top>
+  @if (searching()) {
+    <n-search class="search" placeholder="Find a tool, host or secret" [(value)]="query" />
+  }
+
+  @if (perms.refusal(); as why) {
+    <n-note class="note" tone="danger"><b>Not changed.</b> {{ why }}</n-note>
+  } @else if (perms.warning(); as warn) {
+    <n-note class="note" tone="ask"><b>Stored, but:</b> {{ warn }}</n-note>
+  }
+</ng-template>
+
+<ng-template #unplacedList>
+  @if (perms.tree()?.unplaced?.length) {
+    <n-section-head label="Stored, deciding nothing" [count]="perms.tree()!.unplaced!.length" />
+    @for (u of perms.tree()!.unplaced!; track u.node + u.target + u.holder) {
+      <n-row mono [name]="u.node + (u.target ? ' [' + u.target + ']' : '')" [sub]="u.holder + ' · ' + u.cell">
+        <button n-button small type="button" [disabled]="!online()" (click)="perms.clear(u.holder, u.node, u.target)">
+          Clear
+        </button>
+      </n-row>
+    }
+  }
+</ng-template>
+
+<ion-content [scrollY]="false">
+  <!-- Phone: Chat's, Voice's and one other holder's column, swiped between. -->
+  <n-pager #pager class="ion-hide-md-up" [items]="paneTabs()" [value]="selected()" (valueChange)="pick($event)">
+    <ng-template nPane let-h>
+      <ion-refresher slot="fixed" (ionRefresh)="pull($event)">
+        <ion-refresher-content />
+      </ion-refresher>
+      <n-page-body end="foot">
+        <ng-container [ngTemplateOutlet]="top" />
+        @if (perms.error(); as why) {
+          <n-state kind="error" title="The tree could not be read." [text]="why" (retry)="perms.refresh()" />
+        } @else if (loading()) {
+          <n-state kind="loading" [rows]="6" />
+        } @else if (h === others) {
+          <!-- No other holder chosen yet: the pane is the choice. -->
+          <app-holder-chooser [groups]="chooser()" (choose)="chooseOther($event)" />
+        } @else {
+          @let p = paneOf(h);
+          @if (p.column(); as col) {
+            <div class="sum" [attr.aria-label]="p.sentence()">
+              <span
+                ><n-led state="allow" /><b>{{ col.counts.allow }}</b> allow</span
+              >
+              <span
+                ><n-led state="ask" /><b>{{ col.counts.ask }}</b> ask</span
+              >
+              <span
+                ><n-led state="off" /><b>{{ col.counts.off }}</b> off</span
+              >
+              <span class="for">for {{ p.label() }}</span>
+            </div>
+            <n-select class="filters" size="sm" [options]="filters" [(value)]="filter" label="Show" />
+
+            @if (p.asks().length) {
+              <n-row
+                class="asks"
+                [name]="p.label() + ' asks for ' + p.asks().length + (p.asks().length === 1 ? ' tool' : ' tools')"
+                [sub]="p.asks().join(', ') + ' · off until you accept'"
+              >
+                <button n-button kind="amber" small type="button" (click)="review(h)">Review</button>
+              </n-row>
+            }
+
+            @for (s of col.sections; track s.key) {
+              @if (s.group; as g) {
+                <n-section-head [label]="s.label" [ident]="s.ident" [link]="s.count" (follow)="openGroup(g.id)" />
+              } @else {
+                <n-section-head [label]="s.label" />
+              }
+              @for (r of s.rows; track r.key) {
+                <n-row
+                  interactive
+                  mono
+                  [name]="r.name"
+                  [sub]="r.sub"
+                  [tree]="r.guide"
+                  [attr.aria-label]="r.name + ': ' + lookAt(r, h).word"
+                  (click)="open(r)"
+                >
+                  @if (r.warn) {
+                    <span below class="warn">{{ r.warn }}</span>
+                  }
+                  @let l = lookAt(r, h);
+                  <button
+                    type="button"
+                    class="cell"
+                    [attr.aria-label]="'Change ' + p.label() + ' at ' + r.name + ', now ' + l.word"
+                    (click)="edit(r, h, $event)"
+                  >
+                    <n-led-cell [state]="l.state" [word]="l.word" [variant]="l.variant" [detail]="l.detail" />
+                  </button>
+                </n-row>
+              }
+            } @empty {
+              <n-state
+                kind="empty"
+                [count]="0"
+                [title]="query() ? 'Nothing matches' : 'Nothing to show'"
+                [text]="
+                  query()
+                    ? 'No tool, host or secret in this tree matches that.'
+                    : filter() === 'all'
+                      ? p.label() + ' has nothing here yet. Set a cell on a tool’s page to give it something.'
+                      : 'No place of ' + p.label() + '’s column is ' + filter() + '. Choose All to see every one.'
+                "
+              />
+            }
+
+            @if (col.hidden && showAllFor() !== h && !query() && filter() === 'all') {
+              <!-- More of the same list, shown in place: a plain row with the count, no + and no ›. -->
+              <n-row
+                interactive
+                name="Show all"
+                [sub]="'Also the places ' + p.label() + ' has nothing at'"
+                (click)="showAllFor.set(h)"
+                ><span>{{ col.hidden }}</span></n-row
+              >
+            }
+            <ng-container [ngTemplateOutlet]="unplacedList" />
+          }
+        }
+      </n-page-body>
+    </ng-template>
+  </n-pager>
+
+  <!-- From md: the matrix, in a pager of one pane (the tabs are hidden there). -->
+  <n-pager class="ion-hide-md-down" [items]="wideTab">
+    <ng-template nPane>
+      <ion-refresher slot="fixed" (ionRefresh)="pull($event)">
+        <ion-refresher-content />
+      </ion-refresher>
+
+      <!-- From md: the matrix in the one column wider than the reading measure; what stands above it
+           takes the same column, so the two start on one line. -->
+      <n-page-body measure="wide">
+        <ng-container [ngTemplateOutlet]="top" />
+        @if (perms.error(); as why) {
+          <n-state kind="error" title="The tree could not be read." [text]="why" (retry)="perms.refresh()" />
+        } @else if (loading()) {
+          <n-state kind="loading" [rows]="6" />
+        } @else if (perms.tree()) {
+          <ng-container [ngTemplateOutlet]="unplacedList" />
+          <n-select class="filters wide" size="sm" [options]="filters" [(value)]="filter" label="Show" />
+        }
+
+        @if (!perms.error() && !loading() && perms.tree()) {
+          <app-permission-matrix
+            [holders]="holders()"
+            [filter]="filterValue()"
+            [query]="query()"
+            [now]="now()"
+            [chat]="chatNamed"
+            (edit)="edit($event.row, $event.holder)"
+          />
+        }
+      </n-page-body>
+    </ng-template>
+  </n-pager>
+</ion-content>
+
+<ion-modal
+  [isOpen]="!!editing()"
+  [handle]="false"
+  [breakpoints]="sheet.breakpoints"
+  [initialBreakpoint]="sheet.initialBreakpoint"
+  [cssClass]="sheet.cssClass"
+  (didDismiss)="editing.set(null)"
+>
+  <ng-template>
+    @if (editing(); as e) {
+      <app-cell-sheet
+        [at]="e"
+        [online]="online()"
+        (chosen)="choose($event)"
+        (reset)="reset()"
+        (allowAny)="allowAny()"
+        (open)="openEditing()"
+        (closed)="editing.set(null)"
+      />
+    }
+  </ng-template>
+</ion-modal>
+
+<!-- Phone: the other holders, by kind, to choose the third tab's. -->
+<ion-modal
+  [isOpen]="choosing()"
+  [handle]="false"
+  [breakpoints]="sheet.breakpoints"
+  [initialBreakpoint]="sheet.initialBreakpoint"
+  [cssClass]="sheet.cssClass"
+  (didDismiss)="choosing.set(false)"
+>
+  <ng-template>
+    <n-sheet
+      heading="Show a holder"
+      label="Besides chat and voice"
+      dismissLabel="Close"
+      (dismiss)="choosing.set(false)"
+    >
+      <app-holder-chooser [groups]="chooser()" [chosen]="other()" (choose)="chooseOther($event)" />
+    </n-sheet>
+  </ng-template>
+</ion-modal>
+
+<ion-footer class="legend ion-hide-md-up">
+  <span><n-led state="text" />set</span>
+  <span><n-led state="text" hollow />default</span>
+  <span><b>2h</b> timed</span>
+  <span><svg lucideLock [size]="13" aria-hidden="true" />locked</span>
+</ion-footer>

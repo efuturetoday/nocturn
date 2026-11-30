@@ -4,7 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/efuturetoday/nocturn/agentkit/gate"
 	"github.com/efuturetoday/nocturn/internal/mail"
 )
 
@@ -53,29 +52,21 @@ func TestAddressMatchRejectsSuffixTrick(t *testing.T) {
 	}
 }
 
-// TestAddressMatchIsAGateMatcher pins that the signature stays usable where it is meant to be used.
-func TestAddressMatchIsAGateMatcher(t *testing.T) {
-	var m gate.Matcher = mail.AddressMatch
-	if !m("*@firma.de", "chef@firma.de") {
-		t.Fatal("AddressMatch does not behave as the gate.Matcher for send targets")
-	}
-}
-
 func TestSendSuggestions(t *testing.T) {
 	cases := []struct {
 		name string
 		addr string
-		want []gate.Grant
+		want []string
 	}{
 		{
 			name: "an address widens to its domain",
 			addr: "chef@firma.de",
-			want: []gate.Grant{{Kind: mail.SendKind, Target: "*@firma.de"}},
+			want: []string{"*@firma.de"},
 		},
 		{
 			name: "a subdomain widens to exactly that subdomain, not the parent",
 			addr: "chef@mail.firma.de",
-			want: []gate.Grant{{Kind: mail.SendKind, Target: "*@mail.firma.de"}},
+			want: []string{"*@mail.firma.de"},
 		},
 		{"no domain, no suggestion", "chef", nil},
 		{"a trailing @ is no domain", "chef@", nil},
@@ -96,7 +87,7 @@ func TestSendSuggestions(t *testing.T) {
 func TestSendSuggestionsNeverOffersEveryone(t *testing.T) {
 	for _, addr := range []string{"chef@firma.de", "a@b.c", "x@localhost"} {
 		for _, g := range mail.SendSuggestions(addr) {
-			if g.Target == "*" {
+			if g == "*" {
 				t.Errorf("SendSuggestions(%q) offered a bare wildcard", addr)
 			}
 		}
@@ -110,8 +101,8 @@ func TestSendSuggestionsNeverOffersEveryone(t *testing.T) {
 func TestSuggestionsAreCoveredByTheMatcher(t *testing.T) {
 	for _, addr := range []string{"chef@firma.de", "chef@mail.firma.de", "a@b.co.uk"} {
 		for _, g := range mail.SendSuggestions(addr) {
-			if !mail.AddressMatch(g.Target, addr) {
-				t.Errorf("suggestion %q does not cover %q", g.Target, addr)
+			if !mail.AddressMatch(g, addr) {
+				t.Errorf("suggestion %q does not cover %q", g, addr)
 			}
 		}
 	}

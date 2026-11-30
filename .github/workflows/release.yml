@@ -56,6 +56,9 @@ on:
         required: false
       IOS_DIST_CERT_PASSWORD:
         required: false
+      # Firebase for the Android build, so the released APK can be woken by FCM (_build-android.yml).
+      GOOGLE_SERVICES_JSON:
+        required: false
 
 permissions:
   contents: read
@@ -164,6 +167,59 @@ jobs:
     with:
       ref: ${{ inputs.tag || github.ref_name }}
       check-drift: false
+    secrets:
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+
+  # The daemon as a container image on GHCR, for a homelab or any host that runs containers: the same
+  # tested bundle as the binaries (it replaces the Dockerfile's `bundle` stage, so nothing is built a
+  # second time), for amd64 and arm64, tagged with the version and `latest`.
+  image:
+    name: Container Image
+    if: startsWith(inputs.tag || github.ref_name, 'v')
+    needs: binaries-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: mobile-bundle
+          path: mobile/dist
+
+      - name: Name the image
+        id: image
+        run: |
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # Third-party, so SHA-pinned like the other non-actions/* steps.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ steps.image.outputs.version }}
+          build-contexts: bundle=mobile/dist/mobile/browser
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ steps.image.outputs.version }}
+            ${{ steps.image.outputs.name }}:latest
 
   # iOS goes to TestFlight rather than into the release's assets — Apple has no sideloading, so there
   # is no file to attach. The archive is signed here, which proves more than the unsigned compile the

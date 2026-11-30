@@ -1,0 +1,222 @@
+/* On the sheet layer, under the sheets Ionic counts up from it: an approval that is not the voice's
+   is answered on top. While the voice's own question is the only one open, it rises above every
+   sheet (see `above`). */
+.voice {
+  position: fixed;
+  inset: 0;
+  z-index: var(--n-layer-sheet);
+  display: flex;
+  flex-direction: column;
+  background: var(--n-bg);
+  color: var(--n-text);
+}
+.voice.above {
+  z-index: var(--n-layer-toast);
+}
+
+/* The header: a 52px bar with a hairline below, one 44px key, the title over a cap sub-line. */
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--n-size-header);
+  padding: var(--n-safe-top) 6px 0 var(--n-space-1);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--n-space-1);
+}
+.name {
+  margin: 0;
+  font: var(--n-type-head);
+}
+.sub {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The screen's column (n-page-body), which stops at the measure on a wide screen as every page's
+   does; here it takes the height between the header and the keys. */
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.body.failed {
+  justify-content: center;
+}
+
+/* The readout: what the conversation is doing, and the level it hears or plays. */
+.readout {
+  display: flex;
+  margin-top: 22px;
+  justify-content: space-between;
+  gap: var(--n-gap);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--n-text);
+}
+/* Held for an approval: the square (the readout's LED) turns ask; the word stays in ink. */
+.readout.held .square {
+  color: var(--n-ask);
+}
+.square {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+}
+.square.hollow {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+/* 1 Hz, on and off: a square either is lit or is not. */
+.square.blink {
+  animation: blink 1s steps(1, end) infinite;
+}
+@keyframes blink {
+  50% {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .square.blink {
+    animation: none;
+  }
+}
+.level {
+  white-space: nowrap;
+}
+
+n-scope {
+  margin-top: 10px;
+}
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.meter {
+  margin-top: 20px;
+}
+
+/* The question the conversation waits on: an outlined surface block with the ask line on top. */
+.ask {
+  margin-top: 18px;
+  padding: var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-top: var(--n-line-mark) solid var(--n-ask);
+  background: var(--n-surface);
+}
+.q {
+  margin: 0;
+  font: var(--n-type-head);
+  font-size: 17px;
+  line-height: 23px;
+  overflow-wrap: anywhere;
+}
+.qm {
+  margin: var(--n-space-1) 0 var(--n-space-3);
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}
+.qm code {
+  font: var(--n-type-log);
+  color: var(--n-text-muted);
+}
+.answer {
+  --n-answer-height: 44px;
+}
+
+/* The newest line sits on the keys; older ones fade out at the top. A mask reads only alpha, so any
+   opaque token stands in for "fully shown". */
+.transcript {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+  margin-top: var(--n-space-5);
+  padding-bottom: 22px;
+  overflow: hidden;
+  mask-image: linear-gradient(to top, var(--n-bg) 75%, transparent);
+}
+.line {
+  margin: 0;
+  font: var(--n-type-voice);
+  color: var(--n-text-muted);
+}
+.line.heard {
+  color: var(--n-text);
+}
+.tail {
+  color: var(--n-text-faint);
+}
+.caret {
+  display: inline-block;
+  width: 10px;
+  height: 22px;
+  margin-left: 3px;
+  vertical-align: -4px;
+  background: var(--n-text);
+}
+
+/* Three square keys: mute, type, end (inverted), in the column under a rule across the screen, as
+   the composer's are. */
+.keys {
+  flex: none;
+  padding: var(--n-space-3) 0 max(var(--n-space-8), calc(var(--n-safe-bottom) + var(--n-space-3)));
+  border-top: var(--n-line) solid var(--n-rule-strong);
+}
+.vkeys {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--n-gap);
+}
+.vk {
+  --n-key-size: 66px;
+
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  font: var(--n-type-btn);
+  font-size: 11px;
+  letter-spacing: var(--n-track-btn);
+}
+.vk.lit {
+  --n-key-bg: var(--n-fill);
+}
+
+/* On a tall screen the scope takes the room a short transcript leaves, instead of a gap between
+   the meter and the first line: 210px is its height on a short one. */
+@media (min-height: 700px) {
+  n-scope {
+    --n-scope-height: 270px;
+  }
+}
+@media (min-height: 780px) {
+  n-scope {
+    --n-scope-height: 330px;
+  }
+}

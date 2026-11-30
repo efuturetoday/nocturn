@@ -1,15 +1,26 @@
-import { Component, ChangeDetectionStrategy, ViewEncapsulation, input, computed } from '@angular/core';
-import { marked } from 'marked';
+import {
+  Component,
+  ChangeDetectionStrategy,
+  ViewEncapsulation,
+  booleanAttribute,
+  input,
+  computed,
+} from '@angular/core';
+import { Marked, marked } from 'marked';
 
 /**
  * Markdown config. `image` is neutered to a link (never an <img>) so chat content can't trigger
  * an egress fetch from the device — the exfil vector Nocturn defends against. Raw HTML in the
  * model output is NOT injected: Angular's built-in sanitizer strips scripts / on*-handlers /
  * javascript: URLs when the result is bound via [innerHTML].
+ *
+ * `breaks: false`: a single newline is a space, as Markdown means it. Models wrap long paragraphs
+ * at a fixed column, and with breaks on every one of those wraps became a line break in the middle
+ * of a sentence. A paragraph ends at a blank line; a hard break is two trailing spaces.
  */
 marked.use({
   gfm: true,
-  breaks: true,
+  breaks: false,
   renderer: {
     image(token) {
       return `<a href="${token.href}" class="md-img">🖼 ${escapeHtml(token.text || 'image')}</a>`;
@@ -72,7 +83,64 @@ export function renderMarkdown(src: string): string {
   );
 }
 
-/** Renders a (possibly still-streaming) markdown string. Used for assistant chat content. */
+/** Whether a link may be one in what nocturn sends: the web and an address (internal/mail's rule). */
+export function sendableLink(href: string): boolean {
+  return /^(https?:\/\/|mailto:)/i.test(href.trim());
+}
+
+/** A destination as an attribute: percent-encoded as marked does it, then escaped. */
+function hrefOf(href: string): string {
+  let url = href.trim();
+  try {
+    url = encodeURI(url).replace(/%25/g, '%');
+  } catch {
+    // A lone surrogate: keep it as written; the escape below still holds.
+  }
+  return escapeHtml(url);
+}
+
+/**
+ * The Markdown nocturn sends as rich text (a mail's body, `format: markdown`), rendered by the rules
+ * the daemon renders its HTML part by (internal/mail/render.go, goldmark), so a preview shows what
+ * arrives: GitHub's Markdown without task boxes, a line break kept as one, raw HTML shown as the text
+ * it is, a link only to http(s) or mailto (any other keeps its words), a picture as a link to it.
+ * Two renderers of one Markdown can still differ at the edges (how an odd emphasis run nests, a
+ * table cell's alignment); the five things the editor writes render alike.
+ */
+let outgoing: Marked | undefined;
+
+/** The outgoing renderer, made on first use: nothing is configured where nothing is sent. */
+function outgoingMarked(): Marked {
+  return (outgoing ??= new Marked({
+    gfm: true,
+    breaks: true,
+    renderer: {
+      html({ text, block }) {
+        if (!block) return escapeHtml(text);
+        return `<p>${escapeHtml(text.replace(/\s+$/, '')).replace(/\n/g, '<br>\n')}</p>\n`;
+      },
+      link({ href, tokens }) {
+        const words = this.parser.parseInline(tokens);
+        return sendableLink(href) ? `<a href="${hrefOf(href)}">${words}</a>` : words;
+      },
+      image({ href, text }) {
+        const words = escapeHtml(text || href);
+        return sendableLink(href) ? `<a href="${hrefOf(href)}">${words}</a>` : escapeHtml(text);
+      },
+      checkbox({ checked }) {
+        return checked ? '[x] ' : '[ ] ';
+      },
+    },
+  }));
+}
+
+/** Render Markdown as nocturn sends it (above). Bind via [innerHTML], which sanitizes once more. */
+export function renderOutgoing(src: string): string {
+  return outgoingMarked().parse(src, { async: false });
+}
+
+/** Renders a (possibly still-streaming) markdown string. Used for assistant chat content; with
+    `outgoing`, Markdown as nocturn sends it (`renderOutgoing`: a mail's body as it arrives). */
 @Component({
   selector: 'app-markdown',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -85,66 +153,12 @@ export function renderMarkdown(src: string): string {
   // `.markdown`, which nothing else uses.
   encapsulation: ViewEncapsulation.None,
   template: `<div class="markdown" [innerHTML]="html()"></div>`,
-  styles: `
-    .markdown { display: block; font-size: 1rem; line-height: 1.55; }
-    .markdown > :first-child { margin-top: 0; }
-    .markdown > :last-child { margin-bottom: 0; }
-
-    .markdown p { margin: 0 0 0.5rem; }
-
-    .markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 {
-      margin: 1rem 0 0.375rem;
-      line-height: 1.25;
-      font-weight: 650;
-    }
-    .markdown h1 { font-size: 1.3rem; }
-    .markdown h2 { font-size: 1.15rem; }
-    .markdown h3 { font-size: 1.03rem; }
-    .markdown h4, .markdown h5, .markdown h6 { font-size: 1rem; }
-    .markdown h4 { color: var(--ion-color-medium); }
-
-    .markdown ul, .markdown ol { margin: 0 0 0.5rem; padding-left: 1.35rem; }
-    .markdown li { margin: 0.125rem 0; }
-    .markdown li::marker { color: var(--ion-color-medium); }
-
-    .markdown a { color: var(--ion-color-primary); text-underline-offset: 2px; }
-    .markdown strong { font-weight: 650; }
-    .markdown hr { border: none; border-top: 1px solid var(--ion-background-color-step-200); margin: 0.875rem 0; }
-
-    .markdown code {
-      font-family: var(--ion-font-family-monospace, ui-monospace, monospace);
-      font-size: 0.85em;
-      background: var(--ion-background-color-step-200);
-      padding: 0.0625rem 0.3125rem;
-      border-radius: 0.3125rem;
-    }
-    .markdown pre {
-      background: var(--ion-background-color-step-150);
-      padding: 0.625rem 0.75rem;
-      border-radius: 0.625rem;
-      overflow-x: auto;
-      margin: 0 0 0.5rem;
-    }
-    .markdown pre code { background: none; padding: 0; font-size: 0.82em; }
-
-    .markdown blockquote {
-      margin: 0 0 0.5rem;
-      padding-left: 0.75rem;
-      border-left: 2px solid var(--ion-color-primary);
-      color: var(--ion-color-medium);
-    }
-
-    .markdown .table-wrap { overflow-x: auto; max-width: 100%; margin: 0 0 0.5rem; -webkit-overflow-scrolling: touch; }
-    .markdown table { border-collapse: collapse; font-size: 0.9em; }
-    .markdown th, .markdown td {
-      border: 1px solid var(--ion-background-color-step-250); padding: 0.25rem 0.5rem; text-align: left;
-      white-space: nowrap; /* let the table exceed its box and scroll, rather than squish columns */
-    }
-    .markdown th { background: var(--ion-background-color-step-150); }
-    .markdown .md-img { color: var(--ion-color-primary); }
-  `,
+  styleUrl: './markdown.scss',
 })
 export class MarkdownComponent {
   readonly text = input.required<string>();
-  protected readonly html = computed(() => renderMarkdown(this.text()));
+  readonly outgoing = input(false, { transform: booleanAttribute });
+  protected readonly html = computed(() =>
+    this.outgoing() ? renderOutgoing(this.text()) : renderMarkdown(this.text()),
+  );
 }

@@ -1,0 +1,175 @@
+/* Layer 2 of the theme: semantic roles, --n-<role>. The only layer component styles may read (with
+   their own --n-<component>-* tokens), and the only place light and dark differ.
+
+   Dark is the default. ThemeService sets .light or .dark on <html>; with neither, "System" applies
+   through prefers-color-scheme. The System-light copy of the light block, and every derived value
+   Ionic needs (-rgb, -shade, -tint, the step ramps), are generated into 2-derived.css by
+   `npm run tokens` (scripts/tokens.mjs) — edit a role here, then run it. CI fails on drift.
+
+   Spec: .agents/docs/app-design/a-spec.md, section 1. */
+
+/* mode-independent roles */
+:root {
+  --n-font-sans: var(--p-font-sans);
+  --n-font-mono: var(--p-font-mono);
+  --n-radius: var(--p-radius-2);
+  --n-radius-sheet: var(--p-radius-4) var(--p-radius-4) 0 0;
+  --n-line: var(--p-line-1);
+  --n-line-mark: var(--p-line-2);
+  --n-line-bar: var(--p-line-4);
+  --n-gutter: var(--p-space-4);
+  --n-gap: var(--p-space-2);
+
+  /* the spacing scale, for layouts that need a step other than the gutter or the gap */
+  --n-space-1: var(--p-space-1);
+  --n-space-2: var(--p-space-2);
+  --n-space-3: var(--p-space-3);
+  --n-space-4: var(--p-space-4);
+  --n-space-5: var(--p-space-5);
+  --n-space-6: var(--p-space-6);
+  --n-space-8: var(--p-space-8);
+  --n-space-10: var(--p-space-10);
+
+  /* the air around a section: above its head, and between the head and its first row */
+  --n-section-gap: var(--p-space-10);
+  --n-section-head-gap: var(--p-space-2);
+
+  /* sizes of the recurring boxes */
+  --n-size-row: var(--p-size-row);
+  --n-size-row-tree: var(--p-size-row-tree);
+  --n-size-btn: var(--p-size-btn);
+  --n-size-btn-sm: var(--p-size-btn-sm);
+  --n-size-key: var(--p-size-key);
+  --n-size-header: var(--p-size-header);
+  /* An icon (header, composer, drawer, the + of an add) is drawn at one size, and whatever is tapped
+     reaches the target size each way, however small it is drawn. */
+  --n-size-icon: var(--p-size-icon);
+  --n-size-target: var(--p-size-target);
+  --n-dur-fast: var(--p-dur-fast);
+  --n-dur-trace: var(--p-dur-trace);
+  --n-dur-decay: var(--p-dur-decay);
+  /* A letter typed in, and one slow breath of a resting light (the welcome mark's caret). */
+  --n-dur-type: var(--p-dur-type);
+  --n-dur-breathe: var(--p-dur-breathe);
+
+  /* Layers: what stands over what, and the only values a z-index takes (stylelint refuses any
+     other). A page is opaque and owns its background; inside it the header stands in the flow above
+     its content and never over it; a sticky head or edge, or a chart's readout, takes the header's
+     layer over the content beside it.
+     Sheets stand over every page: Ionic counts its overlays (modals, action sheets, alerts) up from
+     the sheet layer, and a screen of our own over the pages (the voice) takes it too. A toast stands
+     over everything. */
+  --n-layer-base: 0;
+  --n-layer-header: 10;
+  --n-layer-sheet: 20000;
+  --n-layer-toast: 30000;
+
+  /* The app's reading measure. Every column of content (transcript, composer, lists, sheets) stops
+     here and centres, so a pinned drawer or a tablet does not stretch a row across 1200px. The box is
+     the measure, the gutter inside it. A page's column is n-page-body (shared/ui/page-body.ts), the
+     only style that reads the measure: scripts/one-page-body.mjs refuses it anywhere else. */
+  --n-measure: 660px;
+  /* The one wider column: a table that reads across many columns (the permission matrix from md) is
+     still centred and stops, but here rather than at the reading measure. */
+  --n-measure-wide: 1200px;
+  /* Running text inside that column stops earlier, at about 70 characters of the body face
+     (Bringhurst's 45 to 75); code, tables and lists of rows still take the whole measure. */
+  --n-measure-prose: 36em;
+
+  /* Where the screen ends. Ionic fills --ion-safe-area-* from env(); the keyboard height is written
+     by KeyboardService at keyboardWillShow. Anything anchored to the bottom sits on --n-bottom-inset,
+     the larger of the two, and rides the keyboard without knowing about it. */
+  --n-safe-top: var(--ion-safe-area-top, 0px);
+  --n-safe-bottom: var(--ion-safe-area-bottom, 0px);
+  --n-safe-left: var(--ion-safe-area-left, 0px);
+  --n-safe-right: var(--ion-safe-area-right, 0px);
+  --n-bottom-inset: max(var(--n-safe-bottom), var(--n-kb-height, 0px));
+
+  /* text styles, as font shorthands */
+  --n-type-title: var(--p-fw-600) var(--p-fs-22) / var(--p-lh-28) var(--p-font-sans);
+  --n-type-head: var(--p-fw-600) var(--p-fs-16) / var(--p-lh-20) var(--p-font-sans);
+  --n-type-head-id: var(--p-fw-600) var(--p-fs-15) / var(--p-lh-20) var(--p-font-mono);
+  --n-type-body: var(--p-fw-400) var(--p-fs-15) / var(--p-lh-22) var(--p-font-sans);
+  --n-type-name: var(--p-fw-500) var(--p-fs-15) / var(--p-lh-20) var(--p-font-sans);
+  --n-type-sub: var(--p-fw-400) var(--p-fs-13) / var(--p-lh-18) var(--p-font-sans);
+  --n-type-voice: var(--p-fw-400) var(--p-fs-21) / var(--p-lh-29) var(--p-font-sans);
+  --n-type-id: var(--p-fw-500) var(--p-fs-14) / var(--p-lh-20) var(--p-font-mono);
+  --n-type-value: var(--p-fw-400) var(--p-fs-12) / var(--p-lh-16) var(--p-font-mono);
+  --n-type-log: var(--p-fw-400) var(--p-fs-12) / var(--p-lh-16) var(--p-font-mono);
+  --n-type-tab: var(--p-fw-500) var(--p-fs-12) / var(--p-lh-16) var(--p-font-mono); /* + uppercase */
+  --n-type-tab-sub: var(--p-fw-400) var(--p-fs-11) / var(--p-lh-14) var(--p-font-mono); /* + uppercase */
+  /* The two label tiers. A section head is the one a reader scans for; a cap labels a column, a key,
+     a legend or a meta line. Nothing in the app is set smaller than 11px. */
+  --n-type-section: var(--p-fw-600) var(--p-fs-12) / var(--p-lh-16) var(--p-font-mono); /* + uppercase, --n-track-section */
+  --n-type-cap: var(--p-fw-500) var(--p-fs-11) / var(--p-lh-14) var(--p-font-mono); /* + uppercase, --n-track-cap */
+  --n-type-btn: var(--p-fw-600) var(--p-fs-12) / 1 var(--p-font-mono); /* + uppercase, --n-track-btn */
+  --n-type-btn-sm: var(--p-fw-600) var(--p-fs-11) / 1 var(--p-font-mono); /* + uppercase, --n-track-btn */
+  --n-type-big: var(--p-fw-600) var(--p-fs-28) / var(--p-lh-28) var(--p-font-mono);
+  --n-track-cap: var(--p-track-cap);
+  --n-track-section: var(--p-track-section);
+  --n-track-btn: var(--p-track-btn);
+  --n-track-title: var(--p-track-tight);
+  --n-track-0: var(--p-track-0);
+}
+
+/* dark: the default, .dark, and System when the OS is dark */
+:root,
+:root.dark {
+  --n-bg: var(--p-stone-975);
+  --n-surface: var(--p-stone-925);
+  --n-fill: var(--p-stone-900);
+  --n-text: var(--p-stone-100);
+  --n-text-muted: var(--p-stone-400);
+  --n-text-faint: var(--p-stone-500);
+  --n-rule: var(--p-stone-900);
+  --n-rule-strong: var(--p-stone-800);
+  --n-rule-group: var(--p-stone-700);
+  --n-accent: var(--p-stone-100);
+  --n-on-accent: var(--p-stone-975);
+  /* The inverted key under a resting pointer: a step towards the pressed one (text-muted). */
+  --n-accent-hover: var(--p-stone-300);
+  --n-allow: var(--p-green-400);
+  --n-on-allow: var(--p-stone-975);
+  --n-ask: var(--p-amber-400);
+  --n-on-ask: var(--p-stone-975);
+  --n-off: var(--p-stone-500);
+  --n-on-off: var(--p-stone-975);
+  --n-danger: var(--p-red-400);
+  --n-on-danger: var(--p-stone-975);
+  --n-focus: var(--p-stone-100);
+  /* What a mouse rests on (under @media (hover: hover) and (pointer: fine)): the pressed fill's
+     quieter step, between bg and fill, so a press still reads over it. */
+  --n-hover: var(--p-stone-912);
+  --n-scrim: var(--p-black);
+  --n-scrim-opacity: 0.66;
+  color-scheme: dark;
+}
+
+/* light: .light, and (through 2-derived.css) System when the OS is light */
+:root.light {
+  --n-bg: var(--p-stone-50);
+  --n-surface: var(--p-stone-25);
+  --n-fill: var(--p-stone-150);
+  --n-text: var(--p-stone-950);
+  --n-text-muted: var(--p-stone-700);
+  --n-text-faint: var(--p-stone-600);
+  --n-rule: var(--p-stone-200);
+  --n-rule-strong: var(--p-stone-300);
+  --n-rule-group: var(--p-stone-400);
+  --n-accent: var(--p-stone-950);
+  --n-on-accent: var(--p-stone-50);
+  --n-accent-hover: var(--p-stone-800);
+  --n-allow: var(--p-green-700);
+  --n-on-allow: var(--p-white);
+  --n-ask: var(--p-amber-700);
+  --n-on-ask: var(--p-white);
+  --n-off: var(--p-stone-600);
+  --n-on-off: var(--p-white);
+  --n-danger: var(--p-red-700);
+  --n-on-danger: var(--p-white);
+  --n-focus: var(--p-stone-950);
+  --n-hover: var(--p-stone-75);
+  --n-scrim: var(--p-black);
+  --n-scrim-opacity: 0.42;
+  color-scheme: light;
+}

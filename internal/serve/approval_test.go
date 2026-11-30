@@ -97,7 +97,7 @@ func TestConn_Approval_SendsStructuredRequest(t *testing.T) {
 		ID:     "id1",
 		Frame:  7,
 		ChatID: "chat42",
-		Action: gate.Action{Kind: "net", Target: "api.example.com"},
+		Action: gate.Action{Tool: "http_read", Kind: "net", Target: "api.example.com"},
 		Options: []hitl.Option{
 			{ID: "once", Recall: gate.RecallNever, Grant: gate.Grant{Kind: "net", Target: "api.example.com"}},
 			{ID: "widen0", Recall: gate.RecallAlways, Grant: gate.Grant{Kind: "net", Target: "*.example.com"}, Widens: true},
@@ -111,7 +111,7 @@ func TestConn_Approval_SendsStructuredRequest(t *testing.T) {
 	if req.Type != "approval.request" || req.ID != "id1" || req.Frame != 7 || req.ChatID != "chat42" {
 		t.Errorf("got %+v", req)
 	}
-	if req.Kind != "net" || req.Target != "api.example.com" {
+	if req.Tool != "http_read" || req.Kind != "net" || req.Target != "api.example.com" {
 		t.Errorf("action must reach the device as fields, got %+v", req)
 	}
 	if len(req.Options) != 2 {
@@ -142,25 +142,6 @@ func TestApprovalOption_WidenOmittedWhenExact(t *testing.T) {
 	}
 }
 
-// recallName is the wire spelling of a recall, and an unrecognised value names the NARROWEST one —
-// a device must never be shown a wider promise than the daemon would keep.
-func TestRecallName_UnknownIsNarrowest(t *testing.T) {
-	tests := []struct {
-		in   gate.Recall
-		want string
-	}{
-		{gate.RecallNever, "never"},
-		{gate.RecallSession, "session"},
-		{gate.RecallAlways, "always"},
-		{gate.Recall(99), "never"},
-	}
-	for _, tt := range tests {
-		if got := recallName(tt.in); got != tt.want {
-			t.Errorf("recallName(%v) = %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
 func TestConn_Resolved_SendsResolved(t *testing.T) {
 	c := testConn()
 	c.Resolved(context.Background(), "id1")
@@ -182,5 +163,21 @@ func TestApprovalRequest_Frame0_Omitted(t *testing.T) {
 	b, _ = json.Marshal(ApprovalRequest{Type: "approval.request", ID: "x", Frame: 5, Kind: "net"})
 	if !contains(string(b), `"frame":5`) {
 		t.Errorf("non-zero frame must be present, wire = %s", b)
+	}
+}
+
+// An ask from a spoken session reaches the phone with the room it came from beside the column it is
+// decided in.
+func TestApprovalRequest_NamesTheDeviceASpokenAskCameFrom(t *testing.T) {
+	c := testConn()
+	c.Approval(context.Background(), hitl.Approval{
+		ID:      "id1",
+		Detail:  hitl.Detail{Ws: "main", Holder: "voice", Device: "kitchen"},
+		Action:  gate.Action{Tool: "http_read", Kind: "net", Target: "api.example.com"},
+		Options: []hitl.Option{{ID: "once", Recall: gate.RecallNever}},
+	})
+	req, ok := recv(t, c).(ApprovalRequest)
+	if !ok || req.Holder != "voice" || req.Device != "kitchen" {
+		t.Errorf("got %+v, want holder voice and device kitchen", req)
 	}
 }

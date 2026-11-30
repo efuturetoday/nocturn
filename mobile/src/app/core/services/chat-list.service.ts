@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { ConnectionService } from './connection.service';
 import { WorkspaceService } from './workspace.service';
-import type { ChatMeta, ServerEvent } from '../protocol/nocturn-protocol';
+import type { Chat, ServerEvent } from '../protocol/nocturn-protocol';
 
 /**
  * ChatListService owns the chat LIST per workspace + the shared read-state that drives the unread
@@ -15,7 +15,7 @@ export class ChatListService {
   private readonly conn = inject(ConnectionService);
   private readonly ws = inject(WorkspaceService);
 
-  private readonly _chats = signal<ChatMeta[]>([]);
+  private readonly _chats = signal<Chat[]>([]);
   readonly chats = this._chats.asReadonly();
 
   // Kept for template compatibility; the per-chat approval badge needs a backend signal we don't have
@@ -23,7 +23,7 @@ export class ChatListService {
   private readonly _approvalWaiting = signal<ReadonlySet<string>>(new Set());
   readonly approvalWaiting = this._approvalWaiting.asReadonly();
 
-  // Read-state: the daemon owns a shared read cursor per chat (ChatMeta.read), advanced by markRead
+  // Read-state: the daemon owns a shared read cursor per chat (Chat.read), advanced by markRead
   // and pushed to every device via chat.activity. A chat is unread when its `updated` is later.
   private readonly _viewing = signal<string | null>(null);
 
@@ -50,6 +50,17 @@ export class ChatListService {
 
   constructor() {
     this.conn.onEvent((e) => this.reduce(e));
+
+    // Another workspace is another list: drop the old one at once rather than showing it until
+    // chat.list arrives.
+    let shown: string | null = null;
+    effect(() => {
+      const ws = this.ws.active();
+      if (ws !== shown) {
+        if (shown !== null) this._chats.set([]);
+        shown = ws;
+      }
+    });
 
     // Resync on (re)connect or active-workspace change: re-list the chats. Only once the active
     // workspace is one the daemon actually serves — else a stale persisted name would target an
@@ -117,7 +128,7 @@ export class ChatListService {
   }
 
   /** Insert or replace one chat's metadata in the list (from a chat.activity push). */
-  private upsertChat(c: ChatMeta): void {
+  private upsertChat(c: Chat): void {
     this._chats.update((cs) => {
       const i = cs.findIndex((x) => x.id === c.id);
       if (i >= 0) {
@@ -140,6 +151,6 @@ export class ChatListService {
 }
 
 /** A chat is unread when it has activity past its shared read cursor (or was never read). */
-function isUnread(c: ChatMeta): boolean {
+function isUnread(c: Chat): boolean {
   return !c.read || new Date(c.updated) > new Date(c.read);
 }

@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest';
 import type { Message, ToolNode, ServerEvent, ChatSnapshot } from '../protocol/nocturn-protocol';
 import {
   EMPTY,
+  aboutOf,
   seed,
   applyEvent,
   pushUser,
+  retryTurn,
   buildSnapshotMessages,
   buildForestTools,
   type ChatView,
@@ -258,5 +260,230 @@ describe('convergence: live fold vs snapshot seed', () => {
 
     expect(norm(streamed)).toEqual(norm(seeded));
     expect(streamed.running).toBe(seeded.running); // both idle at turn end
+  });
+});
+
+describe('the pictures a message carries', () => {
+  const img = { ref: 'a'.repeat(64), mime: 'image/jpeg' };
+
+  it('come back with the owner’s message from a snapshot', () => {
+    const msgs = buildSnapshotMessages([{ role: 'user', content: 'look', images: [img] }], []);
+    expect(msgs[0].images).toEqual([img]);
+  });
+
+  it('ride the echoed bubble, and a mid-turn reopen shows them', () => {
+    expect(pushUser(EMPTY, '', [img]).messages[0]).toMatchObject({ role: 'user', content: '', images: [img] });
+    const v = seed(
+      { type: 'chat.snapshot', id: 'c', messages: [], tools: [], inflightRunning: true, inflightImages: [img] },
+      0,
+    );
+    expect(v.messages[0].images).toEqual([img]);
+  });
+});
+
+describe('the pictures an image tool made', () => {
+  const made = { ref: 'b'.repeat(64), mime: 'image/png' };
+  const args = '{"prompt":"a lighthouse"}';
+
+  it('are the answer’s, live and from the snapshot alike', () => {
+    const live = fold([
+      { type: 'chat.turnStart', chatId: 'c', frame: 0 },
+      { type: 'chat.tool', chatId: 'c', phase: 'start', frame: 0, id: 1, tool: 'image_generate', args },
+      {
+        type: 'chat.tool',
+        chatId: 'c',
+        phase: 'end',
+        frame: 0,
+        id: 1,
+        tool: 'image_generate',
+        args,
+        result: '{}',
+        images: [made],
+      },
+      { type: 'chat.token', chatId: 'c', frame: 0, text: 'Here it is.' },
+      { type: 'chat.turnEnd', chatId: 'c', frame: 0, tokens: 9 },
+    ]);
+    expect(live.messages[0].images).toEqual([made]);
+
+    const snap = buildSnapshotMessages(
+      [
+        { role: 'user', content: 'draw' },
+        { role: 'assistant', content: '', toolCalls: [{ id: 'a', tool: 'image_generate', args }] },
+        { role: 'tool', content: '{}', toolCallID: 'a', images: [made] },
+        { role: 'assistant', content: 'Here it is.' },
+      ],
+      [[{ id: 1, parent: 0, tool: 'image_generate', args, result: '{}' }]],
+    );
+    expect(snap[1]).toMatchObject({ role: 'assistant', content: 'Here it is.', images: [made] });
+    expect(snap[0].images).toBeUndefined();
+  });
+
+  it('a nested call’s pictures arrive with the top-level call around it, once', () => {
+    const v = fold([
+      { type: 'chat.turnStart', chatId: 'c', frame: 0 },
+      { type: 'chat.tool', chatId: 'c', phase: 'start', frame: 0, id: 1, tool: 'code_run', args: '{}' },
+      { type: 'chat.tool', chatId: 'c', phase: 'start', frame: 1, id: 2, tool: 'image_generate', args },
+      { type: 'chat.tool', chatId: 'c', phase: 'end', frame: 1, id: 2, tool: 'image_generate', args, images: [made] },
+      { type: 'chat.tool', chatId: 'c', phase: 'end', frame: 0, id: 1, tool: 'code_run', args: '{}', images: [made] },
+    ]);
+    expect(v.messages[0].images).toEqual([made]);
+  });
+});
+
+describe('a voice note', () => {
+  const audio = { ref: 'b'.repeat(64), mime: 'audio/ogg', durationMs: 4200 };
+
+  it('comes back from a snapshot with its words as the text', () => {
+    const msgs = buildSnapshotMessages([{ role: 'user', content: 'lights off', audio }], []);
+    expect(msgs[0]).toMatchObject({ content: 'lights off', audio });
+  });
+
+  it('rides the echoed bubble, and a mid-turn reopen shows it', () => {
+    expect(pushUser(EMPTY, 'lights off', [], audio).messages[0]).toMatchObject({ content: 'lights off', audio });
+    expect(pushUser(EMPTY, 'typed').messages[0].audio).toBeUndefined();
+    const v = seed(
+      {
+        type: 'chat.snapshot',
+        id: 'c',
+        messages: [],
+        tools: [],
+        inflightRunning: true,
+        inflightInput: 'lights off',
+        inflightAudio: audio,
+      },
+      0,
+    );
+    expect(v.messages[0]).toMatchObject({ content: 'lights off', audio });
+  });
+});
+
+describe('a refused message', () => {
+  const sent = {
+    messages: [{ role: 'user' as const, content: 'hi', thinking: '', tools: [], pending: false }],
+    running: true,
+  };
+
+  it('clears running and keeps the reason when the daemon answers `error` before any turn began', () => {
+    const v = applyEvent(sent, { type: 'error', text: 'model "x" cannot see pictures' }, 0);
+    expect(v.running).toBe(false);
+    expect(v.failed).toBe('model "x" cannot see pictures');
+  });
+
+  it('ignores an error while a turn answers, or when nothing waits', () => {
+    const answering = {
+      ...sent,
+      messages: [...sent.messages, { ...sent.messages[0], role: 'assistant' as const, pending: true }],
+    };
+    expect(applyEvent(answering, { type: 'error', text: 'x' }, 0)).toBe(answering);
+    expect(applyEvent({ ...sent, running: false }, { type: 'error', text: 'x' }, 0).failed).toBeUndefined();
+  });
+});
+
+describe('a retried turn', () => {
+  const bubble = (role: 'user' | 'assistant', content: string, over = {}) => ({
+    role,
+    content,
+    thinking: '',
+    tools: [],
+    pending: false,
+    ...over,
+  });
+  const failed: ChatView = {
+    messages: [
+      bubble('user', 'one'),
+      bubble('assistant', 'ok'),
+      bubble('user', 'two'),
+      bubble('assistant', 'half an ans', { error: 'HTTP 404' }),
+    ],
+    running: false,
+  };
+
+  it('keeps the owner’s message once, drops what the failed turn left and runs', () => {
+    const v = retryTurn({ ...failed, failed: 'x' });
+    expect(v.messages.map((m) => m.content)).toEqual(['one', 'ok', 'two']);
+    expect(v.running).toBe(true);
+    expect(v.failed).toBeUndefined();
+  });
+
+  it('is what chat.retried does on every device, once however often it is told', () => {
+    const v = fold(
+      [
+        { type: 'chat.retried', chatId: 'c' },
+        { type: 'chat.retried', chatId: 'c' },
+        { type: 'chat.turnStart', chatId: 'c', frame: 0 },
+        { type: 'chat.token', chatId: 'c', frame: 0, text: 'answer' },
+        { type: 'chat.turnEnd', chatId: 'c', frame: 0, tokens: 3 },
+      ],
+      failed,
+    );
+    expect(v.messages.map((m) => [m.role, m.content])).toEqual([
+      ['user', 'one'],
+      ['assistant', 'ok'],
+      ['user', 'two'],
+      ['assistant', 'answer'],
+    ]);
+    expect(v.running).toBe(false);
+    expect(v.messages.at(-1)!.error).toBeUndefined();
+  });
+
+  it('a refused retry ends the wait and keeps the reason', () => {
+    const v = applyEvent({ ...retryTurn(failed), retried: true }, { type: 'error', text: 'chat.retry: nope' }, 0);
+    expect(v.running).toBe(false);
+    expect(v.failed).toBe('chat.retry: nope');
+    expect(v.retried).toBe(true);
+  });
+});
+
+describe('what a call showed', () => {
+  const chart = { kind: 'chart' as const, title: 'Rain', body: '{"mark":"bar"}' };
+  const tool = (phase: 'start' | 'end', extra: object = {}): ServerEvent =>
+    ({
+      type: 'chat.tool',
+      chatId: 'c',
+      phase,
+      frame: 0,
+      id: 4,
+      tool: 'show_chart',
+      args: '{}',
+      ...extra,
+    }) as ServerEvent;
+
+  it('rides the call’s end live, and comes back with it from the forest', () => {
+    const live = fold([
+      { type: 'chat.turnStart', chatId: 'c', frame: 0 },
+      tool('start'),
+      tool('end', { result: 'shown', durationMs: 2, blocks: [chart] }),
+      { type: 'chat.turnEnd', chatId: 'c', frame: 0, tokens: 0 },
+    ]);
+    expect(live.messages[0].tools[0].blocks).toEqual([chart]);
+    const snap = buildForestTools([{ id: 4, parent: 0, tool: 'show_chart', result: 'shown', blocks: [chart] }]);
+    expect(snap[0].blocks).toEqual([chart]);
+  });
+
+  it('is absent from a call that showed nothing', () => {
+    expect(buildForestTools([{ id: 1, parent: 0, tool: 'time_now' }])[0]).not.toHaveProperty('blocks');
+  });
+});
+
+describe('a message’s context', () => {
+  it('stays beside the owner’s words in a snapshot, in flight and as a chip', () => {
+    const context = { label: 'About · Shakshuka', text: '<work-item># Shakshuka</work-item>' };
+    const snap = {
+      type: 'chat.snapshot',
+      id: 'c1',
+      messages: [
+        { role: 'user', content: 'what goes in?', context },
+        { role: 'assistant', content: 'eggs' },
+      ],
+      tools: [],
+      inflightRunning: true,
+      inflightContext: { text: 'Run now.' },
+    } as ChatSnapshot;
+    const v = seed(snap, 0);
+    expect(v.messages[0]).toMatchObject({ role: 'user', content: 'what goes in?', context });
+    expect(v.messages[2]).toMatchObject({ role: 'user', content: '', context: { text: 'Run now.' } });
+    expect(aboutOf(v.messages[0].context)).toBe('About · Shakshuka');
+    expect(aboutOf(v.messages[2].context)).toBe('With context');
+    expect(aboutOf(undefined)).toBe('');
   });
 });

@@ -5,5 +5,9 @@
   "tags": [
     "infra"
   ],
-  "serial": 1
+  "category": "developer",
+  "publisher": "Cloudflare",
+  "pitch": "Your DNS, Workers and account, asked in plain words.",
+  "example": "Which of my Workers failed most today?",
+  "serial": 2
 }

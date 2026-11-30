@@ -1,0 +1,132 @@
+:host {
+  display: block;
+  min-width: 0;
+
+  --n-library-card-show: 172px;
+}
+:host(.featured) {
+  --n-library-card-show: 196px;
+}
+/* Square, a hairline outline, no shadow: a work item's card. It answers a pointer with the quieter
+   hover fill and lights (fill) while pressed, letting go over the short duration. */
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+  background: none;
+  color: var(--n-text);
+  text-align: start;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color var(--n-dur-fast) linear;
+}
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    background-color: var(--n-hover);
+  }
+}
+.card:active {
+  background-color: var(--n-fill);
+  transition: none;
+}
+.card:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: 2px;
+}
+/* What it is, first: its kind in ink on the card's top line, a hairline under it parting it from what
+   the card shows, whose own caps are faint. */
+.top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--n-space-3);
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+/* What it shows, at one height on every card of a shelf so their titles stand on one line: the widget
+   as Home draws it, or what to ask it. A hairline under it, as the work card's picture has. */
+.show {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  height: var(--n-library-card-show);
+  padding: 0 var(--n-space-3);
+  border-bottom: var(--n-line) solid var(--n-rule);
+  overflow: hidden;
+}
+.show app-block.compact {
+  background: transparent;
+}
+.ask {
+  margin-top: var(--n-space-3);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.example {
+  margin-top: var(--n-space-2);
+  font: var(--n-type-head);
+  font-weight: 500;
+  color: var(--n-text);
+  overflow-wrap: anywhere;
+}
+.example::before {
+  content: '“';
+}
+.example::after {
+  content: '”';
+}
+:host(.featured) .example {
+  font: var(--n-type-title);
+  font-weight: 500;
+}
+.title {
+  padding: var(--n-space-3) var(--n-space-3) 0;
+  font: var(--n-type-name);
+}
+.by {
+  padding: 2px var(--n-space-3) 0;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.pitch {
+  padding: var(--n-space-1) var(--n-space-3) 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+/* The cap foot, at the card's bottom whatever stands above it: what it brings beside what it is, then
+   whether it is signed and, once it is, that it is installed. */
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: auto;
+  padding: var(--n-space-3);
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+}
+.brings {
+  color: var(--n-text-muted);
+}
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--n-space-2);
+  color: var(--n-text-faint);
+}
+.have {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--n-text);
+}

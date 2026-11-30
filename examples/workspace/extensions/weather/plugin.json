@@ -9,8 +9,11 @@
         "type": "object",
         "properties": { "city": { "type": "string", "description": "City name, e.g. Berlin" } },
         "required": ["city"]
-      }
+      },
+      "target": { "type": "glob", "args": ["/city"] },
+      "readOnly": true
     }
   ],
-  "uses": ["http_read"]
+  "uses": ["http_read"],
+  "hosts": ["geocoding-api.open-meteo.com", "api.open-meteo.com"]
 }

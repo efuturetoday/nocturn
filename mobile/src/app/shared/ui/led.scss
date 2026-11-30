@@ -1,0 +1,43 @@
+:host {
+  --n-led-size: 8px;
+  --n-led-color: var(--n-text);
+  --n-led-hollow-width: 1.5px;
+
+  display: inline-block;
+  flex: none;
+  width: var(--n-led-size);
+  height: var(--n-led-size);
+  background: var(--n-led-color);
+}
+:host(.allow) {
+  --n-led-color: var(--n-allow);
+}
+:host(.ask) {
+  --n-led-color: var(--n-ask);
+}
+:host(.off) {
+  --n-led-color: var(--n-off);
+}
+:host(.danger) {
+  --n-led-color: var(--n-danger);
+}
+:host(.faint) {
+  --n-led-color: var(--n-text-faint);
+}
+:host(.hollow) {
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--n-led-hollow-width) var(--n-led-color);
+}
+:host(.blink) {
+  animation: n-led-blink 1s steps(1, end) infinite;
+}
+@keyframes n-led-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :host(.blink) {
+    animation: none;
+  }
+}

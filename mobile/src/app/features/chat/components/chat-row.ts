@@ -1,6 +1,6 @@
 import { Component, ChangeDetectionStrategy, input, computed } from '@angular/core';
 import { IonBadge } from '@ionic/angular/standalone';
-import type { ChatMeta } from '../../../core/protocol/nocturn-protocol';
+import type { Chat } from '../../../core/protocol/nocturn-protocol';
 
 /** Relative time for an RFC3339 timestamp, Apple-Mail style. */
 export function relativeTime(iso: string): string {
@@ -49,26 +49,10 @@ export function relativeTime(iso: string): string {
       </div>
     </div>
   `,
-  styles: `
-    :host { display: block; width: 100%; }
-    /* Apple-Mail layout: a fixed left gutter holds the unread dot (vertically centred). The gutter
-       reserves its width even when read, so every name lines up on the same left edge. */
-    .row { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.1875rem 0; }
-    .lead { flex-shrink: 0; width: 0.625rem; display: flex; justify-content: center; }
-    .dot { width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--ion-color-primary); }
-    /* Text column on the left, timestamp vertically centred against the whole two-line block. */
-    .main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; }
-    .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
-    .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .name.unread { font-weight: 700; }
-    .bottom { display: flex; align-items: center; gap: 0.5rem; min-height: 1rem; }
-    /* Preview truncates to one line so a long last message never wraps the row. */
-    .sub { flex: 1; min-width: 0; color: var(--ion-color-medium); font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .time { flex-shrink: 0; color: var(--ion-color-medium); font-size: 0.78rem; }
-  `,
+  styleUrl: './chat-row.scss',
 })
 export class ChatRowComponent {
-  readonly chat = input.required<ChatMeta>();
+  readonly chat = input.required<Chat>();
   readonly unread = input(false);
   readonly approval = input(false);
   protected readonly ago = computed(() => relativeTime(this.chat().updated));

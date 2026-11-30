@@ -1,0 +1,15 @@
+/* The kind column holds the whole word (SKILL, PLUGIN, MCP), as the Library's cards say it. */
+n-row {
+  --n-row-kind-width: 48px;
+}
+.kinds {
+  margin: var(--n-space-3) 0 var(--n-space-2);
+}
+.search {
+  margin-top: var(--n-space-3);
+}
+.note {
+  margin: var(--n-space-4) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}

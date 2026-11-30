@@ -1,0 +1,54 @@
+{
+  "name": "db-departures",
+  "version": "1",
+  "tools": [
+    {
+      "name": "departures",
+      "description": "The next departures (90 minutes, at most 12) from a station. station is a place of the household profile (its nearest stop is used, such as home) or the name of a station or stop, e.g. Berlin Hbf.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "station": { "type": "string", "description": "A place of the household profile, or a station's name" }
+        },
+        "required": ["station"]
+      },
+      "target": { "type": "glob", "args": ["/station"] },
+      "readOnly": true
+    }
+  ],
+  "uses": ["http_read"],
+  "hosts": ["v6.db.transport.rest"],
+  "profile": ["places"],
+  "widgets": [
+    {
+      "id": "departures",
+      "title": "Departures",
+      "description": "The next trains and buses from a station, or from the stop nearest a place.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "station": { "type": "string", "title": "Station or place", "default": "home", "maxLength": 64 }
+        }
+      },
+      "source": { "tool": "departures", "args": { "station": "{{param.station}}" } },
+      "refresh": { "interval": { "every": "2m" } },
+      "runs": "watched",
+      "places": ["chat", "pinned"],
+      "map": {
+        "station": "$.station.name",
+        "departures": {
+          "each": "$.departures",
+          "fields": { "line": "@.line", "direction": "@.direction", "time": "@.time", "delay": "@.delay" }
+        },
+        "next": "$.departures[0].when",
+        "nextTrip": "$.departures[0].trip"
+      },
+      "demo": {"station": {"name": "Berlin-Charlottenburg"}, "departures": [{"line": "S5", "direction": "Potsdam Hbf", "when": "2026-11-30T08:03:00+01:00", "time": "08:03", "platform": "", "delay": "", "trip": "S5 → Potsdam Hbf"}, {"line": "RE1", "direction": "Magdeburg Hbf", "when": "2026-11-30T08:09:00+01:00", "time": "08:09", "platform": "", "delay": "+3", "trip": "RE1 → Magdeburg Hbf"}, {"line": "S7", "direction": "Ahrensfelde", "when": "2026-11-30T08:12:00+01:00", "time": "08:12", "platform": "", "delay": "", "trip": "S7 → Ahrensfelde"}, {"line": "U2", "direction": "Pankow", "when": "2026-11-30T08:15:00+01:00", "time": "08:15", "platform": "", "delay": "", "trip": "U2 → Pankow"}, {"line": "S5", "direction": "Strausberg Nord", "when": "2026-11-30T08:21:00+01:00", "time": "08:21", "platform": "", "delay": "+1", "trip": "S5 → Strausberg Nord"}, {"line": "RB14", "direction": "Nauen", "when": "2026-11-30T08:27:00+01:00", "time": "08:27", "platform": "", "delay": "", "trip": "RB14 → Nauen"}]},
+      "view": { "list": { "items": "departures", "title": "line", "subtitle": "direction", "trailing": "time", "badge": "delay", "max": 5 } },
+      "controls": [
+        { "picker": { "param": "station", "places": true } },
+        { "drill": { "label": "Next", "view": { "countdown": { "at": "next", "caption": "nextTrip", "glyph": "train" } } } }
+      ]
+    }
+  ]
+}

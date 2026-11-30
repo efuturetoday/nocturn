@@ -1,0 +1,11 @@
+{
+  "title": "Train departures",
+  "description": "The next trains and buses from a station in Germany, or from the stop nearest one of your places, through the community-run v6.db.transport.rest. No account, no key; a place needs to be shared with it (Settings → Household).",
+  "homepage": "https://v6.db.transport.rest/",
+  "tags": ["everyday", "web"],
+  "category": "on-the-go",
+  "publisher": "nocturn",
+  "pitch": "The next trains from the stop nearest home, on your Home page.",
+  "example": "When does the next train leave from home?",
+  "serial": 2
+}

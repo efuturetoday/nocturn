@@ -4,6 +4,8 @@ import { ConnectionService } from '../services/connection.service';
 import { DiscoveryService } from '../services/discovery.service';
 import { DaemonService } from '../services/daemon.service';
 import { AuthService } from '../services/auth.service';
+import { DEMO_SITE } from '../demo/demo-site';
+import { DEMO_BEARER, DEMO_HOST } from '../demo/is-demo';
 
 /**
  * connectionGuard protects the tabs/chat routes: on a fresh load the in-memory connection is gone,
@@ -16,6 +18,9 @@ import { AuthService } from '../services/auth.service';
  * theatre: it cannot be pointed anywhere else, and a stale entry from a previous LAN session would
  * send it to a daemon it is not being served by. The native app has no such origin, so it keeps
  * using the persisted host.
+ *
+ * The demo site (demo-site.ts) has neither: it always dials the in-app demo, so a reload or a deep
+ * link lands back in it, and it asks no origin for a daemon (GitHub Pages would answer with a 404).
  */
 export const connectionGuard: CanActivateFn = async () => {
   const conn = inject(ConnectionService);
@@ -25,6 +30,11 @@ export const connectionGuard: CanActivateFn = async () => {
   const router = inject(Router);
 
   if (conn.state() !== 'disconnected') return true;
+
+  if (DEMO_SITE) {
+    conn.connect(discovery.manualUrl(DEMO_HOST, 8765), DEMO_BEARER);
+    return true;
+  }
 
   await daemon.probeLocal();
   const host = daemon.sameOrigin ? daemon.localUrl() : await discovery.lastHostValue();

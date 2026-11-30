@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { InAppBrowser } from '@capacitor/inappbrowser';
 import { App } from '@capacitor/app';
-import type { PluginListenerHandle } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { ConnectionService } from './connection.service';
 import { WorkspaceService } from './workspace.service';
 import { ToastService } from './toast.service';
@@ -34,9 +34,20 @@ export class AccountsService {
   private readonly workspaces = inject(WorkspaceService);
   private readonly toast = inject(ToastService);
 
+  /**
+   * Whether a sign-in can finish here: only the installed app receives the redirect it returns on
+   * (the custom scheme nocturn://oauth/callback). A browser tab never does, and the daemon's own
+   * address is no way round it: providers refuse a plain-http redirect that is not loopback.
+   */
+  readonly inApp = Capacitor.getPlatform() !== 'web';
+
   private readonly _accounts = signal<Account[]>([]);
   /** The active workspace's connectable MCP accounts and their status (the daemon's order). */
   readonly accounts = this._accounts.asReadonly();
+
+  private readonly _loaded = signal(false);
+  /** True once the daemon has answered for the active workspace: an empty list is then really empty. */
+  readonly loaded = this._loaded.asReadonly();
 
   private readonly _connecting = signal<string | null>(null);
   /** The server currently being connected (drives a spinner), or null. */
@@ -51,7 +62,10 @@ export class AccountsService {
     this.conn.onEvent((e) => {
       switch (e.type) {
         case 'auth.accounts':
-          if (e.ws === this.workspaces.active()) this._accounts.set(e.accounts);
+          if (e.ws === this.workspaces.active()) {
+            this._accounts.set(e.accounts);
+            this._loaded.set(true);
+          }
           break;
         case 'auth.open':
           void this.openConsent(e.id, e.server, e.url, e.redirectPrefix);
@@ -73,6 +87,7 @@ export class AccountsService {
       const ws = this.workspaces.active();
       const connected = this.conn.state() === 'connected';
       this._accounts.set([]);
+      this._loaded.set(false);
       if (connected && ws) this.list(ws);
     });
   }
@@ -83,10 +98,11 @@ export class AccountsService {
     if (target) this.conn.send({ cmd: 'auth.list', ws: target });
   }
 
-  /** Start connecting a discover-mode MCP account. No-op while another connect is in flight. */
+  /** Start connecting a discover-mode MCP account. No-op while another connect is in flight, and in a
+      browser, where it could never finish (`inApp`). */
   connect(server: string, scopes?: string[]): void {
     const ws = this.workspaces.active();
-    if (!ws || this.busy()) return;
+    if (!ws || this.busy() || !this.inApp) return;
     this.beganWs.set(server, ws);
     this._connecting.set(server);
     this.conn.send({ cmd: 'auth.begin', ws, server, scopes });
@@ -118,8 +134,9 @@ export class AccountsService {
     this.conn.send({ cmd: 'auth.callback', ws: flow.ws, id: flow.id, code, state });
   }
 
-  /** Finish (auth.done): clear the spinner, toast the outcome, and re-list on success. `id` is absent
-      when auth.begin failed before minting a session. */
+  /** Finish (auth.done): clear the spinner, toast the outcome, and re-list on success; the daemon
+      reloads the workspace itself and sends the servers as they then stand. `id` is absent when
+      auth.begin failed before minting a session. */
   private finish(id: string | undefined, ok: boolean, error?: string): void {
     if (this.flow && id && this.flow.id === id) void this.teardown(this.flow);
     this._connecting.set(null);

@@ -1,0 +1,69 @@
+:host {
+  display: block;
+}
+/* What it shows, first: its widgets as Home draws them, side by side where two fit, or what to ask
+   it. It stands right under the header, whose hairline is its top, and closes with the group's rule:
+   a rule of its own on top would run beside the header's (or the demo strip's) a few px below. */
+.show {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 0 var(--n-space-4);
+  margin-top: var(--n-space-2);
+  border-bottom: var(--n-line) solid var(--n-rule-group);
+}
+.show app-block.compact {
+  background: transparent;
+}
+.show.ask {
+  display: block;
+  padding: var(--n-space-4) 0;
+}
+.cap {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.example {
+  margin: var(--n-space-2) 0 0;
+  font: var(--n-type-title);
+  font-weight: 500;
+  color: var(--n-text);
+}
+/* What it is, said first: its kind in cap and ink with its mark, and the kind's one line in sub. */
+.kind {
+  margin-top: var(--n-space-4);
+}
+.meaning {
+  margin: var(--n-space-1) 0 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-muted);
+}
+.pitch {
+  margin: var(--n-space-3) 0 0;
+  font: var(--n-type-head);
+  color: var(--n-text);
+}
+.about {
+  margin: var(--n-space-2) 0 var(--n-space-2);
+  font: var(--n-type-body);
+  color: var(--n-text-muted);
+}
+.skill {
+  padding: var(--n-space-3) 0;
+  border-bottom: var(--n-line) solid var(--n-rule);
+}
+code {
+  font: var(--n-type-value);
+}
+.facts {
+  padding-top: var(--n-space-2);
+}
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+a {
+  color: var(--n-text);
+}

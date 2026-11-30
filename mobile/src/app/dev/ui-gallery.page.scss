@@ -1,0 +1,47 @@
+.cells,
+.leds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--n-space-3) var(--n-space-5);
+  padding: var(--n-space-3) 0;
+}
+.leds {
+  align-items: center;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-gap);
+  padding-top: var(--n-space-2);
+}
+.inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: var(--n-space-2);
+}
+.spacer {
+  flex: 1;
+}
+.answer {
+  margin-top: var(--n-space-2);
+}
+.sheet-answer {
+  margin-top: var(--n-space-6);
+}
+.gap {
+  height: var(--n-space-3);
+}
+.sheet-frame {
+  max-width: var(--n-measure);
+  margin: var(--n-space-2) auto var(--n-space-8);
+  border-top: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius-sheet);
+  overflow: hidden;
+}
+.pager-demo {
+  display: flex;
+  flex-direction: column;
+  height: 360px;
+  border-bottom: var(--n-line) solid var(--n-rule);
+}

@@ -1,0 +1,63 @@
+:host {
+  --n-toggle-outline: var(--n-rule-strong);
+  --n-toggle-knob: var(--n-text-faint);
+  --n-toggle-fill: transparent;
+
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+:host(.on) {
+  --n-toggle-outline: var(--n-text);
+  --n-toggle-knob: var(--n-text);
+  --n-toggle-fill: var(--n-fill);
+}
+.word {
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+button {
+  position: relative;
+  width: 46px;
+  height: 24px;
+  padding: 0;
+  border: var(--n-line) solid var(--n-toggle-outline);
+  border-radius: var(--n-radius);
+  background: var(--n-toggle-fill);
+  cursor: pointer;
+}
+button::before {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background: var(--n-toggle-knob);
+  transition: transform var(--n-dur-fast) linear;
+}
+:host(.on) .knob {
+  transform: translateX(22px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .knob {
+    transition: none;
+  }
+}
+/* Off, the track takes the hover fill under a resting pointer (a desktop); on, it is lit already. */
+@media (hover: hover) and (pointer: fine) {
+  :host(:not(.on)) button:hover:not(:disabled) {
+    background: var(--n-hover);
+  }
+}

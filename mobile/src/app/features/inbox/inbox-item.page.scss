@@ -1,0 +1,23 @@
+/* A landing, not a list: it starts a step lower than a page of rows. */
+.stage {
+  padding-top: var(--n-space-6);
+}
+.landing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-4);
+}
+.cap {
+  margin: 0;
+  font: var(--n-type-cap);
+  letter-spacing: var(--n-track-cap);
+  text-transform: uppercase;
+  color: var(--n-text-muted);
+}
+/* The push's own words: what is coming, not yet the question to answer. */
+.q {
+  margin: 0;
+  font: var(--n-type-title);
+  letter-spacing: var(--n-track-title);
+  color: var(--n-text-faint);
+}

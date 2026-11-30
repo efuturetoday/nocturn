@@ -1,0 +1,87 @@
+:host {
+  --n-tabs-gap: 22px;
+  --n-tabs-rule: var(--n-rule);
+  --n-tabs-color: var(--n-text-faint);
+  --n-tabs-on: var(--n-text);
+
+  position: relative;
+  display: flex;
+  gap: var(--n-tabs-gap);
+  padding: 0 var(--n-gutter);
+  border-bottom: var(--n-line) solid var(--n-tabs-rule);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:host::-webkit-scrollbar {
+  display: none;
+}
+button {
+  flex: none;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 12px 0 9px;
+  border: 0;
+  border-bottom: var(--n-line-mark) solid transparent;
+  background: none;
+  color: var(--n-tabs-color);
+  text-align: start;
+  cursor: pointer;
+}
+/* A tab answers in ink: under a resting pointer (a desktop) and while pressed it reads as the chosen one. */
+@media (hover: hover) and (pointer: fine) {
+  button:hover:not(:disabled) {
+    color: var(--n-tabs-on);
+  }
+}
+button:active:not(:disabled) {
+  color: var(--n-tabs-on);
+}
+button.on {
+  color: var(--n-tabs-on);
+}
+button:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: -2px;
+}
+
+/* The underline: one bar for the row, moved to the chosen tab or along with the pager's drag. */
+.bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: var(--n-line-mark);
+  background: var(--n-tabs-on);
+  pointer-events: none;
+}
+.label {
+  display: block;
+  font: var(--n-type-tab);
+  white-space: nowrap;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/* A tab that is an identifier (an agent, a device) keeps its name as written. */
+.label.ident {
+  text-transform: none;
+  letter-spacing: var(--n-track-0);
+}
+/* A tab whose value is chosen in a sheet: a chevron after its label. */
+.menu {
+  display: inline-block;
+  margin-inline-start: 2px;
+  vertical-align: -1px;
+}
+/* Something waits: an ask LED before the count, the number in ink. */
+.count.ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: 2px;
+}
+.sub {
+  display: block;
+  font: var(--n-type-tab-sub);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}

@@ -6,5 +6,9 @@
     "everyday",
     "web"
   ],
-  "serial": 1
+  "category": "everyday",
+  "publisher": "nocturn",
+  "pitch": "Current weather and a short forecast, no account needed.",
+  "example": "Do I need an umbrella tomorrow?",
+  "serial": 2
 }

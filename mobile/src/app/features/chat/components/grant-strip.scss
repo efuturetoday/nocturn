@@ -1,0 +1,22 @@
+:host {
+  display: block;
+}
+/* A running grant is one target, the whole strip, edge to edge: pressed, it lights (fill) at once and
+   lets go over the short duration. */
+.grant {
+  cursor: pointer;
+  transition: background-color var(--n-dur-fast) linear;
+}
+@media (hover: hover) and (pointer: fine) {
+  .grant:hover {
+    background-color: var(--n-hover);
+  }
+}
+.grant:active {
+  background-color: var(--n-fill);
+  transition: none;
+}
+.grant:focus-visible {
+  outline: var(--n-line-mark) solid var(--n-focus);
+  outline-offset: -2px;
+}

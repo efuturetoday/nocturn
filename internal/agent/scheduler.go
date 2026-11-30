@@ -168,7 +168,7 @@ func nextAfter(spec string, t time.Time) (time.Time, bool) {
 		switch {
 		case !fieldMatch(f[3], int(c.Month()), 1, 12):
 			c = time.Date(c.Year(), c.Month(), 1, 0, 0, 0, 0, c.Location()).AddDate(0, 1, 0)
-		case !fieldMatch(f[2], c.Day(), 1, 31) || !fieldMatch(f[4], int(c.Weekday()), 0, 6):
+		case !fieldMatch(f[2], c.Day(), 1, 31) || !weekdayMatch(f[4], c.Weekday()):
 			c = time.Date(c.Year(), c.Month(), c.Day(), 0, 0, 0, 0, c.Location()).AddDate(0, 0, 1)
 		case !fieldMatch(f[1], c.Hour(), 0, 23):
 			c = time.Date(c.Year(), c.Month(), c.Day(), c.Hour(), 0, 0, 0, c.Location()).Add(time.Hour)
@@ -181,6 +181,15 @@ func nextAfter(spec string, t time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// NextRun is when an agent scheduled by spec fires after t, in t's own location. ok is false for a
+// spec that is empty (manual only), malformed, or never occurs within a few years.
+func NextRun(spec string, after time.Time) (time.Time, bool) {
+	if !validCron(spec) {
+		return time.Time{}, false
+	}
+	return nextAfter(spec, after)
+}
+
 // validCron reports whether spec is a well-formed 5-field cron (so an invalid one can be flagged
 // rather than silently never matching). It mirrors fieldMatch's grammar without a value to match.
 func validCron(spec string) bool {
@@ -188,7 +197,7 @@ func validCron(spec string) bool {
 	if len(f) != 5 {
 		return false
 	}
-	bounds := [5][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 6}}
+	bounds := [5][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 7}}
 	for i, field := range f {
 		for part := range strings.SplitSeq(field, ",") {
 			if !validPart(part, bounds[i][0], bounds[i][1]) {
@@ -225,7 +234,7 @@ func validPart(part string, lo, hi int) bool {
 // fieldMatch matches one cron field (a comma list of parts) against val within [lo,hi]. The 5-field
 // grammar it serves is: minute hour day-of-month month day-of-week. Each field supports "*", a
 // number, "a-b" ranges, "*/n" or "a-b/n" steps, and comma-separated lists of those. Day-of-week is
-// 0-6 with Sunday=0.
+// weekdayMatch's.
 func fieldMatch(field string, val, lo, hi int) bool {
 	for part := range strings.SplitSeq(field, ",") {
 		if partMatch(part, val, lo, hi) {
@@ -233,6 +242,12 @@ func fieldMatch(field string, val, lo, hi int) bool {
 		}
 	}
 	return false
+}
+
+// weekdayMatch matches the day-of-week field against d: 0-7, Sunday being both 0 and 7 as in
+// standard cron, so "5-7" is Friday to Sunday.
+func weekdayMatch(field string, d time.Weekday) bool {
+	return fieldMatch(field, int(d), 0, 7) || (d == time.Sunday && fieldMatch(field, 7, 0, 7))
 }
 
 // partMatch matches one cron part: "*", "n", "a-b", or any of those with a "/step" suffix, within

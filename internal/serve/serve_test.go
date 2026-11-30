@@ -14,11 +14,11 @@ import (
 func TestHub_Broadcast_NonBlocking_DropsFullBuffer(t *testing.T) {
 	h := newHub(defaultHeartbeat)
 
-	full := &conn{control: make(chan any, 64)}
+	full := &conn{can: needsChat, control: make(chan any, 64)}
 	for range 64 { // saturate the buffer (newConn's cap)
 		full.control <- "filler"
 	}
-	open := &conn{control: make(chan any, 64)}
+	open := &conn{can: needsChat, control: make(chan any, 64)}
 
 	h.add(full)
 	h.add(open)
@@ -50,7 +50,7 @@ func TestHub_Broadcast_NonBlocking_DropsFullBuffer(t *testing.T) {
 // Concurrent broadcasts with a live reader must be race-clean (run with -race).
 func TestHub_Broadcast_Concurrent(t *testing.T) {
 	h := newHub(defaultHeartbeat)
-	c := &conn{control: make(chan any, 64)}
+	c := &conn{can: needsChat, control: make(chan any, 64)}
 	h.add(c)
 
 	// Drain continuously so the buffer never wedges.
@@ -67,24 +67,20 @@ func TestHub_Broadcast_Concurrent(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 100 {
 				h.broadcast("msg")
 			}
-		}()
+		})
 	}
 	// Churn membership concurrently to stress the hub's lock.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		other := &conn{control: make(chan any, 64)}
+	wg.Go(func() {
+		other := &conn{can: needsChat, control: make(chan any, 64)}
 		for range 100 {
 			h.add(other)
 			h.remove(other)
 		}
-	}()
+	})
 	wg.Wait()
 	close(stop)
 }

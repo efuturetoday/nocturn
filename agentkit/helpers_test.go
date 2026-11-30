@@ -5,6 +5,7 @@ package agentkit_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -284,8 +285,8 @@ func nextTurnEnd(t *testing.T, sub <-chan agentkit.Event) (agentkit.TurnEnd, []a
 
 func lastTurnEnd(t *testing.T, events []agentkit.Event) agentkit.TurnEnd {
 	t.Helper()
-	for i := len(events) - 1; i >= 0; i-- {
-		if te, ok := events[i].(agentkit.TurnEnd); ok {
+	for _, event := range slices.Backward(events) {
+		if te, ok := event.(agentkit.TurnEnd); ok {
 			return te
 		}
 	}

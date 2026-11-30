@@ -1,0 +1,84 @@
+.what {
+  margin: var(--n-space-4) 0;
+  font: var(--n-type-body);
+  color: var(--n-text-muted);
+}
+button[n-button].block svg {
+  margin-inline-end: var(--n-space-2);
+  vertical-align: -2px;
+}
+.live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-3);
+  padding: var(--n-space-3);
+  margin-bottom: var(--n-space-4);
+  border: var(--n-line) solid var(--n-allow);
+  border-radius: var(--n-radius);
+}
+.live-keys {
+  display: flex;
+  gap: var(--n-space-2);
+}
+.confirm {
+  margin-bottom: var(--n-space-4);
+  padding: var(--n-space-3);
+  border: var(--n-line) solid var(--n-rule-strong);
+  border-radius: var(--n-radius);
+}
+.ask {
+  margin: 0 0 var(--n-space-3);
+  font: var(--n-type-body);
+  color: var(--n-text);
+}
+.pair {
+  display: flex;
+  gap: var(--n-space-2);
+}
+/* Run now and what it says stand clear of the rows that follow. */
+.run {
+  margin-bottom: var(--n-space-4);
+}
+.outcome {
+  display: block;
+  margin: calc(-1 * var(--n-space-2)) 0 var(--n-space-4);
+}
+.open {
+  display: block;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--n-type-btn);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  color: var(--n-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+n-row {
+  --n-row-kind-width: 56px;
+}
+.link {
+  font: var(--n-type-btn);
+  letter-spacing: var(--n-track-btn);
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ask-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.none {
+  margin: var(--n-space-3) 0;
+  font: var(--n-type-sub);
+  color: var(--n-text-faint);
+}
+.live n-led-cell {
+  align-self: flex-start;
+}
+.live-keys button[n-button] {
+  min-height: 44px;
+}
