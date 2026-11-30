@@ -43,6 +43,15 @@ const sidebar: DefaultTheme.Sidebar = [
     ],
   },
   {
+    text: 'Know',
+    items: [
+      { text: 'Persona', link: '/know/persona' },
+      { text: 'Memory', link: '/know/memory' },
+      { text: 'Knowledge', link: '/know/knowledge' },
+      { text: 'Files', link: '/know/files' },
+    ],
+  },
+  {
     text: 'Work',
     items: [
       { text: 'Work items', link: '/work/work-items' },

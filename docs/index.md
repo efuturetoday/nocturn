@@ -104,6 +104,21 @@ On a phone, the app's **Look around with sample data** opens the same demo.
   </Card>
 </CardGrid>
 
+<CardGrid title="Let it know you" :cols="4">
+  <Card title="Persona" href="/know/persona">
+    Your own instructions for every chat, one file per workspace.
+  </Card>
+  <Card title="Memory" href="/know/memory">
+    Short notes it keeps about you, as plain files you can edit.
+  </Card>
+  <Card title="Knowledge" href="/know/knowledge">
+    Your documents, searched by meaning before it answers.
+  </Card>
+  <Card title="Files" href="/know/files">
+    The folder it may read and write, and what it mails out.
+  </Card>
+</CardGrid>
+
 <CardGrid title="Let it work" :cols="4">
   <Card title="Work items" href="/work/work-items">
     Notes, tasks and questions that outlive a chat, and actions waiting for you.

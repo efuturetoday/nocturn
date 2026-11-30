@@ -146,7 +146,7 @@ are keyed to the passphrase, `master.salt` and the folder names: renaming or mov
 | `mnt/` | files the assistant's file tools see and change |
 | `mnt/knowledge/` | documents to index and search |
 | `memory/` | memory notes, written only through `memory_write` |
-| `PERSONA.md` | system prompt for chats (not agents); missing or empty: the built-in one |
+| `PERSONA.md` | system prompt for chats and voice (not agents; [Persona](../know/persona.md)); missing or empty: the built-in one |
 | `workspace.json` | title shown on screen |
 | `permissions.json` | the permission tree's stored rules |
 | `vault.enc` | the workspace's secrets (encrypted) |

@@ -15,6 +15,7 @@ quickstart, how-tos, reference and troubleshooting stand in one group.
 |---|---|---|
 | Start | `start/` | Getting started (one page), Fundamentals (`fundamentals/`: three concepts), Homelab checklist |
 | Talk | `talk/` | Chat, Voice |
+| Know | `know/` | Persona, Memory, Knowledge, Files |
 | Work | `work/` | Work items, Mail, Automations, Widgets |
 | Control | `control/<area>/` | Approvals, Permissions, Secrets, SSH: each a folder of its own |
 | Extend | `extend/` | Library, Skills, Plugins, MCP servers, Widget templates |

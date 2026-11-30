@@ -34,7 +34,7 @@ The assistant sets itself a wake with <code>wake</code> and comes back to this c
 - **Pictures and voice notes.** Up to four pictures a message (JPEG, PNG, WebP), and voice notes when
   the model or a transcriber can hear them.
 - **A model per chat.** Tap the line under the title to choose the preset and the effort.
-- **Memory and knowledge.** The assistant keeps notes about you and searches your documents.
+- **Memory and knowledge.** The assistant keeps notes about you and searches your documents ([Know](../know/memory.md)).
 
 ## How it works
 
@@ -100,27 +100,10 @@ Each has **Source**, **More** and **Full**. **More › Ask to change…** asks f
 newest shows "v2 of 2" with ‹ › to the earlier ones. A block is at most 256 KiB
 (`NOCTURN_SHOW_MAX_BYTES`). The terminal names a block in one line instead of drawing it.
 
-## Memory
+## Memory, knowledge and persona
 
-The assistant keeps short notes about you in the workspace's `memory/` folder, one Markdown file
-each, with a `description` line. Writing a note is allowed in a chat you watch and asks for an agent;
-voice cannot. The list of notes goes into every conversation, up to about fifty.
-
-## Knowledge
-
-Put documents into the workspace's `mnt/knowledge/` folder and the assistant can search them with
-`knowledge_search`. Markdown and text files are indexed (not PDFs), every minute, through an embedding
-endpoint: `NOCTURN_EMBED_*`, or the `OPENAI_*` endpoint when those are not set.
-
-```sh
-nocturn knowledge index     # now, instead of within a minute
-nocturn knowledge status
-```
-
-## The persona
-
-`PERSONA.md` in the workspace's folder replaces the built-in instructions for chats (not agents). It
-takes effect at the next message. An example is in `examples/workspace/PERSONA.md`.
+The assistant keeps [notes about you](../know/memory.md), searches [your documents](../know/knowledge.md)
+and starts from [your persona](../know/persona.md). Each has a page in Know.
 
 ## In a browser and the terminal
 
@@ -133,6 +116,9 @@ pairs like a phone. `nocturn` with no command opens a full-screen terminal chat
 <CardGrid :cols="3">
   <Card title="Voice" href="/talk/voice">
     Talk live from the app, or from a speaker in the room.
+  </Card>
+  <Card title="Memory" href="/know/memory">
+    What the assistant keeps about you, and your documents.
   </Card>
   <Card title="Approvals" href="/control/approvals/">
     What happens when a chat wants to reach out.

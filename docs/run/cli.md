@@ -382,4 +382,4 @@ nocturn knowledge status
 nocturn knowledge ls -w work
 ```
 
-See [Chat](../talk/chat.md#knowledge).
+See [Knowledge](../know/knowledge.md).
