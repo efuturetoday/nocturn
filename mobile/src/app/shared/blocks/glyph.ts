@@ -32,6 +32,10 @@ import { glyphIcon, glyphLabel } from './glyphs';
     }
   `,
   styleUrl: './glyph.scss',
+  host: {
+    '[style.width.px]': 'box()',
+    '[style.height.px]': 'box()',
+  },
 })
 export class GlyphView {
   /** The glyph's name, as the model carries it. */
@@ -39,6 +43,9 @@ export class GlyphView {
   /** Its side in px: 24 to 48 reads well. */
   readonly size = input(32);
 
+  /** The glyph's side while it has a name, whether its icon has arrived or not: a new icon never moves
+      the figure beside it. Without a name it takes no room. */
+  protected readonly box = computed(() => (this.name() ? this.size() : 0));
   protected readonly icon = computed(() => glyphIcon(this.name())());
   protected readonly label = computed(() => glyphLabel(this.name() ?? ''));
   private readonly ambience = inject(BlockAmbience, { optional: true });

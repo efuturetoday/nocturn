@@ -86,6 +86,20 @@ describe('glyphs and ambiences', () => {
     expect(glyphLabel('cloud-rain')).toBe('cloud rain');
   });
 
+  it('holds its box while the icon is on its way, so the figure never moves', async () => {
+    const box = (el: HTMLElement) => {
+      const g = el.querySelector<HTMLElement>('app-glyph')!;
+      return [g.style.width, g.style.height, g.querySelector('svg') !== null];
+    };
+    const { el, f } = cell(stat({ value: 1, glyph: 'umbrella' }));
+    expect(box(el)).toEqual(['28px', '28px', false]);
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(box(el)).toEqual(['28px', '28px', true]);
+    const big = cell(stat({ value: 1, glyph: 'bell' }), 'full');
+    expect(box(big.el)).toEqual(['40px', '40px', false]);
+  });
+
   it('ends each layer of a cycle where it began, so the loop has no seam', () => {
     for (const a of Object.values(AMBIENCES)) {
       for (const l of a.layers) {
