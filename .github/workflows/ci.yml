@@ -210,7 +210,7 @@ jobs:
       # hence the output check. Generated *_gsx.go are skipped. There are no exclusions.
       - name: gopls diagnostics
         run: |
-          go install golang.org/x/tools/gopls@v0.24.0
+          go install golang.org/x/tools/gopls@v0.23.0
           out=$(find . -name '*.go' -not -name '*_gsx.go' -not -path './mobile/*' -not -path './docs/*' -not -path './media/*' \
             | xargs "$(go env GOPATH)/bin/gopls" check -severity=hint 2>&1)
           if [ -n "$out" ]; then echo "$out"; exit 1; fi

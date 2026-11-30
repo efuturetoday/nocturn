@@ -83,12 +83,12 @@ func (c *config) images(ctx context.Context, conv []Message) ([]Message, error) 
 	cur := lastUser(conv)
 	budget := c.history
 	out := slices.Clone(conv)
-	for i := len(out) - 1; i >= 0; i-- {
+	for i := range slices.Backward(out) {
 		if len(out[i].Images) == 0 {
 			continue
 		}
 		imgs := slices.Clone(out[i].Images)
-		for j := len(imgs) - 1; j >= 0; j-- {
+		for j := range slices.Backward(imgs) {
 			if i != cur {
 				if budget == 0 {
 					imgs[j].Data = nil
@@ -127,7 +127,7 @@ func (c *config) recordings(ctx context.Context, conv []Message) ([]Message, err
 	cur := lastUser(conv)
 	budget := c.history
 	out := slices.Clone(conv)
-	for i := len(out) - 1; i >= 0; i-- {
+	for i := range slices.Backward(out) {
 		if out[i].Audio == nil {
 			continue
 		}
