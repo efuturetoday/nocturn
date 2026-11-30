@@ -2,7 +2,6 @@
    44px target round it, quieter under a pointer. */
 :host {
   --n-glyph-color: var(--n-text);
-  --n-glyph-led: var(--n-ask);
 
   display: inline-flex;
   flex: none;
@@ -14,12 +13,6 @@
 }
 svg {
   display: block;
-}
-.led {
-  stroke: none;
-}
-.led.ask {
-  fill: var(--n-glyph-led);
 }
 .again {
   position: relative;

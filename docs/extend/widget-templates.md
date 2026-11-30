@@ -66,10 +66,33 @@ the repository's catalog, shows the temperature at a place with a sky glyph:
 | `status` | `state`, `states`, `otherwise`, `label`, `detail`, `glyph`, `ambient` |
 | `chart` | `data`, `spec` (Vega-Lite), `title` |
 
-A `glyph` is one of `clear`, `clear-night`, `partly-cloudy`, `partly-cloudy-night`, `cloudy`, `fog`,
-`drizzle`, `rain`, `snow`, `thunderstorm`, `train`, `fuel`, `parcel`, `alert`. An `ambient` moves
-behind the figure: `rain`, `drizzle`, `snow`, `storm`, `sun` or `fog`. Either is fixed, or
-`{ "from": "<mapped value>" }`.
+A `glyph` is the name of a [Lucide icon](https://lucide.dev/icons), such as `cloud-rain`; a name that is
+not Lucide's is refused when the template is read. An `ambient` moves behind the figure. Either is fixed,
+or `{ "from": "<mapped value>" }`: a lookup whose every word is valid, as the weather template's `sky`:
+
+```json
+"map": {
+  "sky": {
+    "lookup": ["$.now.code", "$.now.day"],
+    "table": {
+      "0/0, 1/0": "moon", "0, 1": "sun", "2/0": "cloud-moon", "2": "cloud-sun", "3": "cloud",
+      "45, 48": "cloud-fog", "51, 53, 55, 56, 57": "cloud-drizzle",
+      "61, 63, 65, 66, 67, 80, 81, 82": "cloud-rain", "71, 73, 75, 77, 85, 86": "snowflake",
+      "95, 96, 99": "cloud-lightning"
+    }
+  }
+},
+"view": { "stat": { "value": "temp", "caption": "text", "glyph": { "from": "sky" } } }
+```
+
+| Ambient | What it draws |
+|---|---|
+| `rain` | Slanted rain falling |
+| `drizzle` | Fine, sparse rain |
+| `snow` | Square flakes drifting down |
+| `storm` | Heavy rain and two faint flashes of light |
+| `sun` | Rays round the cell's top corner |
+| `fog` | Bands of mist drifting sideways |
 
 ## Mapping
 
@@ -86,7 +109,7 @@ $.departures[0].when | time
 `minutes`, `hours`, `count`, `first`, `last`, `sum`, `min`, `max`, `avg`, `join`.
 
 Besides a string, a value can be `{ "each": …, "fields": …, "max": … }` for a list, or
-`{ "lookup": …, "table": …, "otherwise": … }` to turn codes into words or glyphs.
+`{ "lookup": …, "table": …, "otherwise": … }` to turn codes into words, such as glyph names.
 
 ## Rules
 

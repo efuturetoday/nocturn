@@ -148,7 +148,7 @@ export const DEMO_PLUGINS: readonly DemoPlugin[] = [
         view: { list: { items: 'departures', title: 'line' } },
         controls: [
           { picker: { param: 'station', places: true } },
-          { drill: { label: 'Next', view: { countdown: { at: 'next', glyph: 'train' } } } },
+          { drill: { label: 'Next', view: { countdown: { at: 'next', glyph: 'train-front' } } } },
         ],
       },
     ],
@@ -284,8 +284,8 @@ function clock(at: number): string {
 /** The sky at each place, as the template's lookups map Open-Meteo's weather code and whether it is
     day: a glyph and an ambience. Home's rains. */
 const NOW: Record<string, { temp: number; text: string; glyph: Glyph; ambient?: Ambient }> = {
-  home: { temp: 7, text: 'Light rain', glyph: 'rain', ambient: 'rain' },
-  work: { temp: 8, text: 'Overcast', glyph: 'cloudy' },
+  home: { temp: 7, text: 'Light rain', glyph: 'cloud-rain', ambient: 'rain' },
+  work: { temp: 8, text: 'Overcast', glyph: 'cloud' },
 };
 
 /** A place's sky as the stat of the weather templates draws it. */
@@ -404,7 +404,7 @@ const ANSWERS: Record<string, (w: DemoWidget, place: string, now: number) => Ans
       seconds: (at - now) / 1000,
       label: STOPS[place] ?? place,
       caption: `${next.line} → ${next.direction}`,
-      glyph: 'train',
+      glyph: 'train-front',
     };
     return { model: list, details: { 1: { kind: 'countdown', model: cd } } };
   },

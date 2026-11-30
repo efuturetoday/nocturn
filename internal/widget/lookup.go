@@ -13,8 +13,8 @@ import (
 // name, a carrier's state into a level. It is a table, data like the rest of the mapping:
 //
 //	"sky": {"lookup": ["$.now.code", "$.now.day"],
-//	        "table": {"0/0,1/0": "clear-night", "0,1": "clear", "61,63,65": "rain"},
-//	        "otherwise": "cloudy"}
+//	        "table": {"0/0,1/0": "moon", "0,1": "sun", "61,63,65": "cloud-rain"},
+//	        "otherwise": "cloud"}
 //
 // The key is the text of each selector's value joined by "/" ("0/1": code 0, by day). A table key may
 // list alternatives separated by ","; the longest key that the answer's key is, or begins with by

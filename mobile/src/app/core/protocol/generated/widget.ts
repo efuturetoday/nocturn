@@ -66,27 +66,9 @@ export interface Detail {
 // source: decor.go
 
 /**
- * Glyph is a small line drawing beside a figure.
+ * Glyph is a small line drawing beside a figure: the name of a Lucide icon ("cloud-rain").
  */
-export const GlyphClear = "clear";
-export const GlyphClearNight = "clear-night";
-export const GlyphPartlyCloudy = "partly-cloudy";
-export const GlyphPartlyCloudyNight = "partly-cloudy-night";
-export const GlyphCloudy = "cloudy";
-export const GlyphFog = "fog";
-export const GlyphDrizzle = "drizzle";
-export const GlyphRain = "rain";
-export const GlyphSnow = "snow";
-export const GlyphThunderstorm = "thunderstorm";
-export const GlyphTrain = "train";
-export const GlyphFuel = "fuel";
-export const GlyphParcel = "parcel";
-export const GlyphAlert = "alert";
-/**
- * Glyph is one of these: the weather's (WMO's kinds of sky, two of them by night), then a few things
- * a household follows.
- */
-export type Glyph = typeof GlyphClear | typeof GlyphClearNight | typeof GlyphPartlyCloudy | typeof GlyphPartlyCloudyNight | typeof GlyphCloudy | typeof GlyphFog | typeof GlyphDrizzle | typeof GlyphRain | typeof GlyphSnow | typeof GlyphThunderstorm | typeof GlyphTrain | typeof GlyphFuel | typeof GlyphParcel | typeof GlyphAlert;
+export type Glyph = string;
 /**
  * Ambient is a texture behind a glance's content.
  */

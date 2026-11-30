@@ -14,13 +14,13 @@ func sky() widget.Binding {
 	return widget.Binding{
 		Lookup: widget.Selectors{"$.now.code", "$.now.day"},
 		Table: map[string]string{
-			"0/0, 1/0": "clear-night",
-			"0,1":      "clear",
-			"2":        "partly-cloudy",
-			"61,63,65": "rain",
-			"95":       "thunderstorm",
+			"0/0, 1/0": "moon",
+			"0,1":      "sun",
+			"2":        "cloud-sun",
+			"61,63,65": "cloud-rain",
+			"95":       "cloud-lightning",
 		},
-		Otherwise: "cloudy",
+		Otherwise: "cloud",
 	}
 }
 
@@ -29,16 +29,16 @@ func sky() widget.Binding {
 func TestMapping_Lookup(t *testing.T) {
 	m := widget.Mapping{"sky": sky()}
 	for answer, want := range map[string]string{
-		`{"now":{"code":0,"day":1}}`:          "clear",
-		`{"now":{"code":0,"day":0}}`:          "clear-night",
-		`{"now":{"code":1,"day":0}}`:          "clear-night",
-		`{"now":{"code":"63","day":1}}`:       "rain",
-		`{"now":{"code":63}}`:                 "rain",
-		`{"now":{"code":95,"day":0}}`:         "thunderstorm",
-		`{"now":{"code":"rain","day":1}}`:     "cloudy",
-		`{"now":{"code":"0/0","day":"x"}}`:    "cloudy",
-		`{"now":{}}`:                          "cloudy",
-		`{"now":{"code":[61, 0],"day":true}}`: "rain",
+		`{"now":{"code":0,"day":1}}`:          "sun",
+		`{"now":{"code":0,"day":0}}`:          "moon",
+		`{"now":{"code":1,"day":0}}`:          "moon",
+		`{"now":{"code":"63","day":1}}`:       "cloud-rain",
+		`{"now":{"code":63}}`:                 "cloud-rain",
+		`{"now":{"code":95,"day":0}}`:         "cloud-lightning",
+		`{"now":{"code":"rain","day":1}}`:     "cloud",
+		`{"now":{"code":"0/0","day":"x"}}`:    "cloud",
+		`{"now":{}}`:                          "cloud",
+		`{"now":{"code":[61, 0],"day":true}}`: "cloud-rain",
 	} {
 		if got := mustMap(t, m, answer)["sky"]; got != want {
 			t.Errorf("%s: sky = %#v, want %q", answer, got, want)
@@ -52,7 +52,7 @@ func TestMapping_Lookup(t *testing.T) {
 	}
 
 	words, ok := m.Results("sky")
-	if !ok || strings.Join(words, " ") != "clear clear-night cloudy partly-cloudy rain thunderstorm" {
+	if !ok || strings.Join(words, " ") != "cloud cloud-lightning cloud-rain cloud-sun moon sun" {
 		t.Errorf("results = %v, %v", words, ok)
 	}
 	if _, ok := (widget.Mapping{"t": {Expr: "$.t"}}).Results("t"); ok {
@@ -128,7 +128,7 @@ func TestTemplate_DecorIsFromTheSets(t *testing.T) {
 	if err := ok.Validate(k, "weather", fuelTools()); err != nil {
 		t.Fatalf("a valid decor refused: %v", err)
 	}
-	fixed := weatherTemplate(map[string]any{"value": "temp", "glyph": "train"})
+	fixed := weatherTemplate(map[string]any{"value": "temp", "glyph": "train-front"})
 	if err := fixed.Validate(k, "weather", fuelTools()); err != nil {
 		t.Fatalf("a fixed glyph refused: %v", err)
 	}
@@ -158,11 +158,11 @@ func TestTemplate_DecorRendered(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := p.Model.(widget.StatModel)
-	if m.Glyph != widget.GlyphRain || m.Ambient != widget.AmbientRain {
-		t.Fatalf("decor = %+v, want rain and rain", m.Decor)
+	if m.Glyph != widget.Glyph("cloud-rain") || m.Ambient != widget.AmbientRain {
+		t.Fatalf("decor = %+v, want cloud-rain and rain", m.Decor)
 	}
 	out, _ := json.Marshal(m)
-	if !strings.Contains(string(out), `"glyph":"rain","ambient":"rain"`) {
+	if !strings.Contains(string(out), `"glyph":"cloud-rain","ambient":"rain"`) {
 		t.Errorf("model = %s, want the decor beside the figure", out)
 	}
 
@@ -172,7 +172,7 @@ func TestTemplate_DecorRendered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := p.Model.(widget.StatModel); m.Glyph != widget.GlyphClearNight || m.Ambient != "" {
+	if m := p.Model.(widget.StatModel); m.Glyph != widget.Glyph("moon") || m.Ambient != "" {
 		t.Errorf("clear night = %+v", m.Decor)
 	}
 	if out, _ := json.Marshal(p.Model); strings.Contains(string(out), "ambient") {
@@ -190,8 +190,8 @@ func TestDecor_EveryGlance(t *testing.T) {
 		t.Fatal(err)
 	}
 	for kind, cfg := range map[string]map[string]any{
-		"countdown": {"at": "at", "glyph": "train"},
-		"status":    {"state": "state", "glyph": "parcel", "ambient": "sun"},
+		"countdown": {"at": "at", "glyph": "train-front"},
+		"status":    {"state": "state", "glyph": "package", "ambient": "sun"},
 	} {
 		v, err := k.Views.Build(widget.Of(kind, cfg))
 		if err != nil {

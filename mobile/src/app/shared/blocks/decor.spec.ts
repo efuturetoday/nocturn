@@ -4,7 +4,7 @@ import type { Block, StatModel } from '../../core/protocol/nocturn-protocol';
 import { AMBIENCES, PLAY_MS, periodsOf } from './ambiences';
 import { AmbientView } from './ambient';
 import { BlockComponent } from './block';
-import { GLYPHS, glyphOf } from './glyphs';
+import { glyphIcon, glyphLabel } from './glyphs';
 
 /** An IntersectionObserver the spec moves on and off the screen. */
 class FakeObserver {
@@ -23,7 +23,7 @@ function stat(model: StatModel): Block {
   return { kind: 'stat', title: 'Weather', body: JSON.stringify(model) };
 }
 
-const RAIN: StatModel = { value: 7, unit: '°C', caption: 'Light rain', glyph: 'rain', ambient: 'rain' };
+const RAIN: StatModel = { value: 7, unit: '°C', caption: 'Light rain', glyph: 'cloud-rain', ambient: 'rain' };
 
 function cell(block: Block, chrome: 'compact' | 'full' = 'compact') {
   const f = TestBed.createComponent(BlockComponent);
@@ -41,24 +41,63 @@ function cell(block: Block, chrome: 'compact' | 'full' = 'compact') {
 
 describe('glyphs and ambiences', () => {
   let reduced = false;
-  beforeEach(() => {
+  /** The icons Lucide has, as the app fetches them: the shapes of one by its name. */
+  const fetched: string[] = [];
+  beforeEach(async () => {
     vi.useFakeTimers();
+    fetched.length = 0;
+    vi.stubGlobal('fetch', async (url: URL) => {
+      const name = /glyphs\/(.+)\.json$/.exec(url.pathname)![1];
+      fetched.push(name);
+      return name === 'sunny'
+        ? new Response('missing', { status: 404 })
+        : new Response(JSON.stringify([['path', { d: 'M0 0h24' }]]));
+    });
     FakeObserver.all = [];
     reduced = false;
     vi.stubGlobal('IntersectionObserver', FakeObserver);
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce') && reduced }));
+    // The icons the cells below draw have arrived, as they have by the second glance of a session.
+    for (const name of ['cloud-rain', 'fuel']) glyphIcon(name);
+    await vi.advanceTimersByTimeAsync(0);
   });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it('draws every glyph of the set, and nothing for a name it does not know', () => {
-    for (const name of Object.keys(GLYPHS)) expect(glyphOf(name)).not.toBeNull();
-    expect(glyphOf('sunny')).toBeNull();
-    expect(glyphOf(undefined)).toBeNull();
-    const { el } = cell(stat({ value: 1, glyph: 'sunny' as never }));
+  it('draws any Lucide icon by its name, fetched once, and nothing for a name that is none', async () => {
+    fetched.length = 0;
+    const train = glyphIcon('train-front');
+    expect(train()).toBeNull();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(train()?.node).toEqual([['path', { d: 'M0 0h24' }]]);
+    expect(glyphIcon('train-front')).toBe(train);
+    expect(fetched).toEqual(['train-front']);
+
+    // What is not a name is never asked for; a name the files lack draws nothing and is asked again.
+    for (const bad of [undefined, 42, '', 'Sun', '../sun', 'a b', '-sun']) expect(glyphIcon(bad)()).toBeNull();
+    expect(fetched).toEqual(['train-front']);
+    const { el, f } = cell(stat({ value: 1, glyph: 'sunny' }));
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(fetched).toEqual(['train-front', 'sunny']);
     expect(el.querySelector('app-glyph svg')).toBeNull();
+    expect(glyphLabel('cloud-rain')).toBe('cloud rain');
+  });
+
+  it('holds its box while the icon is on its way, so the figure never moves', async () => {
+    const box = (el: HTMLElement) => {
+      const g = el.querySelector<HTMLElement>('app-glyph')!;
+      return [g.style.width, g.style.height, g.querySelector('svg') !== null];
+    };
+    const { el, f } = cell(stat({ value: 1, glyph: 'umbrella' }));
+    expect(box(el)).toEqual(['28px', '28px', false]);
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(box(el)).toEqual(['28px', '28px', true]);
+    const big = cell(stat({ value: 1, glyph: 'bell' }), 'full');
+    expect(box(big.el)).toEqual(['40px', '40px', false]);
   });
 
   it('ends each layer of a cycle where it began, so the loop has no seam', () => {
@@ -119,7 +158,7 @@ describe('glyphs and ambiences', () => {
     FakeObserver.all[0].show(true);
     tick(6000);
     const key = el.querySelector<HTMLButtonElement>('app-glyph button')!;
-    expect(key.getAttribute('aria-label')).toBe('Rain: show the rain again');
+    expect(key.getAttribute('aria-label')).toBe('cloud rain: show the rain again');
     const outer = vi.fn();
     el.addEventListener('click', outer);
     key.click();
@@ -143,7 +182,7 @@ describe('glyphs and ambiences', () => {
     const { el, ambient } = cell(stat({ value: 1.699, unit: '€', glyph: 'fuel' }));
     expect(ambient()).toBeNull();
     expect(el.querySelector('app-glyph button')).toBeNull();
-    expect(el.querySelector('app-glyph [role=img]')?.getAttribute('aria-label')).toBe('Fuel');
+    expect(el.querySelector('app-glyph [role=img]')?.getAttribute('aria-label')).toBe('fuel');
   });
 
   it('draws the ambience behind a block in a chat’s box too', () => {

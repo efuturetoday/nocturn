@@ -79,10 +79,35 @@ Some widgets open a sheet: a fuel widget's **All stations**, a departures widget
 
 ## Glyphs and ambience
 
-A figure can carry a glyph: `clear`, `clear-night`, `partly-cloudy`, `partly-cloudy-night`, `cloudy`,
-`fog`, `drizzle`, `rain`, `snow`, `thunderstorm`, `train`, `fuel`, `parcel` or `alert`. Behind it an
-ambience can move: rain, drizzle, snow, storm, sun or fog. It stays still when the phone asks for
-reduced motion.
+A glyph is the small drawing beside a figure: any [Lucide icon](https://lucide.dev/icons), named by the
+template, fixed or chosen from the answer by a lookup. Open-Meteo's template chooses the sky's icon:
+
+```json
+"map": {
+  "sky": {
+    "lookup": ["$.now.code", "$.now.day"],
+    "table": {
+      "0/0, 1/0": "moon", "0, 1": "sun", "2/0": "cloud-moon", "2": "cloud-sun", "3": "cloud",
+      "45, 48": "cloud-fog", "51, 53, 55, 56, 57": "cloud-drizzle",
+      "61, 63, 65, 66, 67, 80, 81, 82": "cloud-rain", "71, 73, 75, 77, 85, 86": "snowflake",
+      "95, 96, 99": "cloud-lightning"
+    }
+  }
+},
+"view": { "stat": { "value": "temp", "caption": "text", "glyph": { "from": "sky" } } }
+```
+
+Behind the figure an ambience can move for a few seconds when the value arrives, then rest. It stays
+still when the phone asks for reduced motion.
+
+| Ambient | What it draws |
+|---|---|
+| `rain` | Slanted rain falling |
+| `drizzle` | Fine, sparse rain |
+| `snow` | Square flakes drifting down |
+| `storm` | Heavy rain and two faint flashes of light |
+| `sun` | Rays round the cell's top corner |
+| `fog` | Bands of mist drifting sideways |
 
 ## Limits
 

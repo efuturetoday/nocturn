@@ -1317,7 +1317,7 @@ the unsigned claims rather than the entry. Catalog schema 2 adds these fields; a
 ## ADR-38 — A widget and a watch are one engine: a source, a refresh, a mapping, under their own holder
 *Realized in `internal/widget` (the engine, its registries, the store `widgets.json`, the tools),
 `internal/workspace` (`standing.go`, `standing_items.go`), `internal/serve` (`widget.*`). Glyphs and
-ambiences: `internal/widget` `decor.go` (the sets) and `lookup.go` (the mapping's lookup), drawn by
+ambiences: `internal/widget` `decor.go` (the ambiences, and Lucide's list of glyphs) and `lookup.go` (the mapping's lookup), drawn by
 the app's `shared/blocks/glyphs.ts`, `ambiences.ts`, `glyph.ts` and `ambient.ts`.*
 
 **Problem.** A household wants a few live facts at a glance (the cheapest fuel near home, the next
@@ -1331,9 +1331,9 @@ call the tree is strictest about.
   a work item), and a *mapping* of the answer to named values (a bounded selector language with pure
   filters: it reads, it never runs). A widget then renders a *view* (stat with trend, list,
   countdown, status, and a chart: a block of the show tools' kind `chart`, drawn by the same
-  renderer as `show_chart`'s; a glance may carry a *glyph* and an *ambience* from fixed sets, named
-  in the view or chosen by a mapping *lookup* whose every word is in the set, so an answer chooses
-  among drawings the app has and never names one) with *controls* (segment, picker over options or the household's
+  renderer as `show_chart`'s; a glance may carry a *glyph* (any Lucide icon, by name) and an *ambience* (a fixed set), named
+  in the view or chosen by a mapping *lookup* whose every word is valid, so an answer chooses
+  among drawings the app can draw and never names one) with *controls* (segment, picker over options or the household's
   places, drill-in, action key); a watch decides a *condition* (changed, threshold, predicate; on
   the run it becomes true) and runs *actions* (notify, create, update or add to a work item). One loop runs both behind one interface.
 - **Its own holder.** A widget runs as `widget:<name>`, a watch as `watch:<name>`; both start with
