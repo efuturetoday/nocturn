@@ -8,7 +8,11 @@ import { MessageComponent, clock } from './message';
 import { voiceClock } from './voice-note';
 
 /** The component's compiled stylesheet, as Angular attaches it (`:host(.own)` reads as `.own[_nghost-…]`). */
-const styles = ((MessageComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles ?? []).join('\n');
+// The compiled styles as the renderer writes them: Angular 22.3 marks every custom property with a
+// %NS% placeholder that the renderer fills from CSS_VAR_NAMESPACE, empty unless an app sets one.
+const styles = ((MessageComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles ?? [])
+  .join('\n')
+  .replaceAll('%NS%', '');
 
 function render(message: ChatMessageView, kind: 'user' | 'agent' = 'user'): HTMLElement {
   TestBed.configureTestingModule({
