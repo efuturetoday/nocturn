@@ -86,10 +86,8 @@ allow them; voice never sends mail.
 
 ## Attachments
 
-| Direction | How | Limit |
-|---|---|---|
-| sending | `mail_send` takes workspace paths or a picture from the conversation | 10 files, 10 MB together |
-| receiving | `mail_read` lists a message's attachments; `mail_attachment_save` saves one | asks about the path; never overwrites |
+Send workspace files or a picture from the chat, and save what arrives: the limits and the permissions
+are on [Files](../know/files.md#mail-attachments).
 
 In a draft, each attachment is a row with a remove key, and **Add a file** offers **Take a photo**,
 **Choose a photo** and **Choose a PDF**.
