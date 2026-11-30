@@ -7,7 +7,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { ConnectionService } from '../../core/services/connection.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { APPEARANCES, ThemeService, type Appearance } from '../../core/theme/theme.service';
-import { isDemoUrl } from '../../core/demo/is-demo';
+import { DEMO_DEVICE, isDemoUrl } from '../../core/demo/is-demo';
 import {
   NButton,
   NLedCell,
@@ -22,13 +22,20 @@ import {
 import { PushPermission } from './push-permission.service';
 import { ProfileService } from '../../core/services/profile.service';
 import { Navigator } from '../../core/navigation/navigator';
+import { duration } from '../approvals/words';
 
 /**
- * How long "for a while" lasts. The daemon exposes no setting for it (there is no command and no
- * field in any event), so it is shown as the daemon's fixed length, read-only, rather than as a
- * control that would change nothing.
+ * How long "for a while" lasts in the active workspace, as its approvals say it ("2 h", "30 min"). It
+ * is the workspace's own setting (workspace.json "forAWhile"), carried on its entry of the workspace
+ * list; shown read-only, since no command changes it. A daemon that does not say keeps its default,
+ * two hours.
  */
-export const GRANT_LASTS = '2 h';
+export function grantLasts(forAWhileMs: number | undefined): string {
+  return duration(forAWhileMs || DEFAULT_FOR_A_WHILE_MS);
+}
+
+/** The daemon's default length of "for a while" (internal/workspace defaultWhile). */
+const DEFAULT_FOR_A_WHILE_MS = 2 * 60 * 60_000;
 
 const APPEARANCE_CHOICES: readonly Choice<Appearance>[] = APPEARANCES.map((a) => ({
   value: a,
@@ -95,7 +102,7 @@ const APPEARANCE_CHOICES: readonly Choice<Appearance>[] = APPEARANCES.map((a) =>
           />
         </n-row>
         <n-row name="“For a while” lasts" sub="Timed approvals · set on the server"
-          ><span>{{ grantLasts }}</span></n-row
+          ><span>{{ grantLasts() }}</span></n-row
         >
 
         <div class="leave">
@@ -121,7 +128,7 @@ export class SettingsPage {
   private readonly navigator = inject(Navigator);
 
   protected readonly choices = APPEARANCE_CHOICES;
-  protected readonly grantLasts = GRANT_LASTS;
+  protected readonly grantLasts = computed(() => grantLasts(this.workspaces.activeInfo()?.forAWhileMs));
 
   protected readonly demo = computed(() => isDemoUrl(this.conn.currentUrl()));
   private readonly url = computed(() => {
@@ -134,7 +141,7 @@ export class SettingsPage {
   protected readonly server = computed(() => this.url()?.hostname ?? 'server');
   protected readonly address = computed(() => {
     const u = this.url();
-    return u ? (this.demo() ? 'sample data · nothing leaves this phone' : u.host) : '—';
+    return u ? (this.demo() ? `sample data · nothing leaves this ${DEMO_DEVICE}` : u.host) : '—';
   });
 
   /** The profile's places and language, or what it still lacks. */

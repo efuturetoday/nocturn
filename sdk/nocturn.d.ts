@@ -15,7 +15,7 @@
 // permission tree exactly as the model's own call would be. A denied effect throws.
 //
 // Tool names are the built-in tools' own: http_read, file_write, dns_resolve, …
-// (docs/reference/tools.md lists every tool with its arguments).
+// (docs/control/permissions/tools.md lists every tool with its arguments).
 
 export {}; // make this a module-free ambient file
 

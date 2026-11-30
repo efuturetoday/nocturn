@@ -6,7 +6,7 @@ A Nocturn plugin is a sandboxed replacement for an MCP server: a small JS progra
 decided by the permission tree as the model's own call would be: a plugin reaches only the tools
 its manifest lists in `uses` and the hosts it lists in `hosts`.
 
-The step-by-step guide is `docs/how-to/write-a-plugin.md`.
+The step-by-step guide is `docs/extend/plugins.md` (on the site: https://efuturetoday.github.io/nocturn/extend/plugins).
 
 ## The runtime you get
 

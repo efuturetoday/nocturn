@@ -184,13 +184,25 @@ type Workspace struct {
 	Name    string `json:"name"`
 	Title   string `json:"title"`
 	Default bool   `json:"default,omitempty"` // the one the daemon recreates at start, never deleted
+	// ForAWhileMs is how long an answer "for a while" lasts in this workspace (workspace.json
+	// "forAWhile"), in milliseconds; 0 when the workspace does not say.
+	ForAWhileMs int64 `json:"forAWhileMs,omitempty"`
+}
+
+// whiled is a workspace that knows how long "for a while" lasts in it.
+type whiled interface {
+	ForAWhile() time.Duration
 }
 
 // Workspaces is the open workspaces sorted by name — a set that reshuffles itself between two looks
 // is unreadable.
 func Workspaces[W Named](open []W) []Workspace {
 	out := items(open, func(w W) Workspace {
-		return Workspace{Name: w.Name(), Title: w.Title(), Default: w.Name() == workspace.DefaultWorkspace}
+		v := Workspace{Name: w.Name(), Title: w.Title(), Default: w.Name() == workspace.DefaultWorkspace}
+		if t, ok := any(w).(whiled); ok {
+			v.ForAWhileMs = t.ForAWhile().Milliseconds()
+		}
+		return v
 	})
 	slices.SortFunc(out, func(a, b Workspace) int { return cmp.Compare(a.Name, b.Name) })
 	return out

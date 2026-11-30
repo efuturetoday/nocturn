@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { connectionGuard } from './core/guards/connection.guard';
 import { DEV_ROUTES } from './dev-routes';
+import { DEMO_SITE } from './core/demo/demo-site';
 
 /**
  * Every route of the app (.agents/docs/app-design/proposal.md, section 2), each pointing at a page
@@ -140,12 +141,21 @@ export const APP_ROUTES: Routes = [
   { path: '**', redirectTo: 'chat' },
 ];
 
+/**
+ * Where the app starts: Discover, or on the demo site (demo-site.ts) the app itself, which the
+ * connection guard opens on the demo. There Discover is no place to be — there is no server to find
+ * and no pairing to do — so its address (where "Disconnect" leads) goes back into the demo too.
+ */
+const START = DEMO_SITE ? 'app' : 'discover';
+
 export const routes: Routes = [
-  { path: '', redirectTo: 'discover', pathMatch: 'full' },
-  {
-    path: 'discover',
-    loadComponent: () => import('./features/discover/discover.page').then((m) => m.DiscoverPage),
-  },
+  { path: '', redirectTo: START, pathMatch: 'full' },
+  DEMO_SITE
+    ? { path: 'discover', redirectTo: START }
+    : {
+        path: 'discover',
+        loadComponent: () => import('./features/discover/discover.page').then((m) => m.DiscoverPage),
+      },
   {
     path: 'app',
     canActivate: [connectionGuard],
@@ -154,5 +164,5 @@ export const routes: Routes = [
   },
   // `/dev/ui` in a development build; nothing in production (angular.json swaps the file).
   ...DEV_ROUTES,
-  { path: '**', redirectTo: 'discover' },
+  { path: '**', redirectTo: START },
 ];

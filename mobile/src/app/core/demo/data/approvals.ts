@@ -285,7 +285,7 @@ function seedLog(now: number): Kept[] {
           holder: 'agent:inbox-triage',
           tool: 'mail_send',
           kind: 'mail.send',
-          target: 'billing@example-host.com',
+          target: 'billing@host.example',
           outcome: 'denied',
         },
       },

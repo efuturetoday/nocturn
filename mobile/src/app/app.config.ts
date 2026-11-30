@@ -1,5 +1,11 @@
 import { ApplicationConfig, provideBrowserGlobalErrorListeners, provideAppInitializer, inject } from '@angular/core';
-import { provideRouter, withComponentInputBinding, withPreloading, PreloadAllModules } from '@angular/router';
+import {
+  provideRouter,
+  withComponentInputBinding,
+  withHashLocation,
+  withPreloading,
+  PreloadAllModules,
+} from '@angular/router';
 import { provideIonicAngular } from '@ionic/angular/standalone';
 import { provideLucideConfig } from '@lucide/angular';
 import { Capacitor } from '@capacitor/core';
@@ -13,6 +19,7 @@ import { PresenceService } from './core/services/presence.service';
 import { PushService } from './core/services/push.service';
 import { NotificationService } from './core/services/notification.service';
 import { ThemeService } from './core/theme/theme.service';
+import { DEMO_SITE } from './core/demo/demo-site';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -22,7 +29,16 @@ export const appConfig: ApplicationConfig = {
     // transition, and a lazy chunk fetched at the moment of navigation delays its first frame by a
     // few hundred ms. The screen sits still, then moves — which reads as a broken animation rather
     // than as a slow one. Fetching the routes in idle time after the first paint removes the stall.
-    provideRouter(routes, withComponentInputBinding(), withPreloading(PreloadAllModules)),
+    //
+    // The demo site (demo-site.ts) routes by hash: GitHub Pages serves a file per path and has no
+    // fallback to index.html below /nocturn/demo/, so /nocturn/demo/app/inbox would be a 404 on
+    // reload or as a link. /nocturn/demo/#/app/inbox is always index.html. Everywhere else, paths.
+    provideRouter(
+      routes,
+      withComponentInputBinding(),
+      withPreloading(PreloadAllModules),
+      ...(DEMO_SITE ? [withHashLocation()] : []),
+    ),
     // scrollPadding OFF. With `resize: none` Ionic switches on a fallback that pads the focused
     // ion-content by its ESTIMATED keyboard height — a 290px default, not the real one — and clears
     // it on a 120ms timeout after focusout (@ionic/core utils/input-shims/hacks/scroll-padding.js).

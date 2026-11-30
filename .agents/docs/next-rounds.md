@@ -17,7 +17,7 @@ wire (`widget.*`, `profile.*`). The app half on `feat/widgets-app`: the front pa
 (`features/home/widget-panel.ts`; its views are block kinds in `shared/blocks`, drawn by `app-block`, and its controls in `shared/widgets`), request review, the template
 picker, the one form renderer (`shared/form`), plugin settings (`plugin.settings`,
 `plugin.configure`), the household profile page, the three catalog plugins (`fuel-prices`,
-`db-departures`, `open-meteo`, unsigned until the owner signs them) and the guide
+`db-departures`, `open-meteo`, signed with the catalog key) and the guide
 (`docs/.../guides/contribute-a-widget.md`). Still to come: the push hook wired to MCP resource
 subscriptions, a parcel-tracking watch as the watches' example (a `parcel_status` plugin tool, a
 "parcel" work item and a watch on it), watches in the app, iOS widgets.
@@ -65,7 +65,7 @@ targets, secrets, widgets, settings, profile values, chat views, device tools.
   `app-block` compact, the kind only a filter of a search; the product page (preview or example,
   what it can do, may reach and needs, publisher, version, signature, Install at the foot); the
   catalog's `category`, `featured`, `pitch`, `publisher`, `example` and per-template `demo`, checked
-  by the build. Left for the owner: re-sign the 21 signed entries (bump serials) so their pitch,
+  by the build. All 24 entries are re-signed (serials bumped), so their pitch,
   publisher and example are vouched for and shown by a remote daemon.
 - ~~**What's what in the Library**~~ — done on `fix/library-kinds` (the owner: "you can't see what is
   a skill, a plugin, an MCP server"): every card says its kind first (mark and cap word), the kinds
@@ -135,8 +135,9 @@ read, and a block is app code, so a plugin cannot bring one.
 - `xhigh` effort: keep or drop.
 - OPENAI_BASE_URL: accept a URL that already ends in /v1.
 - Push and PR `integrate2` → `main`, homelab rollout.
-- Sign the three catalog plugins (`fuel-prices`, `db-departures`, `open-meteo`) with the catalog key and
-  drop their names from `awaitingSignature` in `catalog/catalog_test.go`; enter a Tankerkönig key.
+- The catalog key was rotated: the first key's private half could not be found, so a second key
+  (`library.signingKeys`) signs every entry; its private half is kept outside the repository. Drop the
+  first key a release from now. Enter a Tankerkönig key.
 - The `cc-skills-golang` review skills the commit gate names are not installed in the agent sessions.
 
 ## Known open

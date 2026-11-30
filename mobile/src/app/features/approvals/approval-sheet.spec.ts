@@ -279,6 +279,8 @@ describe('the approval sheet', () => {
     expect(got['Key type']).toBe('ssh-ed25519');
     expect(el.querySelector('n-select')).toBeNull();
     expect(el.querySelector('.where')!.textContent).toContain('A changed key is refused');
+    // where the trusted keys are removed: the built-in SSH extension's page, not Settings
+    expect(el.querySelector('.where')!.textContent).toContain('under Extensions › SSH');
     press(hold, 'pointerdown');
     vi.advanceTimersByTime(HOLD_MS);
     expect(host.answers).toEqual(['once']);

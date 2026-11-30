@@ -396,7 +396,7 @@ export function demoCatalog(now = Date.now()): {
       reach: ['caldav.icloud.com'],
       hosts: ['caldav.icloud.com'],
       secrets: [{ name: 'password', label: 'App password for your calendar', host: 'caldav.icloud.com' }],
-      settings: [{ name: 'user', type: 'string', label: 'Your calendar account', example: 'anna@icloud.com' }],
+      settings: [{ name: 'user', type: 'string', label: 'Your calendar account', example: 'anna@example.org' }],
       templates: [
         template(
           'caldav',

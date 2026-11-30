@@ -7,10 +7,10 @@ describe('the Add sheet text', () => {
     expect(splitEntries('/a b/c\n/d', 'path')).toEqual(['/a b/c', '/d']);
   });
 
-  it('says what a host covers, and a wildcard does not cover the bare domain', () => {
+  it('says what a host covers, and a wildcard covers the bare domain too, as the daemon matches it', () => {
     const [a, b] = parsePatterns('api.github.com\n*.home.example', 'host');
     expect(a).toMatchObject({ pattern: 'api.github.com', status: 'ok', note: 'api.github.com: only this host' });
-    expect(b.note).toBe('*.home.example: every subdomain of home.example, not home.example itself');
+    expect(b.note).toBe('*.home.example: home.example and every subdomain of it');
   });
 
   it('reduces a URL to its host and says so', () => {

@@ -135,7 +135,7 @@ import {
       @if (hostKey()) {
         <p class="where">
           Allowed, the key is kept as this host’s in the workspace. A changed key is refused until you
-          remove this one under Settings, SSH hosts.
+          remove this one under Extensions › SSH.
         </p>
       } @else {
         <div class="cap remember-head">Remember</div>

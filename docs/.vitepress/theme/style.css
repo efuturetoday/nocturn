@@ -1,0 +1,647 @@
+/* The site in the app's "Instrument" look (.agents/docs/app-design/a-spec.md). The values are the
+   app's tokens (mobile/src/theme/1-primitives.css, 2-semantic.css), copied as plain colours: rules,
+   not cards; square corners; Plex Sans for prose, Plex Mono for labels and values; colour only as
+   state (green allow, amber ask, red danger). */
+
+:root {
+  /* the app's roles, light */
+  --n-bg: #f2f1ed;
+  --n-surface: #fbfbf9;
+  --n-fill: #e4e2dc;
+  --n-hover: #ebeae5;
+  --n-text: #121212;
+  --n-text-muted: #4a4946;
+  --n-text-faint: #6e6c67;
+  --n-rule: #dcdad4;
+  --n-rule-strong: #bdbab3;
+  --n-allow: #12793b;
+  --n-ask: #9a5700;
+  --n-off: #6e6c67;
+  --n-danger: #c42b1c;
+
+  --vp-font-family-base: 'IBM Plex Sans', system-ui, sans-serif;
+  --vp-font-family-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+
+  --vp-c-bg: var(--n-bg);
+  --vp-c-bg-alt: var(--n-bg);
+  --vp-c-bg-elv: var(--n-surface);
+  --vp-c-bg-soft: var(--n-surface);
+  --vp-c-border: var(--n-rule-strong);
+  --vp-c-divider: var(--n-rule);
+  --vp-c-gutter: var(--n-rule);
+  --vp-c-text-1: var(--n-text);
+  --vp-c-text-2: var(--n-text-muted);
+  --vp-c-text-3: var(--n-text-faint);
+
+  /* no brand colour: the accent is the ink */
+  --vp-c-brand-1: var(--n-text);
+  --vp-c-brand-2: var(--n-text-muted);
+  --vp-c-brand-3: var(--n-text);
+  --vp-c-brand-soft: var(--n-fill);
+
+  --vp-c-tip-1: var(--n-allow);
+  --vp-c-warning-1: var(--n-ask);
+  --vp-c-danger-1: var(--n-danger);
+  --vp-c-tip-soft: transparent;
+  --vp-c-warning-soft: transparent;
+  --vp-c-danger-soft: transparent;
+  --vp-c-note-soft: transparent;
+  --vp-c-important-soft: transparent;
+  --vp-c-caution-soft: transparent;
+
+  --vp-code-bg: var(--n-fill);
+  --vp-code-color: var(--n-text);
+  --vp-code-block-bg: var(--n-surface);
+  --vp-code-tab-bg: var(--n-surface);
+  --vp-code-tab-divider: var(--n-rule);
+  --vp-code-copy-code-bg: var(--n-surface);
+  --vp-code-lang-color: var(--n-text-faint);
+
+  --vp-button-brand-bg: var(--n-text);
+  --vp-button-brand-text: var(--n-bg);
+  --vp-button-brand-border: var(--n-text);
+  --vp-button-brand-hover-bg: var(--n-text-muted);
+  --vp-button-brand-hover-text: var(--n-bg);
+  --vp-button-brand-hover-border: var(--n-text-muted);
+  --vp-button-brand-active-bg: var(--n-text-muted);
+  --vp-button-alt-bg: transparent;
+  --vp-button-alt-border: var(--n-rule-strong);
+  --vp-button-alt-text: var(--n-text);
+  --vp-button-alt-hover-bg: var(--n-hover);
+  --vp-button-alt-hover-border: var(--n-text-faint);
+  --vp-button-alt-hover-text: var(--n-text);
+
+  --vp-home-hero-name-color: var(--n-text);
+  --vp-home-hero-image-background-image: none;
+
+  --vp-shadow-1: none;
+  --vp-shadow-2: none;
+  --vp-shadow-3: none;
+  --vp-shadow-4: none;
+  --vp-shadow-5: none;
+
+  --vp-local-search-highlight-bg: var(--n-fill);
+  --vp-local-search-highlight-text: var(--n-text);
+  --vp-sidebar-bg-color: var(--n-bg);
+  --vp-nav-bg-color: var(--n-bg);
+
+}
+
+/* ---- width ------------------------------------------------------------------------------------ */
+
+@media (min-width: 1280px) {
+  .VPDoc.has-aside .content-container {
+    max-width: 880px !important;
+  }
+  .VPDoc:not(.has-aside) .content-container {
+    max-width: 1040px !important;
+  }
+}
+
+.dark {
+  --n-bg: #0c0d0d;
+  --n-surface: #151616;
+  --n-fill: #242525;
+  --n-hover: #1c1d1d;
+  --n-text: #e8e5de;
+  --n-text-muted: #a6a39c;
+  --n-text-faint: #858379;
+  --n-rule: #242525;
+  --n-rule-strong: #3a3b3b;
+  --n-allow: #5fd38d;
+  --n-ask: #ffb000;
+  --n-off: #858379;
+  --n-danger: #ff6b5a;
+}
+
+/* ---- square, quiet: 2px corners, hairlines, nothing floats ---------------------------------- */
+
+.vp-doc div[class*='language-'],
+.vp-code-group .tabs,
+.vp-doc .custom-block,
+.VPButton,
+.VPLocalSearchBox .shell,
+.VPLocalSearchBox .search-bar,
+.VPLocalSearchBox .result,
+.DocSearch-Button,
+.VPNavBarSearch .DocSearch-Button,
+.vp-doc table,
+.VPFeature,
+.VPMenu,
+.vp-doc details,
+.VPDocFooter .pager-link,
+.VPSwitch,
+.VPLocalSearchBox .search-keyboard-shortcuts kbd {
+  border-radius: 2px !important;
+}
+
+.vp-doc :not(pre) > code {
+  border-radius: 2px;
+  font-size: 0.86em;
+}
+
+.vp-doc div[class*='language-'] {
+  border: 1px solid var(--n-rule);
+}
+.vp-code-group .tabs {
+  border: 1px solid var(--n-rule);
+  border-bottom: 0;
+  border-radius: 2px 2px 0 0 !important;
+}
+.vp-code-group div[class*='language-'] {
+  border-radius: 0 0 2px 2px !important;
+}
+.vp-code-group .tabs label {
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  text-transform: none;
+}
+
+/* A code block with a file name: ```ini [.env] shows the name as its tab. */
+.vp-doc [class*='language-'] > span.lang {
+  font-family: var(--vp-font-family-mono);
+}
+
+/* ---- type ------------------------------------------------------------------------------------- */
+
+.vp-doc h1 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.vp-doc h2 {
+  font-weight: 600;
+  border-top-color: var(--n-rule);
+}
+.vp-doc h3 {
+  font-weight: 600;
+}
+.vp-doc a {
+  color: var(--n-text);
+  text-decoration: underline;
+  text-decoration-color: var(--n-rule-strong);
+  text-underline-offset: 3px;
+  font-weight: 500;
+}
+.vp-doc a:hover {
+  text-decoration-color: var(--n-text);
+}
+
+/* the labels are Mono capitals, as in the app */
+.VPSidebarItem.level-0 > .item > .text,
+.VPSidebarItem.level-0 > .item > .link > .text {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+/* Every item stands 12px in from its own left edge, active or not, so the marker of the page in view
+   (a 3px bar, as the app's drawer marks its destination) sits in a gutter of its own and nothing
+   moves when another page is opened. VitePress's own active bar (.indicator) is replaced by it. */
+.VPSidebarItem .item {
+  position: relative;
+  padding-left: 12px;
+}
+.VPSidebarItem.level-0 > .item {
+  padding-left: 0;
+}
+.VPSidebarItem .item > .indicator {
+  display: none;
+}
+.VPSidebarItem.is-active > .item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  background: var(--n-text);
+}
+.VPSidebarItem.level-0.is-active > .item::before {
+  left: -12px;
+}
+.VPSidebarItem.is-active > .item .link > .text {
+  color: var(--n-text);
+}
+.VPSidebarItem.level-1 .text,
+.VPSidebarItem.level-2 .text {
+  font-size: 14px;
+}
+.VPDocAsideOutline .outline-title,
+.VPDocFooter .edit-link-button,
+.VPDocFooter .pager-link .desc {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.VPDocOutlineItem .outline-link.active,
+.VPDocAsideOutline .outline-marker {
+  color: var(--n-text);
+}
+.VPDocAsideOutline .outline-marker {
+  background-color: var(--n-text);
+  border-radius: 0;
+  width: 2px;
+}
+
+.vp-doc table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+}
+.vp-doc th {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+  background: transparent;
+}
+.vp-doc tr,
+.vp-doc tr:nth-child(2n) {
+  background: transparent;
+}
+.vp-doc th,
+.vp-doc td {
+  border: 0;
+  border-bottom: 1px solid var(--n-rule);
+  padding: 8px 12px 8px 0;
+}
+
+/* ---- callouts: a 2px bar in the state's colour, no tint ----------------------------------- */
+
+.vp-doc .custom-block {
+  border: 0;
+  border-left: 2px solid var(--n-rule-strong);
+  padding: 4px 16px;
+  background: transparent;
+}
+.vp-doc .custom-block.tip {
+  border-left-color: var(--n-allow);
+}
+.vp-doc .custom-block.warning {
+  border-left-color: var(--n-ask);
+}
+.vp-doc .custom-block.danger {
+  border-left-color: var(--n-danger);
+}
+.vp-doc .custom-block .custom-block-title {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.vp-doc .custom-block.details {
+  border-left-color: var(--n-rule-strong);
+}
+.vp-doc details.details summary {
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+}
+
+/* ---- the page's type, above its title -------------------------------------------------------- */
+
+.page-type {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.led {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: var(--n-allow);
+}
+
+/* ---- cards ----------------------------------------------------------------------------------- */
+
+.n-card-group {
+  margin: 40px 0 0;
+}
+.n-card-group-title {
+  margin: 0 0 12px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font-family: var(--vp-font-family-mono) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+.n-card-grid {
+  display: grid;
+  gap: 0;
+  grid-template-columns: 1fr;
+  border-top: 1px solid var(--n-rule);
+  border-left: 1px solid var(--n-rule);
+  margin: 16px 0;
+}
+@media (min-width: 640px) {
+  .n-card-grid.cols-2,
+  .n-card-grid.cols-3,
+  .n-card-grid.cols-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (min-width: 960px) {
+  .n-card-grid.cols-3 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .n-card-grid.cols-4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.vp-doc a.n-card,
+a.n-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border-right: 1px solid var(--n-rule);
+  border-bottom: 1px solid var(--n-rule);
+  color: var(--n-text);
+  text-decoration: none;
+  font-weight: 400;
+  transition: background-color 120ms;
+}
+a.n-card:hover {
+  background: var(--n-hover);
+}
+.n-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 20px;
+}
+.n-card-title::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  flex: none;
+  background: var(--n-off);
+  transition: background-color 120ms;
+}
+a.n-card:hover .n-card-title::before {
+  background: var(--n-allow);
+}
+.n-card-body {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--n-text-muted);
+  flex: 1;
+}
+.n-card-body p {
+  margin: 0;
+}
+.n-card-cta {
+  margin-top: 4px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+}
+a.n-card:hover .n-card-cta {
+  color: var(--n-text);
+}
+
+/* ---- screenshots: the one that matches the site's mode -------------------------------------- */
+
+.n-shot {
+  margin: 20px 0;
+}
+.n-shot img {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  border: 1px solid var(--n-rule-strong);
+}
+.n-shot.wide img {
+  max-width: 100%;
+}
+.n-shot figcaption {
+  margin-top: 8px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  color: var(--n-text-faint);
+}
+.n-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+.n-shots .n-shot {
+  flex: 0 1 300px;
+  margin: 0;
+}
+.n-shots .n-shot.wide {
+  flex: 1 1 420px;
+}
+html.dark .only-light,
+html:not(.dark) .only-dark {
+  display: none !important;
+}
+
+/* ---- example prompts ----------------------------------------------------------------------- */
+
+.n-ask {
+  border-left: 2px solid var(--n-rule-strong);
+  padding: 2px 0 2px 16px;
+  margin: 16px 0;
+}
+.n-ask p {
+  margin: 4px 0;
+}
+.n-ask-q {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.n-ask-label {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--n-ask);
+  flex: none;
+}
+.n-ask-q em {
+  font-style: normal;
+  font-weight: 500;
+}
+.n-ask-a {
+  color: var(--n-text-muted);
+  font-size: 15px;
+}
+
+/* ---- diagrams ------------------------------------------------------------------------------- */
+
+.n-mermaid {
+  margin: 20px 0;
+  padding: 16px 8px;
+  border: 1px solid var(--n-rule);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* natural size: centred when it fits, scrolled when it does not; never scaled down */
+.n-mermaid svg {
+  display: block;
+  margin: 0 auto;
+  max-width: none !important;
+  height: auto;
+  filter: none !important;
+}
+.n-mermaid svg * {
+  filter: none !important;
+}
+.n-mermaid svg text {
+  letter-spacing: 0;
+}
+
+/* ---- home ----------------------------------------------------------------------------------- */
+
+.VPHero .name {
+  font-family: var(--vp-font-family-mono);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.VPHero .text {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.VPHero .tagline {
+  color: var(--n-text-muted);
+}
+.VPHero .image-src {
+  max-width: 160px;
+  max-height: 160px;
+}
+@media (min-width: 960px) {
+  .VPHero .image-src {
+    max-width: 220px;
+    max-height: 220px;
+  }
+}
+.VPHome .vp-doc h2 {
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--n-text-faint);
+  border-top: 1px solid var(--n-rule);
+  margin-top: 56px;
+}
+.n-quickstarts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+}
+@media (min-width: 960px) {
+  .n-quickstarts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.n-quickstart h3 {
+  margin-top: 0 !important;
+  font-size: 15px !important;
+}
+.n-quickstart p {
+  font-size: 14px;
+  color: var(--n-text-muted);
+  margin: 4px 0 8px;
+}
+.n-news {
+  list-style: none;
+  padding: 0 !important;
+}
+.n-news li {
+  display: grid;
+  grid-template-columns: 7.5em 1fr;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--n-rule);
+  margin: 0 !important;
+}
+.n-news time {
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  color: var(--n-text-faint);
+  padding-top: 2px;
+}
+
+/* a phase-2 page */
+.n-soon {
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  color: var(--n-text-faint);
+}
+
+/* the facts under the hero: Mono caps labels with an LED, a hairline grid */
+.n-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--n-rule);
+  border-left: 1px solid var(--n-rule);
+  margin: 8px 0 8px;
+}
+@media (min-width: 960px) {
+  .n-facts {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.n-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-right: 1px solid var(--n-rule);
+  border-bottom: 1px solid var(--n-rule);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--n-text-muted);
+}
+.n-fact-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--n-text);
+}
+.n-fact-label::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  flex: none;
+  background: var(--n-allow);
+}
+
+/* The page never moves sideways between a short and a long page: the vertical scrollbar's room is
+   always kept. scrollbar-gutter alone did not hold in Chrome with classic scrollbars, so the root
+   scrolls always; with overlay scrollbars (macOS default) neither changes anything. Every width here
+   is a share of its container, never 100vw. */
+html {
+  scrollbar-gutter: stable;
+  overflow-y: scroll;
+}

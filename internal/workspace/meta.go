@@ -76,6 +76,10 @@ func (t *title) set(v string) {
 // Title is what to call this workspace on a screen. It is the folder name until someone sets one.
 func (w *Workspace) Title() string { return w.title.get(w.name) }
 
+// ForAWhile is how long an answer "for a while" lets a chat go on without asking in this workspace:
+// workspace.json's "forAWhile", read now, or the default.
+func (w *Workspace) ForAWhile() time.Duration { return w.perms.while() }
+
 // SetTitle renames the workspace for human eyes only — the folder, the keys and the wire name are
 // untouched. An empty or blank title clears the override, so the folder name shows again.
 func (w *Workspace) SetTitle(v string) error {

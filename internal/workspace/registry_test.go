@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/efuturetoday/nocturn/internal/workspace"
 )
@@ -170,5 +171,25 @@ func TestRegistry_CreateRunsOnOpen(t *testing.T) {
 	}
 	if !slices.Equal(opened, []string{"work"}) {
 		t.Fatalf("OnOpen saw %v, want [work]", opened)
+	}
+}
+
+// "For a while" is the workspace's own setting: workspace.json's forAWhile, read when asked, so a
+// surface that shows it (the app's Settings) shows what an answer will really keep.
+func TestRegistry_ForAWhileIsTheWorkspacesSetting(t *testing.T) {
+	root := t.TempDir()
+	reg := newRegistry(t, root)
+	ws, err := reg.Create("work", "")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if got := ws.ForAWhile(); got != 2*time.Hour {
+		t.Errorf("default ForAWhile() = %v, want 2h", got)
+	}
+	if err := os.WriteFile(filepath.Join(root, "work", "workspace.json"), []byte(`{"forAWhile":"30m"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ws.ForAWhile(); got != 30*time.Minute {
+		t.Errorf("ForAWhile() = %v after forAWhile 30m, want 30m", got)
 	}
 }

@@ -23,6 +23,7 @@
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "scss",
+            "externalDependencies": ["fonts/*"],
             "assets": [
               {
                 "glob": "**/*",
@@ -75,6 +76,14 @@
                 }
               ],
               "outputHashing": "all"
+            },
+            "demo-site": {
+              "fileReplacements": [
+                { "replace": "src/app/dev-routes.ts", "with": "src/app/dev-routes.prod.ts" },
+                { "replace": "src/app/core/demo/demo-site.ts", "with": "src/app/core/demo/demo-site.on.ts" }
+              ],
+              "outputPath": "dist/demo-site",
+              "baseHref": "/nocturn/demo/"
             },
             "development": {
               "optimization": false,

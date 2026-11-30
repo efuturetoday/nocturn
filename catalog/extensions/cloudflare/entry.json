@@ -9,5 +9,5 @@
   "publisher": "Cloudflare",
   "pitch": "Your DNS, Workers and account, asked in plain words.",
   "example": "Which of my Workers failed most today?",
-  "serial": 1
+  "serial": 2
 }

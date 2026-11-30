@@ -9,5 +9,5 @@
   "publisher": "nocturn",
   "pitch": "Exact totals and averages over a CSV, computed, not guessed.",
   "example": "What did we spend per month in expenses.csv?",
-  "serial": 1
+  "serial": 2
 }

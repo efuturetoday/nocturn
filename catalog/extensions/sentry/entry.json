@@ -9,5 +9,5 @@
   "publisher": "Sentry",
   "pitch": "Errors and releases from Sentry, with their root causes.",
   "example": "What broke in yesterday's release?",
-  "serial": 1
+  "serial": 2
 }

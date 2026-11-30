@@ -18,8 +18,8 @@ import (
 	"github.com/efuturetoday/nocturn/internal/library"
 )
 
-// out is where the generated catalog goes: the docs workflow publishes docs/public as the root of
-// the GitHub Pages site, which is the URL library.DefaultURL points at.
+// out is where the generated catalog goes: docs/public is the docs site's public folder, which
+// VitePress copies into the root of the GitHub Pages site, the URL library.DefaultURL points at.
 const out = "../docs/public/catalog.json"
 
 func main() {

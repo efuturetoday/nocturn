@@ -4,7 +4,7 @@ import { NStrip } from './strip';
 import { ConnectionService } from '../../core/services/connection.service';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs';
-import { isDemoUrl } from '../../core/demo/is-demo';
+import { DEMO_CONNECT_URL, DEMO_DEVICE, isDemoUrl } from '../../core/demo/is-demo';
 
 /** The name of a server for a sentence: its host, or "the server" before there is one. */
 export function serverName(url: string | null): string {
@@ -41,8 +41,14 @@ export function stripKind(url: string, connected: boolean, serverUrl: string | n
       </n-strip>
     } @else if (kind() === 'demo') {
       <n-strip kind="info" label="Demo" compact>
-        Sample data, nothing leaves this phone
-        <a action class="connect" routerLink="/discover" aria-label="Connect a server">Connect</a>
+        Sample data, nothing leaves this {{ device }}
+        @if (connectUrl) {
+          <!-- The demo site: no server to try from a page on GitHub Pages, so the way to your own is
+               installing it. -->
+          <a action class="connect" [href]="connectUrl" aria-label="Get started with your own server">Connect</a>
+        } @else {
+          <a action class="connect" routerLink="/discover" aria-label="Connect a server">Connect</a>
+        }
       </n-strip>
     }
   `,
@@ -50,6 +56,8 @@ export function stripKind(url: string, connected: boolean, serverUrl: string | n
 })
 export class NStatusStrip {
   protected readonly connection = inject(ConnectionService);
+  protected readonly device = DEMO_DEVICE;
+  protected readonly connectUrl = DEMO_CONNECT_URL;
   protected readonly server = computed(() => serverName(this.connection.currentUrl()));
   private readonly url = toSignal(
     inject(Router).events.pipe(

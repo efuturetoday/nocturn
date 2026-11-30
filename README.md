@@ -4,46 +4,71 @@
 
 # nocturn
 
-**Works through the night. Asks before it acts.**
+**Your secure personal AI assistant.**
+
+One small binary on your own machine. It works with your tools, and asks your phone before it
+reaches out or changes anything.
+
+### [Read the documentation →](https://efuturetoday.github.io/nocturn/)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/images/approval-dark.webp">
+  <img src="docs/public/images/approval-light.webp" width="300" alt="An approval in the app: Add a DNS entry on fw.home.example?, with the tool, the target, the secret it uses, Remember, and Deny beside Hold to allow.">
+</picture>
 
 </div>
-
-nocturn is a self-hosted assistant you can trust with your house, your servers and your mail,
-because it asks you on your phone before it does anything that matters.
-
-<p align="center">
-<img src="docs/images/app-home.webp" alt="The app's Home screen in demo mode: live widgets for fuel prices, the temperature and train departures, and a box to ask nocturn." width="280">
-&nbsp;&nbsp;
-<img src="docs/images/app-approval.webp" alt="An approval in the app: an agent asks to write to a backup folder; the person can deny it or hold the button to allow it." width="280">
-</p>
 
 > [!WARNING]
 > Alpha software: the app, the protocol and the features still change.
 
+## What it does
+
+- **Chats** with charts, tables, pictures and voice notes, the same on your phone, a browser and the
+  terminal.
+- **Works with your things:** files, the web, your mailbox, SSH to your servers, MCP servers and
+  plugins from a signed Library.
+- **Works on its own:** agents on a schedule, watches that tell you when something changes, live
+  widgets on Home.
+
 ## Why it is safe
 
-- **Every tool call passes a permission tree**, decided per tool, per target (a host, a path, an
-  address, a server) and per caller. What reaches out or changes something asks by default; you
-  allow it by holding a button in the app.
-- **Secrets never reach the model.** They stay in an encrypted vault or your Vaultwarden; nocturn
-  adds a value to a request at the boundary, only for its own host, and scans for leaks both ways.
-- **Extensions declare what they reach.** A plugin gets the tools, hosts and secrets its manifest
-  names, which you review before installing, and nothing else. Its code runs in a WebAssembly sandbox.
+- **Every tool call passes a permission tree**, per tool, per target and per caller. What reaches out
+  or changes something asks you, and you allow it by holding a button.
+- **Secrets never reach the model.** They stay in an encrypted vault or your Vaultwarden; nocturn adds
+  a value on the way out, only for its own host, and scans for leaks both ways.
+- **Extensions are sandboxed.** Plugins run as WebAssembly and get only the tools, hosts and secrets
+  their manifest names.
 
 ## Quickstart
 
-1. Download the archive for your system from the
-   [latest release](https://github.com/efuturetoday/nocturn/releases/latest) and unpack it (or
-   `go build ./cmd/nocturn`; or the image `ghcr.io/efuturetoday/nocturn`).
-2. Point it at an OpenAI-compatible endpoint in a `.env` beside it:
-   `OPENAI_BASE_URL=https://llm.home.example` (without `/v1`), `OPENAI_API_KEY=…`, `OPENAI_MODEL=…`.
-3. Run `./nocturn serve` and note the pairing code in its log.
-4. Install the app ([TestFlight](https://testflight.apple.com/join/TdMWnxYF) on iPhone, the
-   [newest APK](https://efuturetoday.github.io/nocturn/android/) on Android), pick your server and
-   enter the code.
-5. Ask something that reaches the web, and hold to allow it.
+Put your model endpoint into `.env` (the address without `/v1`):
 
-No server yet? Tap **Look around with sample data** in the app.
+```ini
+OPENAI_BASE_URL=https://llm.home.example
+OPENAI_API_KEY=your-key-here
+OPENAI_MODEL=your-model-id
+NOCTURN_MASTER_PASSPHRASE=a-long-passphrase
+```
+
+Then start the daemon from the [newest release](https://github.com/efuturetoday/nocturn/releases)
+and note the pairing code it logs:
+
+```sh
+./nocturn serve
+```
+
+Or run the container image, published from the release after 0.4.0 on
+([Docker guide](https://efuturetoday.github.io/nocturn/run/docker)):
+
+```sh
+docker run -d --name nocturn -p 8080:8080 -v nocturn-data:/data/nocturn-data \
+  --env-file .env ghcr.io/efuturetoday/nocturn:latest
+docker exec nocturn nocturn pair
+```
+
+Install the app, tap **Connect** and type the code. To look first, try the
+[demo in your browser](https://efuturetoday.github.io/nocturn/demo/), or tap **Look around with
+sample data** in the app.
 
 <table>
 <tr>
@@ -56,12 +81,9 @@ No server yet? Tap **Look around with sample data** in the app.
 </tr>
 </table>
 
-## Documentation
+## More
 
-[Getting started](docs/getting-started.md) · [A quick tour](docs/tour.md) ·
-[How it works](docs/how-it-works.md) · [All docs](docs/README.md) ·
-[Examples](examples/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
-
-## License
-
-[Apache-2.0](LICENSE).
+**[Documentation](https://efuturetoday.github.io/nocturn/)** ·
+[Getting started](https://efuturetoday.github.io/nocturn/start/getting-started) ·
+[Examples](examples/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) ·
+[Apache-2.0](LICENSE)

@@ -35,7 +35,7 @@ The system prompt. Optional: without it the assistant uses a built-in default.
 
 ### `agents/morning-briefing/`
 
-A [cron agent](../docs/tour.md#automations). The frontmatter is the
+A [cron agent](https://efuturetoday.github.io/nocturn/work/automations). The frontmatter is the
 interesting part:
 
 ```yaml
@@ -52,13 +52,13 @@ Delete the `when:` line and it only fires when you ask.
 
 ### `extensions/summarize-url/`
 
-A [skill](../docs/how-to/write-a-plugin.md) is procedural knowledge in Markdown
+A [skill](https://efuturetoday.github.io/nocturn/extend/skills) is procedural knowledge in Markdown
 — how to do something, in words. It grants nothing: the model already had `http_read`, and this only
 tells it what a good summary looks like. That is why a self-written skill is not a security problem.
 
 ### `extensions/weather/`
 
-A [plugin](../docs/how-to/write-a-plugin.md) is JavaScript in the WASM
+A [plugin](https://efuturetoday.github.io/nocturn/extend/plugins) is JavaScript in the WASM
 sandbox. Read `plugin.json` before `plugin.js` — the manifest is the entire authority story:
 
 ```json
@@ -73,7 +73,7 @@ and each of those is gated exactly as it would be for the model.
 
 ### `extensions/cloudflare/`
 
-A [remote MCP server](../docs/how-to/connect-an-mcp-server.md). HTTPS only — a
+A [remote MCP server](https://efuturetoday.github.io/nocturn/extend/mcp-servers). HTTPS only — a
 local stdio server would be a foreign process running with your rights, which is the supply-chain
 problem the sandbox exists to avoid.
 
@@ -84,7 +84,7 @@ its endpoints written out by hand instead.
 
 ### `memory/people/lina.md`
 
-A [memory note](../docs/tour.md#also-there) — one fact, one file, with a
+A [memory note](https://efuturetoday.github.io/nocturn/talk/chat) — one fact, one file, with a
 one-line summary in its frontmatter. Those summaries form the catalog that goes into every prompt;
 the bodies are loaded only when asked for.
 
@@ -94,7 +94,7 @@ through a generic file tool.
 ### `mnt/knowledge/`
 
 Documents to search, and the mirror image of memory: inside the mount, never in the prompt, reached
-only when [`knowledge_search`](../docs/reference/tools.md#knowledge_search)
+only when [`knowledge_search`](https://efuturetoday.github.io/nocturn/control/permissions/tools#knowledge_search)
 goes looking.
 
 Try it with the lease and the heat-pump manual:
@@ -108,4 +108,4 @@ sentence you asked about. The second is an error code no embedding model has eve
 exact word. One question for each half of the search.
 
 This needs an embedding endpoint configured, and indexing sends those documents to it. See
-[knowledge](../docs/tour.md#also-there).
+[knowledge](https://efuturetoday.github.io/nocturn/talk/chat).

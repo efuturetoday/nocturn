@@ -71,7 +71,8 @@ function checkHost(raw: string): Pick<PatternLine, 'pattern' | 'status' | 'note'
   const via = reduced ? ' (reduced to its host)' : '';
   if (star === 0) {
     const base = rest.join('.');
-    return { pattern: host, status: 'ok', note: `${host}: every subdomain of ${base}, not ${base} itself${via}` };
+    // as the daemon's matcher (internal/netgate.Match): *.example.com covers example.com and its subdomains
+    return { pattern: host, status: 'ok', note: `${host}: ${base} and every subdomain of it${via}` };
   }
   return { pattern: host, status: 'ok', note: `${host}: only this host${via}` };
 }

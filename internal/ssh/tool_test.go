@@ -243,6 +243,10 @@ func TestExec_ChangedHostKeyIsRefused(t *testing.T) {
 	if !strings.Contains(err.Error(), "remove the trusted key") {
 		t.Errorf("the refusal does not say what to do: %v", err)
 	}
+	// It names where the owner does it: the SSH extension's page, or the command line.
+	if !strings.Contains(err.Error(), "Extensions › SSH") || !strings.Contains(err.Error(), "nocturn ssh forget") {
+		t.Errorf("the refusal does not say where the key is removed: %v", err)
+	}
 	if f.keys.resolved != resolved || len(f.srv.Ran()) != 1 {
 		t.Error("the key was resolved or a command ran for a host with a changed key")
 	}

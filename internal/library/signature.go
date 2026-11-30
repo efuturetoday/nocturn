@@ -48,6 +48,9 @@ var signingKeys = []string{
 	// never in this repository — `go run catalog/sign.go -keygen` mints a replacement, and rotating
 	// means adding the new public key here, re-signing, and dropping the old one a release later.
 	"a8yd8mk+EY3kzgxOA5XgdkCBkECz4fWpKvBQQEKJaSU=",
+	// Its successor, minted when the first one's private half could not be found: every entry is
+	// signed with it, and the first is dropped once no daemon that knows only it is left.
+	"aaIRUF0LDuzelBDlwxo+27rFcphg5+ixPHho6eZfq1g=",
 }
 
 // devKeyEnv names an ADDITIONAL public key, for developing a plugin against a local catalog without a

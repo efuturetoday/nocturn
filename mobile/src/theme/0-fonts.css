@@ -1,46 +1,49 @@
 /* IBM Plex, bundled with the app (no CDN at runtime): the woff2 files are copied from @fontsource
    into fonts/ by angular.json, so Capacitor serves them from inside the app and they work offline.
    index.html preloads the two 400 weights. Latin covers German; add latin-ext for ł, ő and the like.
-   If a file fails to load, the stacks in 1-primitives.css fall back to system-ui / ui-monospace. */
+   If a file fails to load, the stacks in 1-primitives.css fall back to system-ui / ui-monospace.
+   The URLs are relative to the built stylesheet, which sits beside fonts/, so they hold wherever the
+   bundle is served from: the app's root, or the demo site's /nocturn/demo/. angular.json lists
+   fonts/* as external: the files exist only in the output, so the build must not resolve them. */
 @font-face {
   font-family: 'IBM Plex Sans';
   font-style: normal;
   font-display: swap;
   font-weight: 400;
-  src: url('/fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+  src: url('fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'IBM Plex Sans';
   font-style: normal;
   font-display: swap;
   font-weight: 500;
-  src: url('/fonts/ibm-plex-sans-latin-500-normal.woff2') format('woff2');
+  src: url('fonts/ibm-plex-sans-latin-500-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'IBM Plex Sans';
   font-style: normal;
   font-display: swap;
   font-weight: 600;
-  src: url('/fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
+  src: url('fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'IBM Plex Mono';
   font-style: normal;
   font-display: swap;
   font-weight: 400;
-  src: url('/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+  src: url('fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'IBM Plex Mono';
   font-style: normal;
   font-display: swap;
   font-weight: 500;
-  src: url('/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+  src: url('fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'IBM Plex Mono';
   font-style: normal;
   font-display: swap;
   font-weight: 600;
-  src: url('/fonts/ibm-plex-mono-latin-600-normal.woff2') format('woff2');
+  src: url('fonts/ibm-plex-mono-latin-600-normal.woff2') format('woff2');
 }

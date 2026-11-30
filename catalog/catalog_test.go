@@ -174,7 +174,7 @@ func TestEveryEntryIsSigned(t *testing.T) {
 // awaitingSignature are entries authored and checked here but not yet signed with the project key,
 // which only the owner holds: the generator does not publish them, and every other check runs on
 // them from the source tree. An entry leaves the list when its extension.sig is committed.
-var awaitingSignature = []string{"db-departures", "fuel-prices", "open-meteo"}
+var awaitingSignature = []string{}
 
 // TestTheCatalogIsRegenerated catches the other half of the drift check: the committed file must be
 // the one the generator would write. CI runs `go generate` and diffs, but that is a workflow step and
@@ -212,10 +212,12 @@ func TestTheCatalogIsRegenerated(t *testing.T) {
 }
 
 // TestTheDefaultURLIsWhereTheSiteServesIt ties the constant every daemon fetches to the place the
-// docs workflow actually puts the file. The workflow publishes docs/public/ as the root of the
-// repository's GitHub Pages site, which Pages serves at https://<owner>.github.io/<repo>/ — so the URL
-// is derivable from the module path, and the day somebody moves the folder, renames the repository
-// or attaches a custom domain, this fails instead of every unconfigured daemon quietly 404ing.
+// docs workflow actually puts the file. The site is VitePress: it copies its public folder,
+// docs/public/, into the root of what it builds, docs/.vitepress/dist/, under the base /<repo>/, and
+// the workflow publishes that as the repository's GitHub Pages site, which Pages serves at
+// https://<owner>.github.io/<repo>/ — so the URL is derivable from the module path, and the day
+// somebody moves the folder, changes the base, renames the repository or attaches a custom domain,
+// this fails instead of every unconfigured daemon quietly 404ing.
 func TestTheDefaultURLIsWhereTheSiteServesIt(t *testing.T) {
 	mod, err := os.ReadFile("../go.mod")
 	if err != nil {
@@ -231,8 +233,20 @@ func TestTheDefaultURLIsWhereTheSiteServesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dir := match(t, "docs.yml", `(?m)^\s*path:\s*(\S+)\s*$`, wf); dir != filepath.Dir(published[len("../"):]) {
-		t.Errorf("the docs workflow publishes %s, but the catalog is generated into %s", dir, published)
+	const site, public = "docs/.vitepress/dist", "docs/public"
+	if dir := match(t, "docs.yml", `(?m)^\s*path:\s*(\S+)\s*$`, wf); dir != site {
+		t.Errorf("the docs workflow publishes %s, but VitePress builds the site into %s", dir, site)
+	}
+	if dir := filepath.Dir(published[len("../"):]); dir != public {
+		t.Errorf("the catalog is generated into %s, but VitePress copies only %s into the site's root", dir, public)
+	}
+
+	cfg, err := os.ReadFile("../docs/.vitepress/config.mts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base := match(t, "config.mts", `(?m)^\s*base:\s*'/([^/']+)/'`, cfg); base != repo {
+		t.Errorf("the site's base is /%s/, but Pages serves the repository %s at /%s/", base, repo, repo)
 	}
 }
 

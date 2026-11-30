@@ -452,6 +452,11 @@ export interface Workspace {
   name: string;
   title: string;
   default?: boolean; // the one the daemon recreates at start, never deleted
+  /**
+   * ForAWhileMs is how long an answer "for a while" lasts in this workspace (workspace.json
+   * "forAWhile"), in milliseconds; 0 when the workspace does not say.
+   */
+  forAWhileMs?: number /* int64 */;
 }
 
 //////////

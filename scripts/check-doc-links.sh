@@ -1,9 +1,11 @@
 #!/bin/sh
-# Checks every relative link in the documentation: README.md and every Markdown file under docs/.
-# A link must reach a file or folder of the repository, and a link to a heading (file.md#heading or
-# #heading) must name a heading that file has, as GitHub slugs it.
+# Checks every relative link in the Markdown GitHub renders and the docs site does not: the README,
+# the pages beside it that link into the docs, and docs/'s own AGENTS.md, CONVENTIONS.md and
+# README.md. The site's pages (docs/**, built by VitePress) are checked by its build, which fails on
+# a dead link. A link must reach a file or folder of the repository, and a link to a heading
+# (file.md#heading or #heading) must name a heading that file has, as GitHub slugs it.
 #
-# Usage: sh scripts/check-doc-links.sh [file.md ...]   (default: README.md and docs/**/*.md)
+# Usage: sh scripts/check-doc-links.sh [file.md ...]   (default: the list below)
 # Exit 0: every link resolves. Exit 1: each broken link is printed as "file: target (why)".
 #
 # One awk pass over everything, because a process per link is slow: the first input is the list of
@@ -16,7 +18,7 @@ cd "$(dirname "$0")/.."
 if [ $# -gt 0 ]; then
 	pages=$*
 else
-	pages="README.md $(git ls-files --cached --others --exclude-standard -- 'docs/*.md' 'docs/**/*.md' | sort -u)"
+	pages="README.md SECURITY.md CONTRIBUTING.md examples/README.md sdk/_template/README.md docs/AGENTS.md docs/CONVENTIONS.md docs/README.md"
 fi
 
 list=$(mktemp)

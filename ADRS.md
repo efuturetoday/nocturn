@@ -428,7 +428,7 @@ and every mail a silent export to another provider.
 **Rejected.** Exposing the base set by default; a separate gate for remote calls (the same grants and
 the same approver keep one place a person decides); OAuth for now (a static bearer, revocable by
 forgetting the device, is what the connectors take today).
-**Detail:** `nocturn mcp-client add` in `docs/reference/cli.md`.
+**Detail:** `nocturn mcp-client add` in `docs/run/cli.md`.
 
 ## ADR-26 — What a surface shows is computed once, in `view`, and the view is the wire
 *Realized in `internal/view`; rendered by `internal/tui`, sent by `internal/serve`.*

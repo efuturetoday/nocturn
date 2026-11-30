@@ -357,7 +357,7 @@ func (r *runner) run(ctx context.Context, at sshgate.Endpoint, trusted HostKey, 
 	if err != nil {
 		if errors.Is(err, ErrHostKeyChanged) {
 			r.cfg.Log.Error("ssh host key changed: refused", "host", at.Address(), "trusted", trusted.Fingerprint, "err", err)
-			return Result{}, fmt.Errorf("%w. Refused: this may be someone in between. The owner must remove the trusted key of %s (Settings, SSH hosts) before a new one can be approved", err, at.Address())
+			return Result{}, fmt.Errorf("%w. Refused: this may be someone in between. The owner must remove the trusted key of %s (Extensions › SSH in the app, or nocturn ssh forget) before a new one can be approved", err, at.Address())
 		}
 		return Result{}, fmt.Errorf("ssh to %s as %s: %w", at.Address(), at.User, err)
 	}

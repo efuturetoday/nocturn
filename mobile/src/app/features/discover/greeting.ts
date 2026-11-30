@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, Injectable, inject, signal } from '
 /** The name the mark spells. greeting.scss counts its letters (seven), so it changes with them. */
 export const NAME = 'nocturn';
 /** The slogan: one quiet line under the mark. */
-export const LEAD = 'Works through the night. Asks before it acts.';
+export const LEAD = 'Your secure personal AI assistant.';
 
 /** Whether the mark has typed itself in since the app started: once a start, not on every return. */
 @Injectable({ providedIn: 'root' })
