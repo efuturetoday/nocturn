@@ -1,6 +1,6 @@
 import { Component, ChangeDetectionStrategy, inject, computed, signal, DestroyRef } from '@angular/core';
 import { Router } from '@angular/router';
-import { IonContent, ModalController } from '@ionic/angular/standalone';
+import { IonContent, ModalController } from '@ionic/angular';
 import { PairPage } from '../pair/pair.page';
 import { AddressSheet, type Address } from './address-sheet';
 import { Greeting } from './greeting';

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { IonContent, IonModal } from '@ionic/angular/standalone';
+import { IonContent, IonModal } from '@ionic/angular';
 import { ConnectionService } from '../../core/services/connection.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { NButton, NLedCell, NPageHeader, NPageBody, NRow, NSectionHead, NSheet, NState, NStrip } from '../../shared/ui';

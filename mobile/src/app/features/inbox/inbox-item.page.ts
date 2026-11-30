@@ -9,8 +9,8 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { NavController } from '@ionic/angular/standalone';
-import { IonContent } from '@ionic/angular/standalone';
+import { NavController } from '@ionic/angular';
+import { IonContent } from '@ionic/angular';
 import { ApprovalService, type Ask } from '../../core/services/approval.service';
 import { ConnectionService } from '../../core/services/connection.service';
 import { NotificationService } from '../../core/services/notification.service';

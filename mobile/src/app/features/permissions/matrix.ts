@@ -12,7 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { IonModal } from '@ionic/angular/standalone';
+import { IonModal } from '@ionic/angular';
 import { LucideChevronDown, LucideChevronUp, LucidePin } from '@lucide/angular';
 import type { HolderGroupId } from '../../core/holders/holder-kinds';
 import { Navigator } from '../../core/navigation/navigator';

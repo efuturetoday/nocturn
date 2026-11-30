@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, signal } from '@angular/core';
-import { AlertController, IonContent, NavController } from '@ionic/angular/standalone';
+import { AlertController, IonContent, NavController } from '@ionic/angular';
 import { AccountsService } from '../../core/services/accounts.service';
 import { ChatListService } from '../../core/services/chat-list.service';
 import { ConnectionService } from '../../core/services/connection.service';

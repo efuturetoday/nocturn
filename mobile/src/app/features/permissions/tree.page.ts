@@ -10,7 +10,7 @@ import {
   signal,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { IonContent, IonFooter, IonModal, IonRefresher, IonRefresherContent } from '@ionic/angular/standalone';
+import { IonContent, IonFooter, IonModal, IonRefresher, IonRefresherContent } from '@ionic/angular';
 import { LucideLock, LucideSearch } from '@lucide/angular';
 import type { Cell } from '../../core/protocol/nocturn-protocol';
 import { AuthService } from '../../core/services/auth.service';

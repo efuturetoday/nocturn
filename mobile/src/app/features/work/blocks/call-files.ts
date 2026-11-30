@@ -10,7 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { IonModal } from '@ionic/angular/standalone';
+import { IonModal } from '@ionic/angular';
 import { LucideX } from '@lucide/angular';
 import type { CallFile } from '../../../core/protocol/nocturn-protocol';
 import { WorkService } from '../../../core/services/work.service';

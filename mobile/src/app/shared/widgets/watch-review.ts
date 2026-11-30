@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, untracked } from '@angular/core';
-import { IonModal } from '@ionic/angular/standalone';
+import { IonModal } from '@ionic/angular';
 import type { WidgetRequest } from '../../core/protocol/nocturn-protocol';
 import { ConnectionService } from '../../core/services/connection.service';
 import { WidgetService } from '../../core/services/widget.service';

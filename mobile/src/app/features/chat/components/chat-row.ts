@@ -1,5 +1,5 @@
 import { Component, ChangeDetectionStrategy, input, computed } from '@angular/core';
-import { IonBadge } from '@ionic/angular/standalone';
+import { IonBadge } from '@ionic/angular';
 import type { Chat } from '../../../core/protocol/nocturn-protocol';
 
 /** Relative time for an RFC3339 timestamp, Apple-Mail style. */

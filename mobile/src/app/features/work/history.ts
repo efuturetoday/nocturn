@@ -9,7 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { AlertController } from '@ionic/angular/standalone';
+import { AlertController } from '@ionic/angular';
 import type { WorkItem, WorkRevision, WorkType } from '../../core/protocol/nocturn-protocol';
 import { WorkService } from '../../core/services/work.service';
 import { confirmDestructive, NButton, NKey, NLedCell, NRow, NSectionHead, NState } from '../../shared/ui';

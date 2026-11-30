@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { ActionSheetController } from '@ionic/angular/standalone';
+import { ActionSheetController } from '@ionic/angular';
 import { NStrip } from '../../../shared/ui';
 import { GrantService } from '../../../core/services/grant.service';
 import type { Grant } from '../../../core/protocol/nocturn-protocol';

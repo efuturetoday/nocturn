@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { IonContent, IonFooter, NavController } from '@ionic/angular/standalone';
+import { IonContent, IonFooter, NavController } from '@ionic/angular';
 import type { AgentRequest, AgentRequestTool, Cell } from '../../core/protocol/nocturn-protocol';
 import { AgentService } from '../../core/services/agent.service';
 import { ConnectionService } from '../../core/services/connection.service';

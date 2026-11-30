@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { AlertController, IonContent, IonModal } from '@ionic/angular/standalone';
+import { AlertController, IonContent, IonModal } from '@ionic/angular';
 import { ConnectionService } from '../../../core/services/connection.service';
 import { MailService } from '../../../core/services/mail.service';
 import { WorkspaceService } from '../../../core/services/workspace.service';

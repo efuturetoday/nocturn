@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { IonContent } from '@ionic/angular/standalone';
+import { IonContent } from '@ionic/angular';
 import { LucideAudioLines, LucideMic, LucideSearch } from '@lucide/angular';
 import { NRichText } from '../shared/ui/rich-text';
 import { APPEARANCES, ThemeService, type Appearance } from '../core/theme/theme.service';

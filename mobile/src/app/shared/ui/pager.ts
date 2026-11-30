@@ -16,7 +16,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { IonContent } from '@ionic/angular/standalone';
+import { IonContent } from '@ionic/angular';
 import type { Choice } from './types';
 
 /** A drag that starts this close to the pager's left edge belongs to the drawer and to swipe-back. */

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { IonContent } from '@ionic/angular/standalone';
+import { IonContent } from '@ionic/angular';
 import { NLedCell, NLogLine, NPageHeader, NPageBody, NRow, NSectionHead, NState, NStrip } from '../../shared/ui';
 import type { Agent, Chat } from '../../core/protocol/nocturn-protocol';
 import { AgentService } from '../../core/services/agent.service';

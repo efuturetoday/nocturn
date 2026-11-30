@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { AlertController, IonContent } from '@ionic/angular/standalone';
+import { AlertController, IonContent } from '@ionic/angular';
 import { AuthService } from '../../core/services/auth.service';
 import { ConnectionService } from '../../core/services/connection.service';
 import type { Device } from '../../core/protocol/nocturn-protocol';

@@ -19,7 +19,7 @@ import {
   IonModal,
   NavController,
   IonRouterLinkWithHref,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   LucideChevronsUpDown,
   LucideInbox,

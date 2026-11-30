@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { IonContent, NavController } from '@ionic/angular/standalone';
+import { IonContent, NavController } from '@ionic/angular';
 import { NPageBody, NPageHeader } from '../../shared/ui';
 import { AddMcpForm } from './add-mcp-form';
 

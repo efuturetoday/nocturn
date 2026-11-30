@@ -1,4 +1,4 @@
-import type { AlertController } from '@ionic/angular/standalone';
+import type { AlertController } from '@ionic/angular';
 
 /** A yes/no question before something that cannot be taken back. */
 export interface Confirmation {

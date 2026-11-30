@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { AlertController, IonContent, NavController } from '@ionic/angular/standalone';
+import { AlertController, IonContent, NavController } from '@ionic/angular';
 import { ConnectionService } from '../../core/services/connection.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import {

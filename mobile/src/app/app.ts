@@ -1,5 +1,5 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
-import { IonApp, IonRouterOutlet } from '@ionic/angular/standalone';
+import { IonApp, IonRouterOutlet } from '@ionic/angular';
 import { VoiceScreenComponent } from './features/voice/voice-screen';
 import { ApprovalsComponent } from './features/approvals/approvals';
 

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import type { Image } from '../../core/protocol/nocturn-protocol';
 import { AttachmentImage } from './attachment-image';
 import { MediaViewer } from './viewer';

@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { NavController, type AnimationBuilder } from '@ionic/angular/standalone';
+import { NavController, type AnimationBuilder } from '@ionic/angular';
 
 type Commands = string | unknown[];
 

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { AlertController, IonContent, IonModal } from '@ionic/angular/standalone';
+import { AlertController, IonContent, IonModal } from '@ionic/angular';
 import type { Place, Profile } from '../../core/protocol/nocturn-protocol';
 import { ConnectionService } from '../../core/services/connection.service';
 import { ProfileService } from '../../core/services/profile.service';

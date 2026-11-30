@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AlertController } from '@ionic/angular/standalone';
+import type { AlertController } from '@ionic/angular';
 import { confirmDestructive } from './confirm';
 
 function alerts(role: string | undefined) {

@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { IonContent, IonModal } from '@ionic/angular/standalone';
+import { IonContent, IonModal } from '@ionic/angular';
 import { LucideEllipsis } from '@lucide/angular';
-import { ActionSheetController } from '@ionic/angular/standalone';
+import { ActionSheetController } from '@ionic/angular';
 import type { WorkItem } from '../../core/protocol/nocturn-protocol';
 import { ConnectionService } from '../../core/services/connection.service';
 import { WorkService } from '../../core/services/work.service';

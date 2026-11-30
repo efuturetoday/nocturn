@@ -17,7 +17,7 @@ import {
   type ViewWillEnter,
   type ViewDidEnter,
   type ViewDidLeave,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { LucideAudioLines } from '@lucide/angular';
 import { ScrollEnd } from '../../shared/conversation/scroll-end';
 import { VoiceService } from '../voice/voice.service';

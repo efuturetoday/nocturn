@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { IonContent } from '@ionic/angular/standalone';
+import { IonContent } from '@ionic/angular';
 import { NNote, NPageHeader, NPageBody, NRow, NSectionHead, NSelect, type Choice } from '../../shared/ui';
 import { ModelService } from '../../shared/model/model.service';
 import { MAX_LENGTH_CHOICES, VoiceNoteSettings } from '../../shared/composer/voice-note';

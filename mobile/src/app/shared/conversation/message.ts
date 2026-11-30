@@ -10,7 +10,7 @@ import {
   type OnDestroy,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { IonModal } from '@ionic/angular/standalone';
+import { IonModal } from '@ionic/angular';
 import { NLed, NLogLine, NSheet, sheetOptions } from '../ui';
 import { MarkdownComponent } from '../markdown';
 import { ApprovalService } from '../../core/services/approval.service';

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { ActionSheetController, IonContent, IonFooter, IonModal } from '@ionic/angular/standalone';
+import { ActionSheetController, IonContent, IonFooter, IonModal } from '@ionic/angular';
 import { LucideEllipsis } from '@lucide/angular';
 import { ConversationService } from '../../core/services/conversation.service';
 import { ChatListService } from '../../core/services/chat-list.service';

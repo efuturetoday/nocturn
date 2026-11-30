@@ -10,7 +10,7 @@ import {
   signal,
 } from '@angular/core';
 import { CdkDrag, CdkDragHandle, CdkDropList, type CdkDragDrop } from '@angular/cdk/drag-drop';
-import { ActionSheetController, AlertController, IonModal } from '@ionic/angular/standalone';
+import { ActionSheetController, AlertController, IonModal } from '@ionic/angular';
 import { LucideGripVertical } from '@lucide/angular';
 import type { FormSchema, Widget, WidgetRequest, WidgetSize } from '../../core/protocol/nocturn-protocol';
 import { ConnectionService } from '../../core/services/connection.service';

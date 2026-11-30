@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, Input, signal, type OnInit } from '@angular/core';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import type { Effort } from '../../core/protocol/nocturn-protocol';
 import { ConnectionService } from '../../core/services/connection.service';
 import {

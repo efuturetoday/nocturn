@@ -1,11 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import {
-  ActionSheetController,
-  IonContent,
-  IonModal,
-  IonRefresher,
-  IonRefresherContent,
-} from '@ionic/angular/standalone';
+import { ActionSheetController, IonContent, IonModal, IonRefresher, IonRefresherContent } from '@ionic/angular';
 import { LucideSearch } from '@lucide/angular';
 import { AccountsService } from '../../core/services/accounts.service';
 import { ConnectionService } from '../../core/services/connection.service';

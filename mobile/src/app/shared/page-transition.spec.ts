@@ -1,4 +1,4 @@
-import type { Animation } from '@ionic/angular/standalone';
+import type { Animation } from '@ionic/angular';
 import { describe, expect, it } from 'vitest';
 import { pageTransition } from './page-transition';
 

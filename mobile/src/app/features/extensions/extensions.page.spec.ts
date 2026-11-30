@@ -8,7 +8,7 @@ import {
   IonRefresher,
   IonRefresherContent,
   NavController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryCatalog, MCPServer } from '../../core/protocol/nocturn-protocol';
 import { AccountsService } from '../../core/services/accounts.service';

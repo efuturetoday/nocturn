@@ -1,7 +1,7 @@
 import { Component, EventEmitter } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { IonRouterOutlet, NavController, provideIonicAngular } from '@ionic/angular/standalone';
+import { IonRouterOutlet, NavController, provideIonicAngular } from '@ionic/angular';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NPageHeader } from '../../shared/ui/page-header';
 import { Navigator } from './navigator';

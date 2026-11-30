@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { IonContent, IonModal } from '@ionic/angular/standalone';
+import { IonContent, IonModal } from '@ionic/angular';
 import { ConnectionService } from '../../../core/services/connection.service';
 import { notPrivate, SecretSourceService } from '../../../core/services/secret-source.service';
 import { WorkspaceService } from '../../../core/services/workspace.service';

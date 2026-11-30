@@ -13,7 +13,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
-import { ActionSheetController, IonContent, IonModal } from '@ionic/angular/standalone';
+import { ActionSheetController, IonContent, IonModal } from '@ionic/angular';
 import type { Ambient, Block, WidgetSize } from '../../core/protocol/nocturn-protocol';
 import { ThemeService } from '../../core/theme/theme.service';
 import { NLed, NSheet, sheetOptions } from '../ui';

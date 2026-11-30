@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { IonContent } from '@ionic/angular/standalone';
+import { IonContent } from '@ionic/angular';
 import { ConnectionService } from '../../core/services/connection.service';
 import { NButton, NLedCell, NNote, NPageHeader, NPageBody, NRow, NSectionHead, NStrip } from '../../shared/ui';
 import { PushPermission } from './push-permission.service';

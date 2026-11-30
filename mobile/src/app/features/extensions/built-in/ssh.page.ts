@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { IonContent, IonModal } from '@ionic/angular/standalone';
+import { IonContent, IonModal } from '@ionic/angular';
 import { ConnectionService } from '../../../core/services/connection.service';
 import { SshHostService } from '../../../core/services/ssh-host.service';
 import { WorkspaceService } from '../../../core/services/workspace.service';
