@@ -21,8 +21,8 @@
 // of what the answer says in a table of the template's own words: it reads, bounded in length, steps,
 // results and output, and never runs anything.
 //
-// A glance (stat, countdown, status) may carry a glyph and an ambience from fixed sets (Decor,
-// Glyphs, Ambients), named in its view or chosen by a lookup whose every word is in the set.
+// A glance (stat, countdown, status) may carry a glyph, a Lucide icon, and an ambience, one of a fixed
+// set (Decor, IsGlyph, Ambients), named in its view or chosen by a lookup whose every word is valid.
 //
 // # Permission
 //

@@ -5,21 +5,38 @@ import type { Ambient, Block, Glyph, StatModel } from '../core/protocol/nocturn-
 import { AMBIENCES } from '../shared/blocks/ambiences';
 import { BlockComponent } from '../shared/blocks/block';
 import { GlyphView } from '../shared/blocks/glyph';
-import { GLYPHS } from '../shared/blocks/glyphs';
 import { NPageBody, NPageHeader, NSectionHead, NSelect, type Choice } from '../shared/ui';
+
+/** The glyphs the templates in the catalog name, and a few beside them. */
+const GLYPHS: Glyph[] = [
+  'sun',
+  'moon',
+  'cloud-sun',
+  'cloud-moon',
+  'cloud',
+  'cloud-fog',
+  'cloud-drizzle',
+  'cloud-rain',
+  'snowflake',
+  'cloud-lightning',
+  'train-front',
+  'fuel',
+  'package',
+  'triangle-alert',
+];
 
 /** The sky each ambience stands for on the sheet: its glyph, a figure and a caption. */
 const SKIES: Readonly<Record<Ambient, { glyph: Glyph; temp: number; text: string }>> = {
-  rain: { glyph: 'rain', temp: 7, text: 'Light rain' },
-  drizzle: { glyph: 'drizzle', temp: 9, text: 'Drizzle' },
-  snow: { glyph: 'snow', temp: -2, text: 'Snow' },
-  storm: { glyph: 'thunderstorm', temp: 18, text: 'Thunderstorm' },
-  sun: { glyph: 'clear', temp: 24, text: 'Clear sky' },
-  fog: { glyph: 'fog', temp: 4, text: 'Fog' },
+  rain: { glyph: 'cloud-rain', temp: 7, text: 'Light rain' },
+  drizzle: { glyph: 'cloud-drizzle', temp: 9, text: 'Drizzle' },
+  snow: { glyph: 'snowflake', temp: -2, text: 'Snow' },
+  storm: { glyph: 'cloud-lightning', temp: 18, text: 'Thunderstorm' },
+  sun: { glyph: 'sun', temp: 24, text: 'Clear sky' },
+  fog: { glyph: 'cloud-fog', temp: 4, text: 'Fog' },
 };
 
 /**
- * Every glyph (`GLYPHS`) at the sizes a glance draws it, and every ambience (`AMBIENCES`) behind a stat
+ * Some glyphs (any of Lucide's may be named; they load as they are shown) at the sizes a glance draws it, and every ambience (`AMBIENCES`) behind a stat
  * cell as Home draws one, with the appearance switch: the sets on one sheet, to check them in both
  * themes. Development builds only (dev-routes.ts).
  */
@@ -65,7 +82,7 @@ const SKIES: Readonly<Record<Ambient, { glyph: Glyph; temp: number; text: string
 export class GlancesPage {
   protected readonly theme = inject(ThemeService);
   protected readonly appearances: Choice[] = APPEARANCES.map((a) => ({ value: a, label: a }));
-  protected readonly glyphs = Object.keys(GLYPHS) as Glyph[];
+  protected readonly glyphs: Glyph[] = GLYPHS;
   protected readonly cells = (Object.keys(AMBIENCES) as Ambient[]).map((ambient) => {
     const s = SKIES[ambient];
     const model: StatModel = { value: s.temp, unit: '°C', caption: s.text, glyph: s.glyph, ambient };

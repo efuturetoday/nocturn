@@ -2,53 +2,44 @@ package widget
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // A glance (a stat, a time, a state) may carry more than its figure: a glyph beside it, a small line
 // drawing of what it is about (rain, a train), and an ambience behind it, a quiet moving texture
-// that plays a few seconds when the value comes and then rests (rain falling, snow). Both come from
-// fixed sets, declared here and drawn by the app's registries (shared/blocks/decor), which a
-// generated list (core/protocol/decor.ts, TestDecor_AppListCurrent) holds to these. A template names
-// one fixed, or lets its mapping choose one from the answer through a lookup whose every word is
-// in the set; Template.Validate refuses anything else, so no answer can name a drawing the app has
-// not got.
+// that plays a few seconds when the value comes and then rests (rain falling, snow). A glyph is a
+// Lucide icon, named by its name there; an ambience is one of a fixed set of drawings of the app's own,
+// declared here and drawn by its registry (shared/blocks/ambiences.ts). A template names one fixed,
+// or lets its mapping choose one from the answer through a lookup whose every word is in the set;
+// Template.Validate refuses anything else, so no answer can name a drawing the app has not got.
 
-// Glyph is a small line drawing beside a figure.
+//go:embed lucide_icons.txt
+var lucideIcons string
+
+// lucideNames is every icon of Lucide a glyph may be, by its name or an old name of it, as the
+// icon package the app depends on has them (lucide_icons.txt, written by mobile/scripts/lucide-glyphs.mjs
+// and held to the package by TestLucideList_IsCurrent).
+var lucideNames = func() map[string]struct{} {
+	m := map[string]struct{}{}
+	for _, n := range strings.Fields(lucideIcons) {
+		m[n] = struct{}{}
+	}
+	return m
+}()
+
+// Glyph is a small line drawing beside a figure: the name of a Lucide icon ("cloud-rain").
 type Glyph string
 
-// Glyph is one of these: the weather's (WMO's kinds of sky, two of them by night), then a few things
-// a household follows.
-const (
-	GlyphClear             Glyph = "clear"
-	GlyphClearNight        Glyph = "clear-night"
-	GlyphPartlyCloudy      Glyph = "partly-cloudy"
-	GlyphPartlyCloudyNight Glyph = "partly-cloudy-night"
-	GlyphCloudy            Glyph = "cloudy"
-	GlyphFog               Glyph = "fog"
-	GlyphDrizzle           Glyph = "drizzle"
-	GlyphRain              Glyph = "rain"
-	GlyphSnow              Glyph = "snow"
-	GlyphThunderstorm      Glyph = "thunderstorm"
-	GlyphTrain             Glyph = "train"
-	GlyphFuel              Glyph = "fuel"
-	GlyphParcel            Glyph = "parcel"
-	GlyphAlert             Glyph = "alert"
-)
-
-// glyphs is the set, in the order a sheet of them shows it. A new glyph is a constant, a line here
-// and an entry in the app's registry.
-var glyphs = []Glyph{
-	GlyphClear, GlyphClearNight, GlyphPartlyCloudy, GlyphPartlyCloudyNight, GlyphCloudy, GlyphFog,
-	GlyphDrizzle, GlyphRain, GlyphSnow, GlyphThunderstorm,
-	GlyphTrain, GlyphFuel, GlyphParcel, GlyphAlert,
+// IsGlyph reports whether name is an icon of Lucide.
+func IsGlyph(name string) bool {
+	_, ok := lucideNames[name]
+	return ok
 }
-
-// Glyphs is every glyph a view may carry.
-func Glyphs() []Glyph { return slices.Clone(glyphs) }
 
 // Ambient is a texture behind a glance's content.
 type Ambient string
@@ -120,7 +111,7 @@ func (r decorRef) MarshalJSON() ([]byte, error) {
 // the lookup it is chosen by.
 func (d decorConfig) validate(m Mapping) error {
 	return errors.Join(
-		d.Glyph.validate(m, "glyph", func(s string) bool { return slices.Contains(glyphs, Glyph(s)) }),
+		d.Glyph.validate(m, "glyph", func(s string) bool { return IsGlyph(s) }),
 		d.Ambient.validate(m, "ambient", func(s string) bool { return slices.Contains(ambients, Ambient(s)) }),
 	)
 }
@@ -156,8 +147,8 @@ func (d decorConfig) render(v Values) Decor {
 		return r.Fixed
 	}
 	var out Decor
-	if g := Glyph(pick(d.Glyph)); slices.Contains(glyphs, g) {
-		out.Glyph = g
+	if g := pick(d.Glyph); IsGlyph(g) {
+		out.Glyph = Glyph(g)
 	}
 	if a := Ambient(pick(d.Ambient)); slices.Contains(ambients, a) {
 		out.Ambient = a

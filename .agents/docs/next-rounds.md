@@ -80,8 +80,8 @@ targets, secrets, widgets, settings, profile values, chat views, device tools.
 - **Chart hover on desktop**: a vertical rule and the values at the pointer; no sheet with one
   value on click; on touch, scrub with a finger. After the Home-arrange round (shared/blocks).
 - ~~**Richer widgets**~~ — done on `feat/widgets-rich`: a glance (stat, countdown, status) carries a
-  `glyph` (14: the weather's ten with two by night, train, fuel, parcel, alert) and an `ambient`
-  (rain, drizzle, snow, storm, sun, fog) from fixed sets (`internal/widget/decor.go`, the app's
+  `glyph` (since then any Lucide icon by name, fetched when first shown) and an `ambient`
+  (rain, drizzle, snow, storm, sun, fog) from a fixed set (`internal/widget/decor.go`, the app's
   `shared/blocks/glyphs.ts` and `ambiences.ts`), named in the view or chosen by the mapping's new
   `lookup` (a table of the template's words); Open-Meteo's templates map the weather code and day to
   both, fuel and departures carry a glyph; the ambience plays at most 4.8 s, then rests (a-spec,

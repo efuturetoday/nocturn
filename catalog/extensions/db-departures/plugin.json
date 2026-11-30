@@ -47,7 +47,7 @@
       "view": { "list": { "items": "departures", "title": "line", "subtitle": "direction", "trailing": "time", "badge": "delay", "max": 5 } },
       "controls": [
         { "picker": { "param": "station", "places": true } },
-        { "drill": { "label": "Next", "view": { "countdown": { "at": "next", "caption": "nextTrip", "glyph": "train" } } } }
+        { "drill": { "label": "Next", "view": { "countdown": { "at": "next", "caption": "nextTrip", "glyph": "train-front" } } } }
       ]
     }
   ]
