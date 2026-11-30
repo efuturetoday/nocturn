@@ -280,6 +280,9 @@ jobs:
           - 127.0.0.1:8080:80
         env:
           LOGIN_RATELIMIT_MAX_BURST: '100'
+          # Since 1.37 the server refuses to start without a volume unless told the data may go: a
+          # test server's data should.
+          I_REALLY_WANT_VOLATILE_STORAGE: 'true'
         options: >-
           --health-cmd /healthcheck.sh
           --health-interval 2s
