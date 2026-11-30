@@ -214,7 +214,7 @@ func TestLogLineColoursTheSeverity(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			el := tui.LogLine(logring.Line{Time: "15:04:05", Level: tt.level, Msg: "x"}).GetRoot()
 			buf := gotui.NewBuffer(60, 3)
-			el.Render(buf, 60, 3)
+			el.RenderTo(buf, 60, 3)
 
 			cell, ok := firstCellOf(buf, 60, 3, strings.ToUpper(tt.level.String()[:3]))
 			if !ok {
