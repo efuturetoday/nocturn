@@ -11,9 +11,33 @@ reaches out or changes anything.
 
 ### [Read the documentation →](https://efuturetoday.github.io/nocturn/)
 
+<table align="center">
+<tr>
+<td align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/public/images/home-dark.webp">
+<img src="docs/public/images/home-light.webp" width="200" alt="Home with live widgets: Cheapest fuel, Temperature now and Departures.">
+</picture></td>
+<td align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/public/images/approval-dark.webp">
+<img src="docs/public/images/approval-light.webp" width="200" alt="An approval: Add a DNS entry on fw.home.example?, with Remember, and Deny beside Hold to allow.">
+</picture></td>
+<td align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/public/images/inbox-dark.webp">
+<img src="docs/public/images/inbox-light.webp" width="200" alt="The Inbox: drafts, a question and approvals waiting, each with a Review key.">
+</picture></td>
+<td align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/public/images/permissions-dark.webp">
+<img src="docs/public/images/permissions-light.webp" width="200" alt="The permission tree on a phone: the Chat column with what is allowed, asked and off.">
+</picture></td>
+</tr>
+<tr>
+<td align="center">Home</td><td align="center">Approvals</td><td align="center">Inbox</td><td align="center">Permissions</td>
+</tr>
+</table>
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/public/images/approval-dark.webp">
-  <img src="docs/public/images/approval-light.webp" width="300" alt="An approval in the app: Add a DNS entry on fw.home.example?, with the tool, the target, the secret it uses, Remember, and Deny beside Hold to allow.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/images/permissions-matrix-dark.webp">
+  <img src="docs/public/images/permissions-matrix-light.webp" width="720" alt="The permission tree on a desktop: one row per place, columns for Chat, Voice, agents and devices.">
 </picture>
 
 </div>

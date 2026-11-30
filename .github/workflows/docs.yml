@@ -25,6 +25,8 @@ on:
     paths:
       - 'docs/**'
       - 'mobile/**'
+      - 'CHANGELOG.md'
+      - 'mobile/CHANGELOG.md'
       - '.github/workflows/docs.yml'
   pull_request:
     paths:
