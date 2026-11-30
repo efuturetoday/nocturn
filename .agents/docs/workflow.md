@@ -60,7 +60,7 @@ Diagnostics go to `nocturn-data/nocturn.log` — nothing prints while the UI own
 go generate ./internal/webui/         # copies dist/mobile/browser in; no bundle = says so, exits 0
 
 # .gsx templates compile to committed *_gsx.go.
-go install github.com/grindlemire/go-tui/cmd/tui@v0.18.2
+go install github.com/grindlemire/go-tui/cmd/tui@v0.24.0
 tui generate ./internal/tui/...
 
 # The app's protocol types (mobile/src/app/core/protocol/generated/) are generated from

@@ -130,7 +130,7 @@ jobs:
       # tag is caught there rather than by us.
       - name: Regenerate the GSX
         run: |
-          go install github.com/grindlemire/go-tui/cmd/tui@v0.18.2
+          go install github.com/grindlemire/go-tui/cmd/tui@v0.24.0
           "$(go env GOPATH)/bin/tui" generate ./internal/tui/...
 
       - uses: ./.github/actions/drift

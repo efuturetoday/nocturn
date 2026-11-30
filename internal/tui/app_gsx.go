@@ -176,6 +176,7 @@ func (a *app) Render(app *tui.App) *tui.Element {
 	})
 	__tui_1.AddChild(__tui_2)
 	__tui_3 := tui.New(
+		tui.WithKey(a.activeID.Get()),
 		tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Column),
 		tui.WithFlexGrow(1),
 		tui.WithMinHeight(0),
