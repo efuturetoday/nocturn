@@ -3,9 +3,9 @@ go 1.26.1
 use (
 	.
 	./agentkit
+	./agentkit/example
 	./agentkit/gate
 	./agentkit/gemini
 	./agentkit/openai
 	./agentkit/runtime
-	./agentkit/example
 )
