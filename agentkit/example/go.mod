@@ -9,7 +9,7 @@ require (
 	github.com/efuturetoday/nocturn/agentkit/runtime v0.0.0
 )
 
-require github.com/sashabaranov/go-openai v1.42.1 // indirect
+require github.com/sashabaranov/go-openai v1.44.0 // indirect
 
 replace github.com/efuturetoday/nocturn/agentkit => ..
 
