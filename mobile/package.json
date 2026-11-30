@@ -66,6 +66,6 @@
     "vitest": "^4.0.8"
   },
   "config": {
-    "buildNumber": "40000"
+    "buildNumber": "50000"
   }
 }
