@@ -1,4 +1,4 @@
-import { createAnimation, type Animation, type AnimationBuilder } from '@ionic/angular/standalone';
+import { createAnimation, type Animation, type AnimationBuilder } from '@ionic/angular';
 
 /**
  * The hero → chat transition: a CAMERA PAN DOWNWARD.

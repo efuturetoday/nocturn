@@ -9,13 +9,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import {
-  IonContent,
-  IonFooter,
-  MenuController,
-  type ViewDidLeave,
-  type ViewWillEnter,
-} from '@ionic/angular/standalone';
+import { IonContent, IonFooter, MenuController, type ViewDidLeave, type ViewWillEnter } from '@ionic/angular';
 import { LucideAudioLines, LucideSearch } from '@lucide/angular';
 import type { Chat } from '../../core/protocol/nocturn-protocol';
 import { ApprovalService } from '../../core/services/approval.service';

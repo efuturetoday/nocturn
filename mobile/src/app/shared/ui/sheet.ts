@@ -13,7 +13,7 @@ import {
   ViewContainerRef,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import type { ModalOptions } from '@ionic/angular/standalone';
+import type { ModalOptions } from '@ionic/angular';
 import { NId } from './id';
 import { NLed } from './led';
 import type { Signal } from './types';

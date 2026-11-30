@@ -1,6 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NavController } from '@ionic/angular/standalone';
+import { NavController } from '@ionic/angular';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClientCommand, InboxEntry, ServerEvent } from '../../core/protocol/nocturn-protocol';
 import { ApprovalService } from '../../core/services/approval.service';

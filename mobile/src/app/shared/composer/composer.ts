@@ -11,7 +11,7 @@ import {
   viewChild,
   type OnDestroy,
 } from '@angular/core';
-import { IonTextarea } from '@ionic/angular/standalone';
+import { IonTextarea } from '@ionic/angular';
 import {
   LucideArrowUp,
   LucideChevronLeft,

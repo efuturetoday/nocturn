@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { ActionSheetController, ModalController } from '@ionic/angular/standalone';
+import { ActionSheetController, ModalController } from '@ionic/angular';
 import type { Image } from '../../core/protocol/nocturn-protocol';
 import { ModelService, type ModelChoice } from '../model/model.service';
 import { openModelSheet } from '../model/model-sheet';

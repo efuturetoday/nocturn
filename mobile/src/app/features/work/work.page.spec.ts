@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { IonContent, IonModal, NavController } from '@ionic/angular/standalone';
+import { IonContent, IonModal, NavController } from '@ionic/angular';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkCollection, WorkItem, WorkType } from '../../core/protocol/nocturn-protocol';
 import { DEMO_TYPES } from '../../core/demo/data/work';

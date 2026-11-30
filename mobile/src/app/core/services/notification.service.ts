@@ -1,5 +1,5 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { ToastController } from '@ionic/angular/standalone';
+import { ToastController } from '@ionic/angular';
 import { ConnectionService } from './connection.service';
 import { WorkspaceService } from './workspace.service';
 import { ChatListService } from './chat-list.service';

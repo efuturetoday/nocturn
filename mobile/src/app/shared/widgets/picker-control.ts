@@ -1,5 +1,5 @@
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { ActionSheetController } from '@ionic/angular/standalone';
+import { ActionSheetController } from '@ionic/angular';
 import type { ChoiceModel } from '../../core/protocol/nocturn-protocol';
 import type { UseControl, BlockControlRenderer } from './renderer';
 

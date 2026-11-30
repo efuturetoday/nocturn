@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
-import { IonContent } from '@ionic/angular/standalone';
+import { IonContent } from '@ionic/angular';
 import { NPageBody } from './page-body';
 import { NPageHeader } from './page-header';
 import { NState } from './state';

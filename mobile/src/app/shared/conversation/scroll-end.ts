@@ -10,7 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import type { IonContent } from '@ionic/angular/standalone';
+import type { IonContent } from '@ionic/angular';
 import { LucideChevronDown } from '@lucide/angular';
 import { KeyboardService } from '../../core/services/keyboard.service';
 import { NKey, NLed } from '../ui';

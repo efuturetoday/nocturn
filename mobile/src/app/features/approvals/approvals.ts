@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
-import { IonModal } from '@ionic/angular/standalone';
+import { IonModal } from '@ionic/angular';
 import { filter, map } from 'rxjs';
 import { ApprovalService, type Ask } from '../../core/services/approval.service';
 import { ChatListService } from '../../core/services/chat-list.service';

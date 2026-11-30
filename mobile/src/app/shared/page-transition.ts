@@ -1,4 +1,4 @@
-import { createAnimation, type AnimationBuilder } from '@ionic/angular/standalone';
+import { createAnimation, type AnimationBuilder } from '@ionic/angular';
 
 /**
  * The push and back transition between pages: iOS's push, made of whole pages.

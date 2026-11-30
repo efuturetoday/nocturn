@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { IonContent } from '@ionic/angular/standalone';
+import { IonContent } from '@ionic/angular';
 import { APPEARANCES, ThemeService, type Appearance } from '../core/theme/theme.service';
 import type { Ambient, Block, Glyph, StatModel } from '../core/protocol/nocturn-protocol';
 import { AMBIENCES } from '../shared/blocks/ambiences';

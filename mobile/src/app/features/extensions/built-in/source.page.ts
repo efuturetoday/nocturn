@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { AlertController, IonContent, IonModal, NavController } from '@ionic/angular/standalone';
+import { AlertController, IonContent, IonModal, NavController } from '@ionic/angular';
 import { ConnectionService } from '../../../core/services/connection.service';
 import { SecretSourceService } from '../../../core/services/secret-source.service';
 import { WorkspaceService } from '../../../core/services/workspace.service';

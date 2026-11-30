@@ -1,5 +1,5 @@
 import { Component, ChangeDetectionStrategy, input, inject, computed, signal, effect } from '@angular/core';
-import { IonAccordion, IonAccordionGroup, IonItem } from '@ionic/angular/standalone';
+import { IonAccordion, IonAccordionGroup, IonItem } from '@ionic/angular';
 import { ConversationService } from '../../core/services/conversation.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import type { ToolView } from '../../core/services/chat-view';

@@ -11,7 +11,7 @@ import {
   type OnInit,
   type OnDestroy,
 } from '@angular/core';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import { LucideDownload, LucideShare, LucideX } from '@lucide/angular';
 import { NKey } from '../ui';
 import { AttachmentImage } from './attachment-image';

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
-import { IonModal } from '@ionic/angular/standalone';
+import { IonModal } from '@ionic/angular';
 import type { LibraryCategory } from '../../core/protocol/nocturn-protocol';
 import { LibraryService } from '../../core/services/library.service';
 import { NRow, NSearch, NSectionHead, NSelect, NSheet, NState, sheetOptions, type Choice } from '../../shared/ui';

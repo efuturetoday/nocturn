@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { AlertController } from '@ionic/angular/standalone';
+import { AlertController } from '@ionic/angular';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkItem, WorkRevision, WorkType } from '../../core/protocol/nocturn-protocol';
 import { DEMO_TYPES } from '../../core/demo/data/work';

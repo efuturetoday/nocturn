@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import { daemonAddress, defaultPortOf, DEFAULT_PORT, type DaemonAddress } from '../../core/util/daemon-url';
 import { NButton, NNote, NSheet } from '../../shared/ui';
 

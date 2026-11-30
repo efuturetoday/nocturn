@@ -9,7 +9,7 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
-import { AlertController, IonContent, IonModal } from '@ionic/angular/standalone';
+import { AlertController, IonContent, IonModal } from '@ionic/angular';
 import type { Cell, PermissionCell, PermissionNode } from '../../core/protocol/nocturn-protocol';
 import { AuthService } from '../../core/services/auth.service';
 import { ChatListService } from '../../core/services/chat-list.service';

@@ -6,7 +6,7 @@ import {
   withPreloading,
   PreloadAllModules,
 } from '@angular/router';
-import { provideIonicAngular } from '@ionic/angular/standalone';
+import { provideIonicAngular } from '@ionic/angular';
 import { provideLucideConfig } from '@lucide/angular';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar } from '@capacitor/status-bar';

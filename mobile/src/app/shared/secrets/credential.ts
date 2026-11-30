@@ -10,7 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { IonModal } from '@ionic/angular/standalone';
+import { IonModal } from '@ionic/angular';
 import { cliCommand, fits, freeName, NOT_PRIVATE_VALUE, SecretService } from '../../core/services/secret.service';
 import { SecretSourceService } from '../../core/services/secret-source.service';
 import { LibraryService } from '../../core/services/library.service';

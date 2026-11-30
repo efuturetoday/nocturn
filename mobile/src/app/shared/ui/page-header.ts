@@ -10,14 +10,7 @@ import {
   output,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import {
-  IonButtons,
-  IonHeader,
-  IonMenuButton,
-  IonRouterOutlet,
-  IonToolbar,
-  NavController,
-} from '@ionic/angular/standalone';
+import { IonButtons, IonHeader, IonMenuButton, IonRouterOutlet, IonToolbar, NavController } from '@ionic/angular';
 import { LucideChevronDown, LucideChevronLeft, LucideMenu, LucideX } from '@lucide/angular';
 import { NKey } from './key';
 import { NLed } from './led';

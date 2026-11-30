@@ -1,7 +1,7 @@
 import { Component, ChangeDetectionStrategy, inject, signal, computed, Input, OnInit } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
-import { IonContent, IonInputOtp, ModalController } from '@ionic/angular/standalone';
+import { IonContent, IonInputOtp, ModalController } from '@ionic/angular';
 import { AuthService } from '../../core/services/auth.service';
 import { DaemonService } from '../../core/services/daemon.service';
 import { PushService } from '../../core/services/push.service';

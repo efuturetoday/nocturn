@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import { describe, expect, it, vi } from 'vitest';
 import { AddressSheet } from './address-sheet';
 

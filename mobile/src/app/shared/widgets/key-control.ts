@@ -1,5 +1,5 @@
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { AlertController } from '@ionic/angular/standalone';
+import { AlertController } from '@ionic/angular';
 import type { ActionModel, DrillModel } from '../../core/protocol/nocturn-protocol';
 import { confirmDestructive } from '../ui';
 import type { UseControl, BlockControlRenderer } from './renderer';
