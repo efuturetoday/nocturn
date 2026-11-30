@@ -160,12 +160,4 @@ On a phone, the app's **Look around with sample data** opens the same demo.
 
 ## What's new
 
-<ul class="n-news">
-  <li><time>Next release</time><span><strong>A container image.</strong> Releases publish <code>ghcr.io/efuturetoday/nocturn</code> for amd64 and arm64. <a href="./run/docker">Run with Docker</a></span></li>
-  <li><time>Next release</time><span><strong>The Library as a shop.</strong> Shelves, a featured row, and each entry's page saying what it may reach before you install it. <a href="./extend/library">Library</a></span></li>
-  <li><time>Next release</time><span><strong>Several secret sources.</strong> Connect more than one Vaultwarden collection, and give a server its token from one sheet. <a href="./control/secrets/">Secrets</a></span></li>
-  <li><time>Next release</time><span><strong>Mail attachments.</strong> Send workspace files and pictures; list and save what arrives.</span></li>
-  <li><time>2026-09-30</time><span><strong>0.4.0: Mail, and one tree for everything.</strong> IMAP and SMTP with sending decided per recipient; plugins, MCP servers and secrets in one permission tree. <a href="./start/fundamentals/permission-tree">The permission tree</a></span></li>
-  <li><time>2026-08-14</time><span><strong>0.3.0: The Library.</strong> Every daemon has a Library of signed plugins; workspaces, skills and MCP servers change without a restart.</span></li>
-  <li><time>2026-08-07</time><span><strong>0.2.0: A full-screen terminal.</strong> <code>nocturn</code> alone opens a terminal chat.</span></li>
-</ul>
+<WhatsNew />

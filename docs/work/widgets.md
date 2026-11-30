@@ -9,7 +9,6 @@ read-only tool call on a schedule, refreshed without a model.
 
 <div class="n-shots">
   <Shot name="home" alt="Home's front panel: Cheapest fuel with a fuel glyph, Temperature now with a rain glyph, and Departures." caption="The front panel in demo mode." />
-  <Shot name="widgets-arrange" alt="The front panel while arranging: each widget with a handle, a size and Remove, and Done." />
 </div>
 
 <Ask q="Put the temperature at home on my front panel.">
@@ -66,6 +65,8 @@ requests you accepted at install runs at once. You can also ask for a widget in 
 
 Tap **Arrange**. Drag a widget by its handle (or use the arrow keys there), choose its size
 (**Small**, **Wide** or **Tall**), or **Remove** it. **Done** keeps the arrangement on the daemon.
+
+<Shot name="widgets-arrange" alt="The front panel while arranging: each widget with a handle, a size and Remove, and Done." caption="Arrange mode: the same front panel with a handle, a size and Remove on every widget." />
 
 A widget's **…** menu (or a long press) also has **Refresh now**, **Review what it calls**, **Edit**
 and **Remove**. Removing it drops what it was allowed to call.

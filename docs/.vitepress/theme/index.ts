@@ -18,6 +18,7 @@ import CardGrid from './components/CardGrid.vue'
 import Shot from './components/Shot.vue'
 import Mermaid from './components/Mermaid.vue'
 import Ask from './components/Ask.vue'
+import WhatsNew from './components/WhatsNew.vue'
 
 export default {
   extends: DefaultTheme,
@@ -28,5 +29,6 @@ export default {
     app.component('Shot', Shot)
     app.component('Mermaid', Mermaid)
     app.component('Ask', Ask)
+    app.component('WhatsNew', WhatsNew)
   },
 } satisfies Theme

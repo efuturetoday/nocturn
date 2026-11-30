@@ -645,3 +645,22 @@ html {
   scrollbar-gutter: stable;
   overflow-y: scroll;
 }
+
+/* What's new: a release's bullets inside its dated row */
+.n-news li ul {
+  list-style: disc;
+  padding-left: 1.2em !important;
+  margin: 6px 0 !important;
+}
+.n-news li li {
+  display: list-item;
+  border: 0;
+  padding: 1px 0;
+}
+.n-news-breaking {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-style: normal;
+  text-transform: uppercase;
+  color: var(--vp-c-warning-1, #b45309);
+}
