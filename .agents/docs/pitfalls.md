@@ -66,13 +66,16 @@ Measured, not theorised. Each is symptom → cause → rule.
   the framework writes onto `e.scrollY` is overwritten by the next frame. The bar itself is drawn and
   never read; clicking and dragging it is ours (`onScrollbar` / `scrollToPoint` in `pane.gsx`),
   derived from `ContentRect()` and `MaxScroll()`. The thumb's height is deliberately NOT re-derived.
-- **`Element.ContainsPoint` is wrong for a CHILD of a bordered or padded container.** A child's rect is
-  measured from its scroll container's content box starting at zero; ContainsPoint converts a screen
-  point by adding every scrollable ancestor's scroll offset and never subtracts where that content box
-  begins. Top-level elements are fine, but a line inside a pane is off by the border, so a click lands
-  one row down and misses the last visible row. Subtract the container's `ContentRect()` origin from
-  the point first and let ContainsPoint add the scroll (`internal/tui/tool.go:toolAt`, pinned by
-  `TestHitTestingAChildOfAScrolledPane`).
+- **`Element.ContainsPoint` takes a SCREEN point, child or not** (since go-tui 0.24). A child's rect
+  is measured from its scroll container's content box starting at zero; ContainsPoint maps it out
+  through every scrollable ancestor (content origin minus scroll) and clips it to the viewport, so a
+  line scrolled out of sight is not hit. Up to 0.19 it skipped the content origin and `toolAt`
+  corrected for it; do not bring that correction back (`TestHitTestingAChildOfAScrolledPane`).
+- **A left press focuses the tab stop under it before any `HandleMouse` runs** (since go-tui 0.24),
+  unless a trapping modal is open. Every pane, the list and the composer are tab stops whose own
+  handlers ask for the same focus through `focusOn`, so the two agree. The one place they differ: a
+  click on a call's line in the transcript now hands the keyboard to the transcript before the root
+  opens the tool overlay, so closing the overlay in a read-only chat returns there.
 - **A trapping `<modal>` ends its KeyMap with `OnPreemptStop(AnyKey)`.** go-tui dispatches in three
   passes: focus-gated stop handlers, then preempt, then normal. A key meant to close an overlay has to
   be `OnPreemptStop` on the ROOT; an ordinary `OnStop` never runs. `Modal` implements no

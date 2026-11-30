@@ -15,7 +15,7 @@ func layOut(t *testing.T, c interface {
 }, w, h int) *gotui.Element {
 	t.Helper()
 	el := c.Render(nil)
-	el.Render(gotui.NewBuffer(w, h), w, h)
+	el.RenderTo(gotui.NewBuffer(w, h), w, h)
 	return el
 }
 

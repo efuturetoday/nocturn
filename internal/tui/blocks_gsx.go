@@ -700,6 +700,7 @@ func (v *blockView) Render(app *tui.App) *tui.Element {
 		for __idx_0, t := range v.block.Tools {
 			_ = __idx_0
 			__tui_3 := tui.New(
+				tui.WithKey(toolKey(v.at, t.ID)),
 				tui.WithDisplay(tui.DisplayFlex), tui.WithDirection(tui.Column),
 				tui.WithFlexShrink(0),
 			)

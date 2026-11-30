@@ -49,33 +49,21 @@ func (a *app) forgetTools() { a.toolRefs = tui.NewRefMap[uint64]() }
 // ref map because the view is what is on SCREEN: a ref may still hold an element from a block that
 // has since been rebuilt, and the view is the list of calls the reader can actually see.
 func (a *app) toolAt(x, y int) (transcript.Tool, bool) {
-	// Outside the transcript's own box nothing counts, which is what stops a line scrolled out of
-	// sight — whose element still has coordinates — from being hit. The pane itself is a top-level
-	// element, so ContainsPoint is right for IT.
+	// Outside the transcript's own box nothing counts. ContainsPoint clips a child to its scroll
+	// container's viewport, so a line scrolled out of sight is not hit either way; the box is the
+	// cheap guard for the frames where the pane is not on screen at all.
 	box := a.body.El()
 	if box == nil || !box.ContainsPoint(x, y) {
 		return transcript.Tool{}, false
 	}
 
-	// The point has to be moved into the pane's CONTENT space before it is offered to a child, and
-	// that is not a nicety — ContainsPoint is off by the pane's border and padding otherwise.
-	//
-	// A child's rect is measured from its scroll container's content box, starting at zero.
-	// ContainsPoint converts a screen point by adding every scrollable ancestor's offset
-	// (element_focus.go) and stops there: it never subtracts where that content box begins. For a
-	// top-level element the two agree, which is why the panes hit-test themselves correctly. For a
-	// line INSIDE a bordered, padded, scrolled pane the answer is one row and one column out — the
-	// click lands on the line below the one under the pointer, and on the last visible line it lands
-	// on nothing at all.
-	//
-	// Subtracting the content origin here leaves ContainsPoint to add the scroll, which is the half
-	// it does get right.
-	content := box.ContentRect()
-	cx, cy := x-content.X, y-content.Y
-
+	// A child's rect is measured from its scroll container's content box, starting at zero, and
+	// ContainsPoint maps it out through every scrollable ancestor (content origin, minus the scroll)
+	// before comparing — so the screen point goes in as it is, pinned by
+	// TestHitTestingAChildOfAScrolledPane.
 	for i, b := range a.view.Get().Blocks {
 		for _, t := range b.Tools {
-			if el := a.toolRefs.Get(toolKey(i, t.ID)); el != nil && el.ContainsPoint(cx, cy) {
+			if el := a.toolRefs.Get(toolKey(i, t.ID)); el != nil && el.ContainsPoint(x, y) {
 				return t, true
 			}
 		}

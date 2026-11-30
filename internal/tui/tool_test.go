@@ -38,12 +38,13 @@ func TestForgettingToolsClearsTheRefs(t *testing.T) {
 // The bug that made a tool call unclickable, pinned against the framework itself.
 //
 // A child's rect is measured from its scroll container's content box, starting at zero, while a
-// mouse event is in screen coordinates. ContainsPoint converts by adding every scrollable ancestor's
-// scroll offset and stops there — it never subtracts where that content box begins. So for a line
-// inside a bordered, padded, scrolled pane the answer is off by the border, every time.
+// mouse event is in screen coordinates. go-tui up to 0.19 converted by adding the scroll offsets and
+// never the content box's origin, so for a line inside a bordered, scrolled pane the answer was off
+// by the border and toolAt corrected for it. Since 0.24 ContainsPoint maps the rect out the way
+// rendering does and clips it to the viewport, and toolAt passes the screen point straight through.
 //
-// This renders a real pane with real children and asserts what is DRAWN matches what is HIT. If
-// go-tui ever fixes its own conversion, this fails and the correction in toolAt comes out.
+// This renders a real pane with real children and asserts what is DRAWN matches what is HIT, and
+// that a line scrolled out of sight is not hit at all.
 func TestHitTestingAChildOfAScrolledPane(t *testing.T) {
 	const w, h = 40, 6
 	pane := gotui.New(
@@ -60,20 +61,19 @@ func TestHitTestingAChildOfAScrolledPane(t *testing.T) {
 
 	for _, scroll := range []int{0, 4} {
 		gotui.WithScrollOffset(0, scroll)(pane)
-		pane.Render(gotui.NewBuffer(w, h), w, h)
+		pane.RenderTo(gotui.NewBuffer(w, h), w, h)
 		content := pane.ContentRect()
 
 		// The child drawn on the pane's first content row is the one at the scroll offset.
 		want := scroll
 		screenY := content.Y
 
-		if kids[want].ContainsPoint(content.X, screenY) {
-			t.Errorf("scroll %d: ContainsPoint took a raw screen point; the correction in toolAt is no longer needed",
-				scroll)
-		}
-		// The same point moved into the pane's CONTENT space, which is what toolAt does.
-		if !kids[want].ContainsPoint(0, screenY-content.Y) {
+		if !kids[want].ContainsPoint(content.X, screenY) {
 			t.Errorf("scroll %d: the child drawn on the first content row was not found at it", scroll)
+		}
+		// The bottom border's row belongs to no line: the one laid out there is out of sight.
+		if hidden := want + content.Height; kids[hidden].ContainsPoint(content.X, content.Y+content.Height) {
+			t.Errorf("scroll %d: a line below the pane's viewport was hit", scroll)
 		}
 	}
 }
