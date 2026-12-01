@@ -429,7 +429,7 @@ func (photoLLM) Next(_ context.Context, conv []agentkit.Message, _ []agentkit.To
 		"title":       "Dentist Dr. Weber, 4 Dec 09:30",
 		"body":        "Appointment at Dr. Weber's practice. Bring the referral letter (photo attached).",
 		"place":       "Hauptstr. 3",
-		"remind_at":   "2026-12-04T08:00",
+		"remind_at":   "2099-12-04T08:00",
 		"attachments": []string{last.Images[0].Ref},
 	})
 	return agentkit.Step{ToolCalls: []agentkit.ToolCall{{ID: "w1", Tool: work.ToolCreate, Args: string(args)}}}, nil

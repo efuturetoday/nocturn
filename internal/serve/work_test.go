@@ -71,7 +71,7 @@ func TestWork_TheOwnerMakesChangesAndMovesItems(t *testing.T) {
 	if got := workGot(t, c); got.Collection != "" || got.Title != "Pancakes, thin" {
 		t.Fatalf("moved = %+v", got)
 	}
-	c.run(t, map[string]any{"cmd": "work.create", "ws": "main", "title": "Call the plumber", "remindAt": "2026-12-01T09:00:00+01:00"})
+	c.run(t, map[string]any{"cmd": "work.create", "ws": "main", "title": "Call the plumber", "remindAt": "2099-12-01T09:00:00+01:00"})
 	task := workGot(t, c)
 	if task.Status != "open" || task.Assignee != "owner" || task.RemindAt.IsZero() {
 		t.Fatalf("task = %+v", task)
