@@ -9,6 +9,10 @@ name: PR Title
 #
 # The scopes below are the release-please components (see release-please-config.json). A scope is
 # optional: a change spanning the tree belongs to the root Go module, which has no component name.
+#
+# release-please's own pull requests pass too: its default title is `chore(main): release mobile 0.6.0`,
+# the scope being the target branch, so release-please-config.json sets `pull-request-title-pattern`
+# to leave the scope off (`chore: release mobile 0.6.0`, `chore: release 0.6.0` for the root).
 
 on:
   pull_request:
