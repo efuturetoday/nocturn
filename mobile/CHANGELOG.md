@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/efuturetoday/nocturn/compare/mobile-v0.5.0...mobile-v0.6.0) (2026-12-01)
+
+
+### Features
+
+* a glyph is any lucide icon, named by the template ([#119](https://github.com/efuturetoday/nocturn/issues/119)) ([4343b76](https://github.com/efuturetoday/nocturn/commit/4343b76402ea87c591e81bd12ac4036c2d527d92))
+
 ## [0.5.0](https://github.com/efuturetoday/nocturn/compare/mobile-v0.4.0...mobile-v0.5.0) (2026-11-30)
 
 
