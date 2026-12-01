@@ -144,13 +144,14 @@ jobs:
           (cd dist && sha256sum *.tar.gz > checksums.txt)
           ls -l dist
 
-      # No body, body_path or generate_release_notes on purpose: with all three unset the action keeps
-      # the existing body (`body = workflowBody || existingReleaseBody`), which is release-please's
-      # changelog. Setting any of them would overwrite it.
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          files: dist/*
+      # gh, not an action: it attaches files to the release release-please made, names the tag
+      # outright (an action read the dispatching ref instead and refused), and leaves the body,
+      # release-please's changelog, as it is.
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
 
   # check-drift is off here: the same check already ran on this commit when it was pushed to main,
   # and on a tag there is no heal job to consume a patch — it would emit one into the void.
@@ -266,10 +267,14 @@ jobs:
           mv apk/app-debug.apk "apk/nocturn_${version}.apk"
           ls -l apk
 
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          files: apk/*
+      # gh, not an action: it attaches files to the release release-please made, names the tag
+      # outright (an action read the dispatching ref instead and refused), and leaves the body,
+      # release-please's changelog, as it is.
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" apk/* --clobber --repo "$GITHUB_REPOSITORY"
 
   satellite:
     if: startsWith(inputs.tag || github.ref_name, 'satellite-v')
@@ -304,7 +309,11 @@ jobs:
           mv images/bootloader/bootloader.bin images/partition_table/partition-table.bin out/
           ls -l out
 
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          files: out/*
+      # gh, not an action: it attaches files to the release release-please made, names the tag
+      # outright (an action read the dispatching ref instead and refused), and leaves the body,
+      # release-please's changelog, as it is.
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" out/* --clobber --repo "$GITHUB_REPOSITORY"
