@@ -58,6 +58,7 @@ const strip = (text) =>
     .replace(/,?\s*closes\s+(\[[^\]]*\]\([^)]*\)\s*)+/gi, '') // `, closes [#12](…)`
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // any link left over keeps its text
     .replace(/\*\*([^*]+)\*\*/g, '$1') // **scope:** is bold only on GitHub
+    .replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, '') // TestFlight refuses symbols such as ⚠ in whatsNew
     .replace(/`([^`]*)`/g, '$1')
     .trimEnd();
 
