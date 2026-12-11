@@ -3,7 +3,7 @@ module github.com/efuturetoday/nocturn
 go 1.26.1
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/joho/godotenv v1.5.1
 	github.com/libp2p/zeroconf/v2 v2.2.0
 	github.com/petar-dambovaliev/aho-corasick v0.0.0-20250424160509-463d218d4745
